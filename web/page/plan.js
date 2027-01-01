@@ -647,10 +647,12 @@ class PlanPage {
     }
     const drawn = this.#drawnFlight(planner);
     const { picks } = this;
-    const pick = pickOf(drawn.choices("altitude", picks), picks.altitude);
+    const altitudes = drawn.choices("altitude", picks);
+    const pick = pickOf(altitudes, picks.altitude);
     const spaces = drawn.spaces(picks);
     return {
       pick,
+      others: altitudes.filter((choice) => choice !== pick),
       ground: drawn.ground(picks),
       air: drawn.air(picks, Math.ceil(pick.minutes ?? 0)),
       spaces: {

@@ -5,7 +5,8 @@
 import assert from "node:assert/strict";
 import { browserTest } from "./browsers.js";
 import { faults } from "./measures.js";
-import { PC, open, settled } from "./pilot.js";
+import { PC, PHONE, open, settled } from "./pilot.js";
+import { addWind, roomInLegs, until, windTest } from "./skies.js";
 
 const THERE = "EDKB-EDFE.flightplan";
 
@@ -90,6 +91,77 @@ browserTest(
     await page.emulateMedia({ media: "print" });
     assert.ok(await calls.last().isVisible());
     assert.ok(await credit.isVisible());
+  },
+);
+
+windTest(
+  "the legs break no name and keep their figures apart on a small phone",
+  { ...PHONE, begin: (_, page) => withRadio(page) },
+  async ({ page }) => {
+    await addWind(page);
+    // The frequencies are in the airfields, which were there before.
+    await page.reload();
+    await until(page, "counted");
+    await page.locator(".legs .radio").first().waitFor();
+    await page.locator(".legs .least").first().waitFor();
+    for (const width of [320, 360, 375, 390, 430]) {
+      await page.setViewportSize({ width, height: 844 });
+      await settled(page);
+      const { broken, near } = await page.evaluate(() => {
+        /** The lines of a part of a text. */
+        const linesOf = (node, from, to) => {
+          const range = document.createRange();
+          range.setStart(node, from);
+          range.setEnd(node, to);
+          return [...range.getClientRects()];
+        };
+        const names = [
+          ...document.querySelectorAll(
+            ".legs td:first-child > :is(b, span:not(.sr))",
+          ),
+        ].map(({ firstChild }) => firstChild);
+        return {
+          broken: names.flatMap((node) =>
+            [...node.data.matchAll(/[^\s-]+/g)]
+              .filter(
+                ({ 0: word, index }) =>
+                  new Set(
+                    linesOf(node, index, index + word.length).map(
+                      ({ top }) => top,
+                    ),
+                  ).size > 1,
+              )
+              .map(([word]) => word),
+          ),
+          // From each least altitude to what is beside it.
+          near: [...document.querySelectorAll(".legs .least")].map((least) => {
+            const wind = least
+              .closest("tr")
+              .querySelector(".blows > span:not(.sr)");
+            // Without what is for a screen reader alone.
+            const [from, to] = [least, wind].map((cell) =>
+              [...cell.childNodes]
+                .filter((node) => node.nodeName === "#text")
+                .flatMap((node) => linesOf(node, 0, node.length)),
+            );
+            return (
+              Math.min(...to.map(({ left }) => left)) -
+              Math.max(...from.map(({ right }) => right))
+            );
+          }),
+        };
+      });
+      assert.deepEqual(broken, [], `at ${width} px`);
+      assert.equal(near.length, 4);
+      assert.ok(Math.min(...near) >= 4, `${near} px at ${width} px`);
+      const { px, what } = await roomInLegs(page);
+      assert.ok(px >= 4, `${px} px in ${what} at ${width} px`);
+      assert.deepEqual(
+        await faults(page, { touch: true, cuts: true }),
+        [],
+        `at ${width} px`,
+      );
+    }
   },
 );
 

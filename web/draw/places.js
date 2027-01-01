@@ -9,6 +9,8 @@ import { round, svg, text, widthOf } from "./svg.js";
 
 /** What a place costs that is so bad that a name rather stays out. */
 const TOO_MUCH = 8;
+/** What an edge of an airspace through a word costs: it is cut for it. */
+const ON_EDGE = 5;
 
 /** @typedef {{ taken: number, said: number, lines: number, words: number, gaps: number }} Mark */
 
@@ -20,6 +22,8 @@ export class Places {
     this.lines = /** @type {Line[]} */ ([]);
     /** What a word may cut: the lines of the other choices. */
     this.hairlines = /** @type {Hairline[]} */ ([]);
+    /** What a word rather doesn't cut: the edges of the airspace. */
+    this.edges = /** @type {Line[]} */ ([]);
     /** The boxes of symbols, dots and words. */
     this.taken = /** @type {Box[]} */ ([]);
     /** The boxes of the words in the sky alone. */
@@ -83,8 +87,8 @@ export class Places {
   }
 
   /**
-   * The gap for a word: a hairline that runs through the word ends clean
-   * on both sides, one that only passes stays whole.
+   * The gap for a word: a hairline, or an edge of the airspace, that runs
+   * through the word ends clean on both sides, one that only passes stays whole.
    *
    * @param {WordBox} box
    * @returns {Box}
@@ -97,7 +101,7 @@ export class Places {
       bottom: box.bottom,
     };
     const near = { ...gap, top: box.top - 1.5, bottom: box.bottom + 1.5 };
-    for (const line of this.hairlines) {
+    for (const line of [...this.hairlines, ...this.edges]) {
       if (!isLevel(line) || !crosses(line, near)) {
         continue;
       }
@@ -303,7 +307,10 @@ export class Places {
   costOf(box, own, names) {
     const close = grown(box, 8);
     const figures = this.figures.filter((figure) => meets(close, figure));
-    let cost = this.harm(box, own) + figures.length * 2.5;
+    const near = grown(box, 2);
+    const edges = this.edges.filter((edge) => crosses(edge, near));
+    let cost =
+      this.harm(box, own) + figures.length * 2.5 + edges.length * ON_EDGE;
     // Two names side by side, or one right above an altitude, read as one.
     if (
       names &&

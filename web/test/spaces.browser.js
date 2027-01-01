@@ -36,6 +36,26 @@ const large = (page) => page.locator(".fd-profile");
 const wordsIn = async (page) =>
   (await large(page).locator("text").allTextContents()).join(" | ");
 
+/** What words of the large profile lie below its buttons. */
+const belowButtons = (page) =>
+  large(page).evaluate((profile) => {
+    const buttons = [...profile.closest("dialog").querySelectorAll("button")]
+      .filter((button) => button.checkVisibility())
+      .map((button) => button.getBoundingClientRect());
+    return [...profile.querySelectorAll("text")]
+      .filter((word) => {
+        const { left, top, right, bottom } = word.getBoundingClientRect();
+        return buttons.some(
+          (button) =>
+            left < button.right &&
+            right > button.left &&
+            top < button.bottom &&
+            bottom > button.top,
+        );
+      })
+      .map(({ textContent }) => textContent);
+  });
+
 /** Opens a flight with the airspace, and waits until it is drawn. */
 async function fly(page, url, name = THERE, answer = undefined) {
   const asked = await withAirspace(page, answer);
@@ -160,7 +180,32 @@ for (const [on, options] of Object.entries({ "a phone": PHONE, "a PC": PC })) {
     async ({ page, url }) => {
       await fly(page, url);
       await spaces(page).first().waitFor();
+      // A phone has only what is in the way: the large profile has the rest.
+      assert.equal(await spaces(page).count(), options === PHONE ? 1 : 4);
       await openLarge(page);
+      // The wide ones say which they are, and no word is below a button.
+      for (const name of ["West", "East"]) {
+        assert.ok((await wordsIn(page)).includes(name), name);
+      }
+      assert.deepEqual(await belowButtons(page), []);
+      // The flight's line goes down to the destination, where its dot is.
+      const [line, pole, dot] = await large(page).evaluate((profile) => {
+        const of = (selector) => [...profile.querySelectorAll(selector)].at(-1);
+        const way = of(".fd-line");
+        const { x, y } = way.getPointAtLength(way.getTotalLength());
+        const { y: top, height } = of(".fd-circuit").getBBox();
+        const { cx, cy } = of("circle.fd-dot");
+        return [
+          [x, y],
+          [top, top + height],
+          [cx.baseVal.value, cy.baseVal.value],
+        ];
+      });
+      const isNear = (a, b) => assert.ok(Math.abs(a - b) < 1, `${a}, ${b}`);
+      isNear(line[1], pole[0]);
+      isNear(pole[1], dot[1]);
+      isNear(line[0], dot[0]);
+      assert.ok(pole[1] > pole[0] + 20, String(pole));
       assert.deepEqual(
         await faults(page, { touch: options === PHONE, cuts: true }),
         [],
@@ -278,6 +323,20 @@ browserTest(
         [],
         String(width),
       );
+      // The marks on the altitudes stay clear of the sentence above them.
+      if (width < 700) {
+        const px = await drawing(page).evaluate((draw) => {
+          const edges = (selector, edge) =>
+            [...draw.querySelectorAll(selector)].map(
+              (one) => one.getBoundingClientRect()[edge],
+            );
+          return (
+            Math.min(...edges(".fd-space-mark", "top")) -
+            Math.max(...edges(".fd-say", "bottom"))
+          );
+        });
+        assert.ok(px >= 0 && px < 20, `${px} px at ${width} px`);
+      }
     }
   },
 );

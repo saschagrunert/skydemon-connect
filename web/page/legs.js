@@ -456,13 +456,16 @@ export const unnamed = ({ list, townless }, points) =>
 
 /**
  * Has a name too long for its cell stand in full below, as those of airfields
- * do beside their codes.
+ * do beside their codes, and what has a word too long for the room there below
+ * all of the line.
  *
  * @param {HTMLElement} legs
  */
 export function fitNames(legs) {
-  const rows = [...legs.querySelectorAll("tr[data-leg]")];
-  rows.forEach((row) => row.classList.remove("clipped"));
+  /** @type {NodeListOf<HTMLElement>} */
+  const all = legs.querySelectorAll("tr[data-leg]");
+  const rows = [...all];
+  rows.forEach((row) => row.classList.remove("clipped", "under"));
   // Measured all at once, as each change has the table laid out anew.
   const isCut = rows.map((row) => {
     const name = row.querySelector("b");
@@ -472,6 +475,18 @@ export function fitNames(legs) {
     row.classList.toggle("clipped", isCut[i]);
     row.querySelector(".known")?.classList.toggle("sr", !isCut[i]);
   });
+  const names = rows.map((row) =>
+    row.querySelector("td:first-child > span:not(.sr)"),
+  );
+  const isUnder = names.map(
+    // The first has no leg, and so the room beside it, too.
+    (name, i) => i > 0 && name !== null && name.scrollWidth > name.clientWidth,
+  );
+  rows.forEach((row, i) => row.classList.toggle("under", isUnder[i]));
+  const heights = names.map((name) => name?.clientHeight ?? 0);
+  rows.forEach((row, i) =>
+    row.style.setProperty("--under", isUnder[i] ? `${heights[i]}px` : null),
+  );
 }
 
 /**

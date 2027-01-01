@@ -1,7 +1,8 @@
 /** What the drawing works out of the airspace on the way, without a browser. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { leastOf, skyOf } from "../draw/profile.js";
+import { peakOf } from "../draw/hills.js";
+import { endsOf, leastOf, skyOf } from "../draw/profile.js";
 import {
   KINDS,
   outlineOf,
@@ -49,6 +50,36 @@ test("a circle of a NOTAM is dashed, as what is there but at times", () => {
     of({ kind: "NOTAM", isAbout: true, asks: true }),
     "fd-space fd-at-times fd-notam fd-asks",
   );
+});
+
+test("the large profile's line goes on to an airfield it ends above", () => {
+  const points = [{ nm: 0 }, { nm: 20 }, { nm: 40.02 }];
+  const path = [
+    [0, 200, 0],
+    [10, 4500, 6],
+    [40, 1400, 20],
+  ];
+  assert.deepEqual(endsOf({ path, points, elev: [200, 400] }), [
+    { nm: 0, ft: 200, line: null },
+    { nm: 40, ft: 400, line: 1400 },
+  ]);
+  // Nobody knows how an unknown aircraft climbs.
+  assert.deepEqual(endsOf({ path: [], points, elev: [200, 400] }), [
+    { nm: 0, ft: 200, line: null },
+    { nm: 40.02, ft: 400, line: null },
+  ]);
+});
+
+test("the highest ground is told with all of it that is as high", () => {
+  const pick = { path: [], points: [{ nm: 0 }, { nm: 4 }], levels: [5000] };
+  const ground = { nm: [0, 1, 2, 3, 4], ft: [100, 900, 900, 400, 0] };
+  const peak = (of) => peakOf(pick, { ...ground, hills: ground.ft, ...of });
+  const { first, last, words } = peak();
+  assert.deepEqual([first, last], [1, 2]);
+  assert.match(words, /^▲\s900\sft$/);
+  // What stands on it is no hill.
+  assert.match(peak({ hills: [100, 300, 300, 400, 0] }).words, /^Λ\s900\sft$/);
+  assert.equal(peak({ ft: [0, 0, 0, 0, 0], hills: [] }), null);
 });
 
 test("a place of the flight says what airspace it is in", () => {

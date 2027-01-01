@@ -6,6 +6,7 @@
 
 import { blockElements } from "./blocks.js";
 import { atDistance, atMinute, lasts, levelsOf, lineOf } from "./flight.js";
+import { isNarrow } from "./frame.js";
 import { isBlown } from "./scene.js";
 import { levelsOn, splitLine, spotsOf } from "./shape.js";
 import { round, sharp, svg, through } from "./svg.js";
@@ -259,8 +260,25 @@ function withSymbol(frame, spots, points, named) {
  * @param {Scene} scene
  * @param {Choice} choice
  */
-export const hasLine = ({ question }, { plan, levels }) =>
+const hasLine = ({ question }, { plan, levels }) =>
   plan || question !== "altitude" || new Set(levels).size === 1;
+
+/**
+ * Of some choices those that have a line beside the pick's: on a phone only the
+ * plan.
+ *
+ * @param {Frame} frame
+ * @param {Scene} scene
+ * @param {Choice[]} some
+ */
+export const withLine = (frame, scene, some) =>
+  some.filter(
+    (choice) =>
+      choice !== scene.pick &&
+      !isBlown(choice) &&
+      hasLine(scene, choice) &&
+      (choice.plan || !isNarrow(frame)),
+  );
 
 /**
  * The line of a choice that isn't picked, px. One of another altitude ends
@@ -332,8 +350,7 @@ export function otherElements(frame, scene) {
   /** @type {[number, number][]} */
   const dots = [];
   const kind = question === "altitude" ? "fd-hair" : "fd-hair fd-few";
-  const elements = others
-    .filter((choice) => !isBlown(choice) && hasLine(scene, choice))
+  const elements = withLine(frame, scene, others)
     .sort((a, b) => Number(a.plan) - Number(b.plan))
     .flatMap((choice) => {
       const line = svg("path", {

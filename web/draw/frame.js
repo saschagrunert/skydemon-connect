@@ -49,6 +49,15 @@ export function textScale(px) {
 }
 
 /**
+ * Whether a drawing is as narrow as a phone's: its sky has only the pick's line,
+ * the ground, the clouds and the airspace in the way, and the profile opened
+ * large the rest.
+ *
+ * @param {Pick<Frame, "width">} frame
+ */
+export const isNarrow = ({ width }) => width < ROWS_WIDTH;
+
+/**
  * The frame of a flight in a page's element.
  *
  * @param {DrawnFlight} flight
@@ -275,7 +284,8 @@ function placeKeys(frame, flight, scene, picks, lists, every, adds) {
   frame.say = frame.ask.y + frame.ask.height + 21;
   frame.lines = frame.width < WORDS_WIDTH ? 2 : 1;
   const further = (frame.lines - 1) * LINE_HEIGHT;
-  frame.options = frame.say + further + 10;
+  // The marks on the upper edges of the keys stay clear of the sentence.
+  frame.options = frame.say + further + 16;
 
   // The keys of the questions with one line of them are all as high where
   // that takes no more than a line of words, so that the page stays as it is
@@ -364,7 +374,7 @@ function placeBlank(frame, flight, scene) {
   frame.flag = 12;
   frame.say = 12;
   frame.sky = 16;
-  placeSky(frame, 31, frame.width < ROWS_WIDTH ? 64 : 92);
+  placeSky(frame, 31, isNarrow(frame) ? 64 : 92);
   frame.names = frame.axis + 22;
   placeAsk(frame, flight, frame.names + 16, false);
   frame.options = frame.ask.y + (frame.ask.height && frame.ask.height + 12);
@@ -388,6 +398,13 @@ function placeBlank(frame, flight, scene) {
   frame.height = frame.options + lines * (FINGER + BLANK_GAP) - BLANK_GAP + 1;
 }
 
+/**
+ * Where the sky begins below the flags above it, which stand in it on a PC.
+ *
+ * @param {Pick<Frame, "sky" | "flag">} frame
+ */
+export const belowFlags = ({ sky, flag }) => Math.max(sky, flag + 6);
+
 /** How wide and high the button that opens the profile large is, px. */
 const LARGE = 28;
 
@@ -397,7 +414,8 @@ const LARGE = 28;
  * @param {Frame} frame
  * @returns {Box}
  */
-export function cornerOf({ width, sky, flag }) {
-  const top = Math.max(sky, flag + 6) + 2;
+export function cornerOf(frame) {
+  const { width } = frame;
+  const top = belowFlags(frame) + 2;
   return { left: width - LARGE, top, right: width, bottom: top + LARGE };
 }

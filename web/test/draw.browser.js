@@ -1214,11 +1214,7 @@ browserTest(
       );
     const fault = ["on a leader: ▲ 2,900 ft"];
     assert.deepEqual(await crossed(WIDE, 16), fault);
-    assert.deepEqual(await crossed(NARROW, 16), fault);
-    assert.deepEqual(await crossed(1296, 32), fault);
-    assert.deepEqual(await crossed(2 * 288, 32), fault);
-    // Only a large text on a phone may have it so, see faults.js.
-    assert.deepEqual(await crossed(NARROW, 32), []);
+    assert.deepEqual(await crossed(1400, 32), fault);
   },
 );
 

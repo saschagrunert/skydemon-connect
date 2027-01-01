@@ -12,12 +12,13 @@
 /** @import { Box, DrawnSpace, DrawnSpaces, Line, Sky } from "./types.d.ts" */
 /** @import { View } from "./view.js" */
 
-import { bandElements, zeroRows } from "./clouds.js";
-import { crosses, grown, meets } from "./geometry.js";
-import { hillElements } from "./hills.js";
-import { linesThrough } from "./labels.js";
+import { ZERO, bandElements, zeroRows } from "./clouds.js";
+import { atDistance, atMinute } from "./flight.js";
+import { crosses, grown, linesThrough, meets } from "./geometry.js";
+import { hillElements, peakOf } from "./hills.js";
 import { outlineOf, shapeClass, spaceClass } from "./spaces.js";
 import { cut, svg, text, through, widthOf } from "./svg.js";
+import { windElements } from "./wind.js";
 import { number, pointText } from "./words.js";
 
 /** The room around the sky: at its sides, and below it for names and miles. */
@@ -37,12 +38,18 @@ const ABOVE = 3000;
 const THOUSAND = 1000;
 /** The least of a way to look at, NM. */
 const LEAST_NM = 4;
+/** From this width on the arrows of the wind are as large as a PC's, px. */
+const WIDE = 700;
+/** The radius of a point, px. */
+const DOT = 4.5;
 
 /**
- * What is drawn: the flight as picked, and what is around it.
+ * What is drawn: the flight as picked, its other altitudes for their wind, and
+ * what is around it.
  *
  * @typedef {{
  *   pick: Choice,
+ *   others: Choice[],
  *   ground: Ground,
  *   air: DrawnAir,
  *   spaces: DrawnSpaces,
@@ -140,36 +147,63 @@ export function profileElement(around, view, width, height, taken) {
           [x(pick.points[i].nm), y(ft)],
           [x(pick.points[i + 1].nm), y(ft)],
         ]);
-  const words = new Words(frame, linesThrough(way), taken);
+  // It ends 1,000 ft above the field, and one without a climb begins there.
+  const ends = endsOf(pick);
+  const poles = ends
+    .filter(({ line }) => line !== null)
+    .map(({ nm, ft, line }) => ({
+      ...{ x1: x(nm), y1: y(line ?? ft) },
+      ...{ x2: x(nm), y2: y(ft) },
+    }));
+  const dots = pick.points.map(({ nm }, i) => {
+    const end = i === 0 ? ends[0] : i === pick.points.length - 1 && ends[1];
+    return { x: x(nm), y: y(end ? end.ft : heightAt(pick, nm)) };
+  });
+  const words = new Words(
+    frame,
+    [...linesThrough(way), ...poles],
+    [
+      ...taken,
+      ...dots.map(({ x: left, y: top }) =>
+        grown({ left, top, right: left, bottom: top }, DOT),
+      ),
+    ],
+  );
   const hills = linesThrough(
     ground.nm.map((nm, i) => [x(nm), y(ground.ft[i])]),
   );
-  const grid = gridElements(frame, words);
+  const zero = zeroRows(frame, x, air.zero, pick.dist);
+  const figures = [
+    ...peakElements(frame, pick, ground, words),
+    ...zeroWords(zero, words),
+  ];
   const names = spaceNames(frame, spaces.spaces, words, hills);
+  // Some of them may be missing between the others.
+  const grid = gridElements(frame, words);
   const sky = svg(
     "svg",
     { width, height: frame.height },
     ...grid.lines,
     ...bandElements(frame, x, air.clouds),
-    ...zeroRows(frame, x, air.zero, pick.dist).map((row) =>
-      svg("path", { class: "fd-zero", d: through(row) }),
-    ),
+    ...zero.map((row) => svg("path", { class: "fd-zero", d: through(row) })),
     ...gapElements(frame, spaces, words),
     ...[...spaces.spaces]
       .sort((a, b) => Number(a.asks) - Number(b.asks))
       .map((space) => spaceElement(frame, space)),
     svg("g", { class: "fd-hills" }, ...hillElements(frame, pick, null, ground)),
+    ...poles.map(({ x1, y1, y2 }) =>
+      svg("path", { class: "fd-circuit", d: `M${x1} ${y1}V${y2}` }),
+    ),
     svg("path", {
       class: pick.path.length > 0 ? "fd-line" : "fd-guess",
       d: through(way),
     }),
-    ...pick.points.map((point) =>
-      svg("circle", {
-        class: "fd-dot",
-        ...{ cx: x(point.nm), cy: y(heightAt(pick, point.nm)), r: 4.5 },
-      }),
+    ...arrowsOf(frame, around, words),
+    ...dots.map(({ x: cx, y: cy }) =>
+      svg("circle", { class: "fd-dot", ...{ cx, cy, r: DOT } }),
     ),
     ...grid.words,
+    ...figures,
     ...names,
   );
   return svg(
@@ -190,18 +224,132 @@ export function profileElement(around, view, width, height, taken) {
  * @param {Choice} pick
  * @param {number} nm
  */
-function heightAt({ path, points, levels }, nm) {
-  if (path.length === 0) {
-    const leg = points.findIndex((point) => point.nm >= nm);
-    return levels[Math.max(leg - 1, 0)];
+function heightAt(pick, nm) {
+  if (pick.path.length > 0) {
+    return atDistance(pick, nm).ft;
   }
-  const i = Math.max(
-    1,
-    path.findIndex(([far]) => far >= nm),
-  );
-  const [[from, low], [to, high]] = [path[i - 1], path[i]];
-  const share = to > from ? Math.min(1, (nm - from) / (to - from)) : 1;
-  return low + (high - low) * share;
+  const leg = pick.points.findIndex((point) => point.nm >= nm);
+  return pick.levels[Math.max(leg - 1, 0)];
+}
+
+/**
+ * The airfields at both ends, and how high the flight's line is above or below
+ * them, null where it ends at them, or where nobody knows its climb.
+ *
+ * @param {Choice} pick
+ * @returns {{ nm: number, ft: number, line: number | null }[]}
+ */
+export function endsOf({ path, points, elev }) {
+  const all = [path[0], path[path.length - 1]];
+  return [points[0], points[points.length - 1]].map(({ nm }, i) => {
+    const line = all[i]?.[1] ?? elev[i];
+    return {
+      // Where the line ends, as the way may be a hair longer.
+      nm: all[i]?.[0] ?? nm,
+      ft: elev[i],
+      line: Math.abs(line - elev[i]) > 1 ? line : null,
+    };
+  });
+}
+
+/**
+ * The wind: arrows on the flight's line, and at its other altitudes, each where
+ * nothing else is.
+ *
+ * @param {ReturnType<typeof frameOf>} frame
+ * @param {Around} around
+ * @param {Words} words
+ */
+function arrowsOf(frame, { pick, others }, words) {
+  const { x, y, width, height } = frame;
+  /** @type {Parameters<typeof windElements>[0]} */
+  const sky = {
+    form: width < WIDE ? "keys" : "rows",
+    ...{ y, left: x(0), width: width + 2 * SIDE },
+  };
+  /** @type {(choice: Choice, isOwn: boolean) => Element[]} */
+  const blown = (choice, isOwn) =>
+    windElements(
+      sky,
+      {
+        xOf: (minutes) => x(atMinute(choice, minutes).nm),
+        minuteAt: (at) => atDistance(choice, (at - x(0)) / frame.perNM).min,
+      },
+      choice,
+      ({ left, top, right, bottom }) =>
+        top > 0 &&
+        bottom < height &&
+        words.takes(left, top, right - left, bottom - top, isOwn),
+      isOwn,
+    );
+  return [
+    ...blown(pick, true),
+    // Those in steps are as high as others.
+    ...others
+      .filter(({ levels }) => new Set(levels).size === 1)
+      .flatMap((choice) => blown(choice, false)),
+  ];
+}
+
+/**
+ * The height of the highest hill at it, where it is in sight.
+ *
+ * @param {ReturnType<typeof frameOf>} frame
+ * @param {Choice} pick
+ * @param {Ground} ground
+ * @param {Words} words
+ */
+function peakElements({ x, y, width }, pick, ground, words) {
+  const peak = peakOf(pick, ground);
+  if (!peak) {
+    return [];
+  }
+  const [from, to] = [x(ground.nm[peak.first]), x(ground.nm[peak.last])];
+  if (to < 0 || from > width + SIDE) {
+    return [];
+  }
+  const wide = widthOf(peak.words, SMALL);
+  const top = y(ground.ft[peak.first]);
+  const middle = (Math.max(from, 0) + Math.min(to, width + SIDE) - wide) / 2;
+  // Rather in the hill than above it.
+  for (const down of [4, 20, 36, 52, -LINE - 3, -LINE - 19]) {
+    for (const by of [0, 12, -12, 24, -24, 40, -40, 60, -60]) {
+      if (words.takes(middle + by, top + down, wide, LINE)) {
+        return [
+          text(middle + by, top + down + SMALL - 1, peak.words, {
+            class: `${peak.of} fd-halo`,
+            "font-size": SMALL,
+          }),
+        ];
+      }
+    }
+  }
+  return [];
+}
+
+/**
+ * The words of the line of 0 °C, above it or below.
+ *
+ * @param {[number, number][][]} rows its parts
+ * @param {Words} words
+ */
+function zeroWords(rows, words) {
+  const wide = widthOf(ZERO, SMALL);
+  for (const [x, y] of rows.flat().reverse()) {
+    for (const top of [y - LINE - 1, y + 3]) {
+      for (const left of [x - wide - 4, x + 4]) {
+        if (words.takes(left, top, wide, LINE)) {
+          return [
+            text(left, top + SMALL - 1, ZERO, {
+              class: "fd-d fd-halo",
+              "font-size": SMALL,
+            }),
+          ];
+        }
+      }
+    }
+  }
+  return [];
 }
 
 /** The words in the sky: each where it covers nothing else. */
@@ -218,14 +366,15 @@ class Words {
   }
 
   /**
-   * Takes the room for lines of words, if it is free.
+   * Takes the room for lines of words, if it is free, or for an arrow.
    *
    * @param {number} left
    * @param {number} top
    * @param {number} width
    * @param {number} height
+   * @param {boolean} [isOnLine] whether it may be on the flight's line
    */
-  takes(left, top, width, height) {
+  takes(left, top, width, height, isOnLine = false) {
     const box = { left, top, right: left + width, bottom: top + height };
     const { room } = this;
     const isFree =
@@ -234,7 +383,7 @@ class Words {
       box.right <= room.right &&
       box.bottom <= room.bottom &&
       !this.taken.some((other) => meets(grown(box, 3), other)) &&
-      !this.lines.some((line) => crosses(line, grown(box, 4)));
+      (isOnLine || !this.lines.some((line) => crosses(line, grown(box, 4))));
     if (isFree) {
       this.taken.push(box);
     }
@@ -312,6 +461,38 @@ const limitsOf = ({ floor, ceiling }) =>
       : ceiling && `up to ${ceiling}`;
 
 /**
+ * A way to write what an airspace is: its words, one line or two, and whether
+ * they go up, as in one that is higher than wide.
+ *
+ * @typedef {{ name: string, second: string, isUp: boolean }} Form
+ */
+
+/**
+ * The ways to write it, best first: all of its name before its limits, and a
+ * name that is cut, or its kind alone, only where nothing else has room.
+ *
+ * @param {DrawnSpace} space
+ * @param {number} room px across
+ * @returns {Form[]}
+ */
+function formsOf(space, room) {
+  const limits = limitsOf(space);
+  const name = space.name && ` ${space.name}`;
+  const rest = room - widthOf(space.kind, SIZE, true);
+  // As much of its name as says something.
+  const short = rest >= 40 ? cut(name, rest, SIZE) : "";
+  return [
+    { name, second: limits, isUp: false },
+    { name, second: limits, isUp: true },
+    { name, second: "", isUp: false },
+    { name, second: "", isUp: true },
+    { name: short, second: limits, isUp: false },
+    { name: short, second: "", isUp: false },
+    { name: "", second: "", isUp: false },
+  ];
+}
+
+/**
  * The names of the airspaces and their limits, each within its own, what the
  * flight is in first: less of it where there is little room, and only what is
  * above the hills.
@@ -322,8 +503,8 @@ const limitsOf = ({ floor, ceiling }) =>
  * @param {Line[]} hills
  */
 function spaceNames(frame, spaces, words, hills) {
-  /** @type {(left: number, right: number, bottom: number) => boolean} */
-  const isAbove = (left, right, bottom) =>
+  /** @type {(box: Box) => boolean} */
+  const isAbove = ({ left, right, bottom }) =>
     !hills.some(
       ({ x1, x2, y1, y2 }) =>
         x1 < right && x2 > left && Math.min(y1, y2) < bottom,
@@ -341,6 +522,18 @@ function spaceNames(frame, spaces, words, hills) {
   });
   const sizeOf = (/** @type {Box} */ box) =>
     (box.right - box.left) * (box.bottom - box.top);
+  /** @type {(box: Box, size: { wide: number, high: number }) => Box | null} */
+  const placeIn = (box, { wide, high }) => {
+    for (let top = box.top; top + high <= box.bottom; top += 7) {
+      for (let left = box.left; left + wide <= box.right; left += 6) {
+        const own = { left, top, right: left + wide, bottom: top + high };
+        if (isAbove(own) && words.takes(left, top, wide, high)) {
+          return own;
+        }
+      }
+    }
+    return null;
+  };
   return boxes
     .filter((box) => box.right > box.left && box.bottom > box.top)
     .sort(
@@ -349,57 +542,55 @@ function spaceNames(frame, spaces, words, hills) {
     )
     .flatMap((box) => {
       const { space } = box;
-      const room = box.right - box.left;
-      const limits = limitsOf(space);
-      const [kind, name] = [space.kind, ` ${space.name}`];
-      const rest = room - widthOf(kind, SIZE, true);
-      // As much of its name as says something.
-      const short = rest >= 40 ? cut(name, rest, SIZE) : "";
-      for (const [second, form] of /** @type {const} */ ([
-        [limits, short],
-        ["", short],
-        ["", ""],
-      ])) {
-        const wide = Math.max(
-          widthOf(kind, SIZE, true) + widthOf(form, SIZE),
+      const own = widthOf(space.kind, SIZE, true);
+      for (const form of formsOf(space, box.right - box.left)) {
+        const { name, second, isUp } = form;
+        const long = Math.max(
+          own + widthOf(name, SIZE),
           second ? widthOf(second, SMALL) : 0,
         );
-        const high = second ? 2 * LINE : LINE;
-        if (wide > room) {
-          continue;
-        }
-        for (let top = box.top; top + high <= box.bottom; top += 7) {
-          for (let left = box.left; left + wide <= box.right; left += 24) {
-            if (
-              isAbove(left, left + wide, top + high) &&
-              words.takes(left, top, wide, high)
-            ) {
-              const of = `fd-halo ${spaceClass(space) && "fd-in-space"}`;
-              return [
-                text(
-                  left,
-                  top + SIZE - 1,
-                  [
-                    { text: kind, as: "bold" },
-                    { text: form, as: "" },
-                  ],
-                  { class: of.trim() },
-                ),
-                ...(second
-                  ? [
-                      text(left, top + SIZE - 1 + LINE, second, {
-                        class: "fd-d fd-halo",
-                        "font-size": SMALL,
-                      }),
-                    ]
-                  : []),
-              ];
-            }
-          }
+        const lines = second ? 2 * LINE : LINE;
+        const at = placeIn(
+          box,
+          isUp ? { wide: lines, high: long } : { wide: long, high: lines },
+        );
+        if (at) {
+          return nameElements(space, form, at);
         }
       }
       return [];
     });
+}
+
+/**
+ * @param {DrawnSpace} space
+ * @param {Form} form
+ * @param {Box} box
+ */
+function nameElements(space, { name, second, isUp }, { left, top, bottom }) {
+  const transform = isUp ? `translate(${left} ${bottom}) rotate(-90)` : null;
+  const [x, y] = isUp ? [0, 0] : [left, top];
+  const of = spaceClass(space) ? "fd-halo fd-in-space" : "fd-halo";
+  return [
+    text(
+      x,
+      y + SIZE - 1,
+      [
+        { text: space.kind, as: "bold" },
+        { text: name, as: "" },
+      ],
+      { class: of, transform },
+    ),
+    ...(second
+      ? [
+          text(x, y + SIZE - 1 + LINE, second, {
+            class: "fd-d fd-halo",
+            "font-size": SMALL,
+            transform,
+          }),
+        ]
+      : []),
+  ];
 }
 
 /**

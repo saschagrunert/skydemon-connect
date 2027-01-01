@@ -307,6 +307,26 @@
   stroke: var(--fd-bad);
   stroke-width: 1;
 }
+/* In the small profile its edges lie apart, below the gaps for the words. */
+.fd-space.fd-edgeless {
+  stroke: none;
+}
+.fd-bounds {
+  fill: none;
+  stroke: var(--fd-edge);
+  stroke-width: 0.75;
+}
+.fd-bounds.fd-at-times {
+  stroke-dasharray: 3 4;
+}
+.fd-bounds.fd-asks {
+  stroke: var(--fd-warning);
+  stroke-width: 1;
+}
+.fd-bounds.fd-closed {
+  stroke: var(--fd-bad);
+  stroke-width: 1;
+}
 .fd .fd-in-space {
   fill: var(--fd-warning);
   font-weight: 700;

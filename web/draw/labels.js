@@ -2,7 +2,7 @@
 // touches nothing, the ones with the fewest places first.
 
 /** @import { DrawnAir, Ground } from "../planner.d.ts" */
-/** @import { DrawnFlight, DrawnPicks, DrawnSpaces, Frame, Line, PointName, Scene, Shape, Words } from "./types.d.ts" */
+/** @import { DrawnFlight, DrawnPicks, DrawnSpaces, Frame, PointName, Scene, Shape, Words } from "./types.d.ts" */
 /** @import { Gap } from "./altitudes.js" */
 
 import { setAltitudes, setTop } from "./altitudes.js";
@@ -14,7 +14,8 @@ import { setTurns } from "./daylight.js";
 import { flagElements } from "./flags.js";
 import { hillCost, leastOver, setPeak } from "./hills.js";
 import { lasts, lineOf } from "./flight.js";
-import { LINE_HEIGHT, cornerOf } from "./frame.js";
+import { LINE_HEIGHT, cornerOf, isNarrow } from "./frame.js";
+import { linesThrough } from "./geometry.js";
 import { setLineNames } from "./linenames.js";
 import { nameElements } from "./names.js";
 import { Places } from "./places.js";
@@ -26,8 +27,9 @@ import {
   hairline,
   placesOf,
   symbolScale,
+  withLine,
 } from "./sky.js";
-import { setSpaces } from "./spaces.js";
+import { edgesOf, setSpaces } from "./spaces.js";
 import { fittingLines, text, widthOf } from "./svg.js";
 
 /**
@@ -65,6 +67,7 @@ export function labelsOf(frame, flight, scene, picks, around) {
   const unit = flight.fuelUnit;
   const spots = spotsOf(frame, pick, shape);
   const places = placesIn(frame, scene, spots, around);
+  places.edges.push(...edgesOf(frame, pick, shape, around.spaces));
   /** @type {Element[]} */
   const words = nameElements(
     frame,
@@ -84,10 +87,12 @@ export function labelsOf(frame, flight, scene, picks, around) {
   if (!pick.reached) {
     setTop(places, pick);
   }
-  if (shape) {
-    setLineNames(places, scene);
+  if (!isNarrow(frame)) {
+    if (shape) {
+      setLineNames(places, scene);
+    }
+    setPeak(places, pick, shape, around.ground);
   }
-  setPeak(places, pick, shape, around.ground);
   const inHill = hillCost(frame, pick, shape, around.ground);
   setSpaces(places, pick, shape, around.spaces, inHill);
   setTurns(places, around.air, inHill);
@@ -184,7 +189,7 @@ function placesIn(frame, scene, spots, { shape, full, dots, ceilings }) {
   places.lines.push({ x1: 0, y1: ground, x2: frame.width, y2: ground });
   // In a gap of the plan's line a word would seem to name the plan.
   const each = question === "route" || question === "aircraft" ? 6 : 3;
-  for (const choice of others) {
+  for (const choice of withLine(frame, scene, others)) {
     const cost = choice.plan ? 14 : each;
     for (const line of linesThrough(hairline(frame, scene, choice))) {
       places.hairlines.push({ ...line, cost, choice });
@@ -204,15 +209,3 @@ function placesIn(frame, scene, spots, { shape, full, dots, ceilings }) {
   }
   return places;
 }
-
-/**
- * The lines between places in a row.
- *
- * @param {[number, number][]} row
- * @returns {Line[]}
- */
-export const linesThrough = (row) =>
-  row.slice(1).map(([x2, y2], i) => {
-    const [x1, y1] = row[i];
-    return { x1, y1, x2, y2 };
-  });
