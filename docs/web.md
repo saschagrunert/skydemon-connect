@@ -328,7 +328,8 @@ the corner of another country isn't told.
 With a forecast the drawing has, on the way as you get there:
 
 - **Grey bands** where more than about half of the sky has clouds.
-- **A dotted line** at `0 °C`: above it clouds and rain can put ice on the
+- **A dotted line** at `0 °C`, on a phone only in the
+  [large profile](#airspace): above it clouds and rain can put ice on the
   aircraft.
 - **A small cloud** at each airfield whose METAR or TAF that
   [counts](#metar-and-taf) has a ceiling, its base at the lowest of them.
@@ -366,11 +367,12 @@ flight drawn above the hills, and the way back as the second flight of a trip">
 
 The drawing has the ground as hills below the flight's line: at each place of
 the way the highest within 5 NM of it, so also what is beside you, and
-`▲ 2,900 ft` at the highest of all. Wind turbines, masts and other obstacles
-in Germany stand on them with a dotted edge, with `Λ 3,100 ft` where the
-highest is one. What is less than 1,000 ft below the altitude of the leg is
-amber, and red where it is as high as that or higher. The altitudes to pick
-from have a triangle or a cross in a ring for the same.
+`▲ 2,900 ft` at the highest of all, on a phone only in the
+[large profile](#airspace). Wind turbines, masts and other obstacles in Germany
+stand on them with a dotted edge, with `Λ 3,100 ft` where the highest is one.
+What is less than 1,000 ft below the altitude of the leg is amber, and red where
+it is as high as that or higher. The altitudes to pick from have a triangle or a
+cross in a ring for the same.
 
 At the **Legs**, `≥ 2,900` below an altitude is 1,000 ft above the highest
 ground or obstacle of that leg, amber where you plan to be lower.
@@ -399,13 +401,15 @@ its name and limits">
 The drawing has the airspace on the way as boxes, each from its lower to its
 upper limit. What the flight goes through and a VFR flight needs a clearance
 for stands out in amber, and in red what it has to stay out of: a prohibited
-area, or class A. The altitudes to pick from have its letter, the strictest
-of all: **P**, **R**, **A**, **B**, **C**, **CTR** or **D**. None has one for
-the control zone it starts or lands in, nor for a flight by IFR.
+area, or class A. On a phone these are the only boxes. The altitudes to pick
+from have its letter, the strictest of all: **P**, **R**, **A**, **B**, **C**,
+**CTR** or **D**. None has one for the control zone it starts or lands in, nor
+for a flight by IFR.
 
-The arrows in the corner open the profile as large as the screen, with the
-names and limits. Drag it, or look closer with two fingers, the wheel or **+**.
-There are also danger areas and areas reserved at times, dashed.
+The arrows in the corner open the profile as large as the screen, with all
+boxes, their names and limits, and the wind of the [forecast](#forecast). Drag
+it, or look closer with two fingers, the wheel or **+**. There are also danger
+areas and areas reserved at times, dashed.
 
 **It is a hint, not a check**: that an altitude has no letter doesn't make it
 free. Look at the chart and the [NOTAMs](#notams).

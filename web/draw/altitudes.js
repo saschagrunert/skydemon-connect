@@ -6,6 +6,7 @@
 /** @import { Places } from "./places.js" */
 
 import { atMinute, highestAt, lasts, levelsOf } from "./flight.js";
+import { isNarrow } from "./frame.js";
 import { clamp, crosses, isLevel, shared } from "./geometry.js";
 import { levelsOn } from "./shape.js";
 import { SYMBOL_RADIUS, symbolScale } from "./sky.js";
@@ -75,7 +76,7 @@ export function setAltitudes(places, scene, spots, gaps) {
         return true;
       }
       const words = withUnit ? texts[i] : texts[i].replace(FEET, "");
-      const isWindy = scene.windOf !== null;
+      const isWindy = scene.windOf !== null && !isNarrow(frame);
       const candidates = altitudePlaces(places, levels, i, words, isWindy);
       for (const candidate of candidates) {
         candidate.cost += misplaced(places, scene, levels, i, spots, candidate);

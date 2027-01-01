@@ -3,7 +3,7 @@
 // number beside each choice.
 
 /** @import { Choice } from "../planner.d.ts" */
-/** @import { Block, Box, Frame, Scene } from "./types.d.ts" */
+/** @import { Block, Box, Frame, Scene, Sky } from "./types.d.ts" */
 
 import { atMinute, blocks } from "./flight.js";
 import { round, svg, text, widthOf } from "./svg.js";
@@ -115,17 +115,37 @@ function arrow({ x, y }, tail, { most, size, isOwn }) {
 }
 
 /**
+ * Where a minute of a flight stands, px, and which one is at a place.
+ *
+ * @typedef {{ xOf: (minutes: number) => number, minuteAt: (x: number) => number }} Clock
+ */
+
+/**
+ * The drawing's own clock.
+ *
+ * @param {Frame} frame
+ * @returns {Clock}
+ */
+export const clockOf = ({ x, left, scaleX }) => ({
+  xOf: x,
+  minuteAt: (at) => (at - left) / scaleX,
+});
+
+/**
  * The arrows of a choice on its level parts, in the same columns for all,
  * so that they stand above each other. One of the pick's that is too short
  * for a column has its arrow in its middle: without one it would seem calm.
  *
- * @param {Frame} frame
+ * @param {Pick<Sky, "form" | "y"> & { left: number, width: number }} frame left is
+ *   where the flight begins
+ * @param {Clock} clock
  * @param {Choice} choice
  * @param {(box: Box) => boolean} isFree whether nothing else is there
  * @param {boolean} [isOwn] whether they are on the pick's line
  * @returns {SVGElement[]}
  */
-export function windElements(frame, choice, isFree, isOwn = false) {
+export function windElements(frame, clock, choice, isFree, isOwn = false) {
+  const { xOf, minuteAt } = clock;
   const step = COLUMNS[frame.form];
   const size = frame.form === "rows" ? 1 : 0.86;
   const how = { most: step - APART, size, isOwn };
@@ -135,8 +155,8 @@ export function windElements(frame, choice, isFree, isOwn = false) {
     if (block.phase !== "cruise") {
       continue;
     }
-    const a = frame.x(block.from);
-    const b = Math.min(frame.x(block.to), frame.width);
+    const a = xOf(block.from);
+    const b = Math.min(xOf(block.to), frame.width);
     /** @type {(x: number, isWithin: (box: Box) => boolean) => boolean} */
     const blow = (x, isWithin) =>
       (isOwn ? MOVES : [0]).some((by) => {
@@ -144,8 +164,7 @@ export function windElements(frame, choice, isFree, isOwn = false) {
         if (at < a + FROM_END || at > b - FROM_END) {
           return false;
         }
-        const minutes = (at - frame.left) / frame.scaleX;
-        const { nm, ft } = atMinute(choice, minutes);
+        const { nm, ft } = atMinute(choice, minuteAt(at));
         const wind = windIn(choice, block, nm);
         const one = wind && arrow({ x: at, y: frame.y(ft) }, wind.tail, how);
         if (!one || !isWithin(one.box) || !isFree(one.box)) {
@@ -155,7 +174,9 @@ export function windElements(frame, choice, isFree, isOwn = false) {
         return true;
       });
     const before = elements.length;
-    const first = Math.ceil((a + step * SHARE - frame.left) / step - 0.5);
+    // None before what is in sight.
+    const from = Math.max(a + step * SHARE, 0);
+    const first = Math.ceil((from - frame.left) / step - 0.5);
     for (
       let x = frame.left + (Math.max(0, first) + 0.5) * step;
       x < b - step * SHARE;

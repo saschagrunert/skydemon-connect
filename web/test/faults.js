@@ -66,9 +66,6 @@ export function pointNames(el, { points }) {
     .filter((name) => points.some((point) => point.id === name));
 }
 
-/** The width of the drawing on the smallest phone, px. */
-const SMALLEST = 288;
-
 /** From so many px on nobody takes a name for that of a line. */
 const FAR = 20;
 
@@ -191,12 +188,7 @@ class Picture {
         .flatMap((path) => covered(this.along(path), what, px));
     return [
       ...lines(".fd-line, .fd-guess, .fd-circuit", "on the line", 1.5),
-      // The height of the highest hill is always there: a large text that
-      // leaves it less room than the smallest phone may have it across a thin
-      // line, and only that.
-      ...lines(".fd-lead", "on a leader", 0.5).filter(
-        (fault) => !fault.includes(": ▲ ") || this.width >= SMALLEST,
-      ),
+      ...lines(".fd-lead", "on a leader", 0.5),
       ...lines(".fd-readout path:not(.fd-notch)", "under the pointer", 0.5),
       ...covered(
         this.symbols().flatMap(({ x, y, scale }) =>
@@ -338,7 +330,10 @@ class Picture {
     );
   }
 
-  /** Lines of other choices that run through a word without a gap. */
+  /**
+   * Lines of other choices, and edges of the airspace, that run through a word
+   * without a gap.
+   */
   cutLines() {
     const gaps = this.all(".fd-gap").map((gap) => {
       const [x, y, width, height] = ["x", "y", "width", "height"].map((name) =>
@@ -348,7 +343,7 @@ class Picture {
     });
     const words = this.wordsOfSky();
     const places = this.all(
-      ".fd-hair, path.fd-was, .fd-zero, .fd-turn",
+      ".fd-hair, path.fd-was, .fd-zero, .fd-turn, .fd-bounds",
     ).flatMap((path) => this.along(path));
     return words
       .filter(({ left, right, top, base }) =>

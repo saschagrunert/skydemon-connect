@@ -468,7 +468,7 @@ const areasIn = (map) =>
     );
 
 /** The areas of NOTAMs in the drawing. */
-const inDrawing = (page) => page.locator(".draw path.fd-notam");
+const inDrawing = (page) => page.locator(".draw path.fd-space.fd-notam");
 
 notamTest(
   "areas are on the map and in the drawing, and a tap on the large map reads them",
@@ -504,7 +504,7 @@ notamTest(
     );
     // Only the large profile has those without a triangle.
     assert.equal(await inDrawing(page).count(), 2);
-    const asks = page.locator(".draw path.fd-notam.fd-asks");
+    const asks = page.locator(".draw path.fd-space.fd-notam.fd-asks");
     assert.equal(await asks.count(), 1);
     assert.match(
       (

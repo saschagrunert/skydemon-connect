@@ -55,10 +55,16 @@ import {
 import { controlElements, fitAdd } from "./draw/control.js";
 import { darkWords, nightElements, turnElements } from "./draw/daylight.js";
 import { atDistance, blockAt, blocks, lasts } from "./draw/flight.js";
-import { cornerOf, frameOf, setSpan, textScale } from "./draw/frame.js";
-import { clamp, crosses, grown, meets } from "./draw/geometry.js";
+import {
+  cornerOf,
+  frameOf,
+  isNarrow,
+  setSpan,
+  textScale,
+} from "./draw/frame.js";
+import { clamp, crosses, grown, linesThrough, meets } from "./draw/geometry.js";
 import { hillElements } from "./draw/hills.js";
-import { labelsOf, linesThrough, sentenceStart } from "./draw/labels.js";
+import { labelsOf, sentenceStart } from "./draw/labels.js";
 import { pointNames } from "./draw/names.js";
 import {
   blockNote,
@@ -74,23 +80,23 @@ import { pointerElements, readingAt, readoutWords } from "./draw/readout.js";
 import { QUESTIONS, everyList, isLow, pickOf, sceneOf } from "./draw/scene.js";
 import { between, perNM, shapeOf, spotsOf } from "./draw/shape.js";
 import { lowElements, lowWords } from "./draw/slopes.js";
-import { spaceElements, spaceWords } from "./draw/spaces.js";
+import { edgeElements, spaceElements, spaceWords } from "./draw/spaces.js";
 import {
   SYMBOL_RADIUS,
   belowElements,
   farFrom,
-  hasLine,
   hairline,
   otherElements,
   placesOf,
   symbolScale,
   wayElements,
+  withLine,
 } from "./draw/sky.js";
 import { legWinds } from "./draw/legwinds.js";
 import { watchSize } from "./draw/sizes.js";
 import { stageOf } from "./draw/stage.js";
 import { forgetWidths, setAttributes, svg, through } from "./draw/svg.js";
-import { isWindy, windElements } from "./draw/wind.js";
+import { clockOf, isWindy, windElements } from "./draw/wind.js";
 import { plain } from "./draw/words.js";
 
 /** The air without a forecast, and without the aircraft. */
@@ -301,7 +307,7 @@ class View {
       return null;
     }
     let [id, least] = [/** @type {string | null} */ (null), ON_LINE];
-    for (const choice of list.filter((one) => hasLine(this.#scene, one))) {
+    for (const choice of withLine(this.#frame, this.#scene, list)) {
       const far = farFrom(this.#frame, choice, x, y);
       if (far < least) {
         [id, least] = [choice.id, far];
@@ -538,6 +544,25 @@ class View {
     frame.ask.width = questions.offsetWidth / frame.scale;
   }
 
+  /** Marks each option with what its way goes through. */
+  #markAround() {
+    const { stage, flight } = this;
+    const scene = this.#scene;
+    /** @type {(choice: Choice) => DrawnPicks} */
+    const picksOf = ({ id }) => ({ ...this.picks, [scene.question]: id });
+    markAround(
+      stage.options,
+      scene,
+      flight.fuelUnit,
+      (choice) => flight.ground(picksOf(choice)),
+      // Each departure goes through the same.
+      (choice) =>
+        scene.question === "departure"
+          ? null
+          : flight.spaces(picksOf(choice)).worst,
+    );
+  }
+
   /** Draws the lines and the words, for the pick. */
   #draw() {
     const { stage, flight } = this;
@@ -561,19 +586,7 @@ class View {
       ...spaces,
       spaces: [...spaces.spaces, ...flight.notams(picks)],
     };
-    /** @type {(choice: Choice) => DrawnPicks} */
-    const picksOf = ({ id }) => ({ ...this.picks, [scene.question]: id });
-    markAround(
-      stage.options,
-      scene,
-      flight.fuelUnit,
-      (choice) => flight.ground(picksOf(choice)),
-      // Each departure goes through the same.
-      (choice) =>
-        scene.question === "departure"
-          ? null
-          : flight.spaces(picksOf(choice)).worst,
-    );
+    this.#markAround();
     this.#gaps = shape
       ? []
       : altitudeGaps(
@@ -601,6 +614,7 @@ class View {
     stage.marks.replaceChildren(
       ...turnElements(frame, this.#air),
       ...zeroElements(frame, pick, shape, this.#air),
+      ...edgeElements(frame, pick, shape, this.#spaces),
     );
     stage.air.replaceChildren(
       ...nightElements(frame, this.#air),
@@ -627,7 +641,8 @@ class View {
 
   /**
    * Draws the wind where nothing else is: rather no arrow than one through
-   * a word, a symbol, the pick's line or the pole of a flag.
+   * a word, a symbol, the pick's line or the pole of a flag. On a phone only the
+   * line below the names has it, and the large profile.
    *
    * @param {Places} places where the words in the sky are, and the gaps for
    *   them, which would cut an arrow below
@@ -635,7 +650,14 @@ class View {
   #blow({ said, gaps, lateGaps, lines }) {
     const { stage } = this;
     const [frame, scene, shape] = [this.#frame, this.#scene, this.#shape];
+    if (isNarrow(frame)) {
+      for (const layer of [stage.wind, stage.ownWind, stage.crumbs]) {
+        layer.replaceChildren();
+      }
+      return;
+    }
     const { pick, others } = scene;
+    const clock = clockOf(frame);
     const symbols = spotsOf(frame, pick, shape).map(({ x, ft }, i) => {
       const y = frame.y(ft);
       return grown({ left: x, top: y, right: x, bottom: y }, this.#ringOf(i));
@@ -662,6 +684,7 @@ class View {
       ...(isWindy(scene) ? others : []).flatMap((choice) =>
         windElements(
           frame,
+          clock,
           choice,
           (box) =>
             isFreeBelow(box) &&
@@ -676,6 +699,7 @@ class View {
         ? []
         : windElements(
             frame,
+            clock,
             pick,
             (box) => isFree(said)(box) && isAloneOnLine(box),
             true,

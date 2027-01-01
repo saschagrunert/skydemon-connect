@@ -1360,7 +1360,12 @@ windTest(
   async ({ page, sky }) => {
     sky.answer = windOf(EASTERLY);
     await addWind(page);
-    for (const width of [320, 768, 1440]) {
+    // A phone has none but below the names.
+    for (const [width, parts] of [
+      [320, 0],
+      [768, 2],
+      [1440, 2],
+    ]) {
       await page.setViewportSize({ width, height: 900 });
       await page.waitForTimeout(400);
       await settled(page);
@@ -1370,7 +1375,7 @@ windTest(
           all.map((one) => Math.round(one.getBoundingClientRect().top)),
         );
       // Without one it would seem calm there.
-      assert.equal(new Set(heights).size, 2, `${width} px: ${heights}`);
+      assert.equal(new Set(heights).size, parts, `${width} px: ${heights}`);
     }
   },
 );

@@ -423,6 +423,26 @@
   max-width: calc(100% - 6px);
 }
 
+/* No name breaks within a word for that: one with a word too long goes on below
+   all figures, which move the rest of their own down, see fitNames in
+   legs.js. */
+@media screen and (min-width: 20em) {
+  .legs.legs tbody tr:not(:first-child) td:first-child > span:not(.sr) {
+    overflow-wrap: normal;
+  }
+
+  .legs.legs tbody tr.under:not(:first-child) td:first-child > span:not(.sr) {
+    max-width: calc(100vw - var(--left) - var(--right) - 28px);
+    overflow-wrap: break-word;
+  }
+
+  .legs .under .alt > .least,
+  .legs .under .alt > .field:not(.least ~ .field),
+  .legs .under .blows > span:not(.sr) {
+    margin-top: var(--under);
+  }
+}
+
 /* There is no wind at the first point. */
 .legs.windy tbody tr:first-child td:first-child > span {
   max-width: calc(100% + var(--fig) * 9);
@@ -502,6 +522,11 @@
   .legs.windy th,
   .legs.windy .least {
     font-size: 0.75rem;
+  }
+
+  /* Clear of the least altitude beside it. */
+  .legs .blows > span:not(.sr) {
+    margin-right: -2.1em;
   }
 
   .legs td:first-child,

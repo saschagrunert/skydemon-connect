@@ -90,6 +90,18 @@ export function crosses({ x1, y1, x2, y2 }, { left, top, right, bottom }) {
 }
 
 /**
+ * The lines between places in a row.
+ *
+ * @param {[number, number][]} row
+ * @returns {Line[]}
+ */
+export const linesThrough = (row) =>
+  row.slice(1).map(([x2, y2], i) => {
+    const [x1, y1] = row[i];
+    return { x1, y1, x2, y2 };
+  });
+
+/**
  * How much of a level line lies above or below a box, px.
  *
  * @param {Line} line

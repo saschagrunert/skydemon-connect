@@ -6,6 +6,7 @@
 /** @import { Box, Candidate, Frame, Shape, Sky } from "./types.d.ts" */
 /** @import { Places } from "./places.js" */
 
+import { isNarrow } from "./frame.js";
 import { clamp } from "./geometry.js";
 import { alongOf } from "./shape.js";
 import { round, svg, through } from "./svg.js";
@@ -48,7 +49,7 @@ export function bandElements(frame, xOf, clouds) {
 }
 
 /**
- * The line of 0 °C.
+ * The line of 0 °C, on a phone only in the large profile.
  *
  * @param {Frame} frame
  * @param {Choice} pick
@@ -56,7 +57,7 @@ export function bandElements(frame, xOf, clouds) {
  * @param {DrawnAir} air
  */
 export const zeroElements = (frame, pick, shape, { zero }) =>
-  shape
+  shape && !isNarrow(frame)
     ? zeroRows(frame, placeOf(frame, pick, shape), zero, pick.dist).map((row) =>
         svg("path", { class: "fd-zero", d: through(row) }),
       )
@@ -157,7 +158,7 @@ export function zeroRows(frame, xOf, { nm, ft }, dist) {
 }
 
 /** The words of the line of 0 °C. */
-const ZERO = "0 °C";
+export const ZERO = "0 °C";
 
 /**
  * Sets the words of the line of 0 °C at it, rather at one of its ends, where
@@ -170,10 +171,10 @@ const ZERO = "0 °C";
  * @param {(box: Box) => number} hillCost see hills.js
  */
 export function setZero(places, pick, shape, { zero }, hillCost) {
-  if (!shape) {
+  const { frame } = places;
+  if (!shape || isNarrow(frame)) {
     return;
   }
-  const { frame } = places;
   const { small } = frame;
   const xOf = placeOf(frame, pick, shape);
   /** @type {Candidate[]} */

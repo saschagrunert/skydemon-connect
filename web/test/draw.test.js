@@ -37,7 +37,7 @@ import { groundText, turnOf } from "../draw/legwinds.js";
 import { optionBoxes } from "../draw/options.js";
 import { nearGround, sentenceOf } from "../draw/sentence.js";
 import { alongOf, between, shapeOf } from "../draw/shape.js";
-import { hasLine } from "../draw/sky.js";
+import { withLine } from "../draw/sky.js";
 import { lowAt, lowWords } from "../draw/slopes.js";
 import {
   aboutFeet,
@@ -708,11 +708,12 @@ test("steps that are moved have words of their own", () => {
 });
 
 test("only the plan of a route in steps has a line beside the pick's", () => {
-  const lines = (flight, question, picks = {}) => {
+  const lines = (flight, question, picks = {}, width = 1000) => {
     const scene = sceneOf(flight, question, picks);
-    return scene.list
-      .filter((one) => hasLine(scene, one))
-      .map(({ name }) => name);
+    // As if none of them were picked.
+    return withLine({ width }, { ...scene, pick: null }, scene.list).map(
+      ({ name }) => name,
+    );
   };
   const { moved, beside } = FLIGHTS;
   assert.deepEqual(lines(moved, "altitude"), ["Steps"]);
@@ -721,6 +722,14 @@ test("only the plan of a route in steps has a line beside the pick's", () => {
   assert.equal(lines(beside, "altitude").length, 6);
   assert.equal(lines(moved, "power").length, 3);
   assert.equal(lines(moved, "route").length, 2);
+
+  // A phone has room for the plan's alone.
+  assert.deepEqual(lines(moved, "altitude", {}, 390), ["Steps"]);
+  assert.deepEqual(lines(beside, "altitude", {}, 390).length, 1);
+  assert.deepEqual(lines(moved, "power", {}, 390).length, 1);
+  const { list, pick } = sceneOf(moved, "altitude", {});
+  assert.deepEqual(withLine({ width: 1000 }, { pick }, [pick]), []);
+  assert.ok(list.includes(pick));
 });
 
 test("steps stand at their place among the altitudes", () => {

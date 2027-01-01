@@ -264,6 +264,31 @@ const crossing = ([x1, y1], [x2, y2], y) => [
 ];
 
 /**
+ * The highest of the ground, or what stands on it: from which of its places to
+ * which, how it is told, and the class of that, null where nobody knows it.
+ *
+ * @param {Choice} pick
+ * @param {Ground} ground
+ */
+export function peakOf(pick, ground) {
+  const most = ground.ft.reduce((high, ft) => Math.max(high, ft), 0);
+  const first = ground.ft.indexOf(most);
+  if (most <= 0) {
+    return null;
+  }
+  let last = first;
+  while (ground.ft[last + 1] === most) {
+    last++;
+  }
+  const isHill = hillsOf(ground).includes(most);
+  return {
+    ...{ first, last },
+    words: `${isHill ? PEAK : MAST}${number(most)} ft`,
+    of: classes(groundMark(aboveGround(pick, ground))),
+  };
+}
+
+/**
  * Sets the height of the highest hill at it, where nothing else is, or as
  * near to that as there is room: it is always told. It has the mark's colour
  * where the flight is low there.
@@ -276,22 +301,14 @@ const crossing = ([x1, y1], [x2, y2], y) => [
 export function setPeak(places, pick, shape, ground) {
   const { frame } = places;
   const { small } = frame;
-  const most = Math.max(...ground.ft);
-  const first = ground.ft.indexOf(most);
-  if (most <= 0 || first < 0) {
+  const peak = peakOf(pick, ground);
+  if (!peak) {
     return;
   }
-  let last = first;
-  while (ground.ft[last + 1] === most) {
-    last++;
-  }
   const tops = topsOf(frame, pick, shape, ground);
+  const { first, last, words, of } = peak;
   const [from, y] = tops[first];
   const [to] = tops[last];
-  const isHill = hillsOf(ground).includes(most);
-  const words = `${isHill ? PEAK : MAST}${number(most)} ft`;
-  const mark = groundMark(aboveGround(pick, ground));
-  const of = classes(mark);
   /** @type {Candidate[]} */
   const candidates = [];
   // Rather right below its top than on it, else deeper in the hill, and rather

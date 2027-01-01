@@ -9,13 +9,16 @@
  *   Candidate,
  *   DrawnSpace,
  *   DrawnSpaces,
+ *   Frame,
+ *   Line,
  *   Shape,
  *   Sky,
  * } from "./types.d.ts"
  */
 /** @import { Places } from "./places.js" */
 
-import { clamp } from "./geometry.js";
+import { belowFlags, isNarrow } from "./frame.js";
+import { clamp, linesThrough } from "./geometry.js";
 import { alongOf, perNM } from "./shape.js";
 import { svg, text, through, widthOf } from "./svg.js";
 
@@ -63,9 +66,15 @@ export const spaceClass = ({ kind, asks }) =>
  *
  * @param {DrawnSpace} space
  */
-export const shapeClass = (space) =>
+export const shapeClass = (space) => classOf("fd-space", space);
+
+/**
+ * @param {string} part
+ * @param {DrawnSpace} space
+ */
+const classOf = (part, space) =>
   [
-    "fd-space",
+    part,
     isDashed(space) && "fd-at-times",
     space.kind === "NOTAM" && "fd-notam",
     spaceClass(space),
@@ -106,30 +115,73 @@ function placeOf(frame, pick, shape) {
 }
 
 /**
- * The airspace in the sky, what the flight is in above the rest.
+ * The airspace in the sky, what the flight is in above the rest, as outlines
+ * below the flags' words. On a phone only what the flight is in and has to ask
+ * for: the large profile has the rest.
  *
- * @param {Sky} frame
+ * @param {Frame} frame
  * @param {Choice} pick
  * @param {Shape | null} shape
  * @param {DrawnSpaces} spaces
  */
-export function spaceElements(frame, pick, shape, { spaces }) {
+function outlinesOf(frame, pick, shape, { spaces }) {
   const xOf = placeOf(frame, pick, shape);
+  const sky = { y: frame.y, sky: belowFlags(frame), axis: frame.axis };
   return spaces
-    .filter(({ kind, isQuiet = false }) => !QUIET.has(kind) && !isQuiet)
+    .filter(
+      ({ kind, isQuiet = false, asks }) =>
+        !QUIET.has(kind) && !isQuiet && (asks || !isNarrow(frame)),
+    )
     .sort((a, b) => Number(a.asks) - Number(b.asks))
-    .flatMap((space) => {
-      const outline = outlineOf(frame, xOf, space);
-      return outline.length > 0
-        ? [
-            svg("path", {
-              class: shapeClass(space),
-              d: through(outline) + "Z",
-            }),
-          ]
-        : [];
-    });
+    .map((space) => ({ space, outline: outlineOf(sky, xOf, space) }))
+    .filter(({ outline }) => outline.length > 0);
 }
+
+/**
+ * The airspace in the sky without its edges, which are cut for the words.
+ *
+ * @param {Frame} frame
+ * @param {Choice} pick
+ * @param {Shape | null} shape
+ * @param {DrawnSpaces} spaces
+ */
+export const spaceElements = (frame, pick, shape, spaces) =>
+  outlinesOf(frame, pick, shape, spaces).map(({ space, outline }) =>
+    svg("path", {
+      class: `${shapeClass(space)} fd-edgeless`,
+      d: through(outline) + "Z",
+    }),
+  );
+
+/**
+ * Its edges.
+ *
+ * @param {Frame} frame
+ * @param {Choice} pick
+ * @param {Shape | null} shape
+ * @param {DrawnSpaces} spaces
+ */
+export const edgeElements = (frame, pick, shape, spaces) =>
+  outlinesOf(frame, pick, shape, spaces).map(({ space, outline }) =>
+    svg("path", {
+      class: classOf("fd-bounds", space),
+      d: through(outline) + "Z",
+    }),
+  );
+
+/**
+ * The same as lines, which the words of the sky rather keep clear of.
+ *
+ * @param {Frame} frame
+ * @param {Choice} pick
+ * @param {Shape | null} shape
+ * @param {DrawnSpaces} spaces
+ * @returns {Line[]}
+ */
+export const edgesOf = (frame, pick, shape, spaces) =>
+  outlinesOf(frame, pick, shape, spaces).flatMap(({ outline }) =>
+    linesThrough([...outline, outline[0]]),
+  );
 
 /**
  * Sets the kind of each airspace that the flight is in and has to ask for at
@@ -156,7 +208,7 @@ export function setSpaces(places, pick, shape, { spaces }, hillCost) {
     const lowest = Math.max(...floors.map((ft) => frame.y(ft)));
     const bottom = Math.min(lowest, frame.axis) - 2;
     for (let x = left + inset; x <= right - inset; x += 4) {
-      const top = Math.max(frame.sky, ...tops.map((ft) => frame.y(ft)));
+      const top = Math.max(belowFlags(frame), ...tops.map((ft) => frame.y(ft)));
       for (let y = top + small; y < bottom; y += 5) {
         const box = places.boxOf(x, y, kind, small, true, "middle");
         candidates.push({
