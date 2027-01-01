@@ -1153,7 +1153,7 @@ func TestTurnOff(t *testing.T) {
 		synctest.Wait()
 
 		a.Started()
-		a.QuitForUpdate()
+		a.installing.Store(true) // as Due has it once the tray quits
 
 		if a.u != nil || a.CheckOff() != why || a.CheckUpdates().Off != why || a.Due() ||
 			a.Next() != nil {

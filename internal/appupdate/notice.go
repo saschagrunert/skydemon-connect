@@ -118,9 +118,3 @@ func (a *Updates) tellNote(note updateNote) {
 
 	a.notes = append(a.notes, note)
 }
-
-// QuitForUpdate notes that the tray quit to install the update, as Due
-// does once it reports it due, but without Due's checks. Only tests call
-// it, for the app's end after such a quit, e.g. that it closes its log
-// before it starts again: the app itself quits for an update by Due.
-func (a *Updates) QuitForUpdate() { a.installing.Store(true) }

@@ -740,7 +740,10 @@ prettier_files = git rev-parse --git-dir >/dev/null && git ls-files -z | \
 	xargs -0 $(call JS_TOOL,prettier,$(1)) $(PRETTIER_FLAGS)
 PRETTIER_FLAGS = --ignore-unknown --no-error-on-unmatched-pattern
 ESLINT_ARGS = --max-warnings 0 eslint.config.mjs internal/plugin/package internal/plugin/jstest \
-	internal/plugin/simtest internal/plugin/screenshots internal/efbwindow/page web cmd/web
+	internal/plugin/simtest internal/plugin/screenshots internal/efbwindow/page web cmd/web \
+	tools/js
+# The test of eslint.config.mjs' rules against the installed ESLint's.
+ESLINT_TEST = NODE_PATH=/tmp/js/node_modules node --test tools/js/recommended.test.mjs
 TSC_ARGS = -p internal/plugin/typecheck/tsconfig.json
 TSC_WEB_ARGS = -p web/tsconfig.json
 
@@ -754,10 +757,11 @@ format: ## Format the Markdown, YAML, JSON and JavaScript with Prettier (needs p
 	$(call prettier_files,rw) --write
 	$(HOST_GO) run ./internal/plugin/genscripts -dir internal/plugin -split
 
-# ESLint follows eslint.config.mjs, which imports nothing.
+# ESLint follows eslint.config.mjs, which imports nothing, but whose rules
+# are held against those ESLint recommends, see ESLINT_TEST.
 .PHONY: lint-js
 lint-js: ## Check the plugin's JavaScript, its tests, its simulated flights, the screenshots' scripts and the planner's page with ESLint (needs podman or CONTAINER_RUNTIME=docker)
-	$(call JS_TOOL,eslint) $(ESLINT_ARGS)
+	$(call JS_TOOL,sh) -c 'eslint $(ESLINT_ARGS); e=$$?; $(ESLINT_TEST); r=$$?; [ "$$e$$r" = 00 ]'
 
 # tsc checks the plugin's scripts against the typings of the MSFS SDK's
 # packages that tools/js pins, see internal/plugin/typecheck: their calls
@@ -777,7 +781,8 @@ typecheck-js: ## Check the plugin's scripts against the MSFS SDK's typings, and 
 verify-js: ## Run verify-format, lint-js and typecheck-js in one container (needs podman or CONTAINER_RUNTIME=docker)
 	git rev-parse --git-dir >/dev/null && git ls-files -z | $(call JS_TOOL,sh,ro,-i) -c \
 		'xargs -0 prettier $(PRETTIER_FLAGS) --check; p=$$?; eslint $(ESLINT_ARGS); e=$$?; \
-		tsc $(TSC_ARGS); t=$$?; tsc $(TSC_WEB_ARGS); w=$$?; [ "$$p$$e$$t$$w" = 0000 ]'
+		$(ESLINT_TEST); r=$$?; tsc $(TSC_ARGS); t=$$?; tsc $(TSC_WEB_ARGS); w=$$?; \
+		[ "$$p$$e$$r$$t$$w" = 00000 ]'
 
 # The screenshots of the EFB app's page in docs/images/efb, which the docs
 # show: internal/plugin/screenshots/render.js renders each state of its

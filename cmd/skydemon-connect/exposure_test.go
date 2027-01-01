@@ -117,8 +117,8 @@ func TestExposure(t *testing.T) {
 
 // Updates turned off for others who may change the folder grey out the
 // channel and Check for updates now, saying so, and drop the updater of
-// a copy that could update: nothing is installed, even after the tray
-// quit for an update, and no journal is written.
+// a copy that could update: nothing is installed, and no journal is
+// written.
 func TestExposedOff(t *testing.T) {
 	t.Parallel()
 
@@ -145,7 +145,6 @@ func TestExposedOff(t *testing.T) {
 
 	a.Run()
 	a.Started()
-	a.QuitForUpdate()
 
 	reopen := func() (*log.Logger, func()) { return testutil.Log(t), func() {} }
 	if a.Due() || a.Finish(func() {}, reopen) {

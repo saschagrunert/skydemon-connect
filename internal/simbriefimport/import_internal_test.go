@@ -17,6 +17,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/background"
 	"github.com/saschagrunert/skydemon-connect/internal/balloon"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/forms"
@@ -1320,7 +1321,7 @@ func TestSimBriefImportStart(t *testing.T) {
 		}
 
 		// The import ended: the next isn't told one is running.
-		s.work.Wait()
+		settle(s)
 
 		s.mu.Lock()
 		running := s.cancel != nil
@@ -1377,12 +1378,22 @@ func newTrayImport(t *testing.T) (*trayImport, *testutil.Buffer) {
 	return imp, out
 }
 
+// settle returns once s' work in the background is done, and has s run
+// more then, which Close alone wouldn't. That work must start none itself:
+// a test answers a question once it settled.
+func settle(s *Import) {
+	s.work.Close()
+	s.work = background.Work{}
+}
+
 // run runs the import, and waits for it, and for what an answer did.
 func (imp *trayImport) run() {
+	var answer func(replace, answered bool)
+
 	imp.s.ForTray(
 		func(text string, isErr bool) { imp.boxed = append(imp.boxed, fmt.Sprint(text, isErr)) },
 		func(text string) { imp.warned = append(imp.warned, text) },
-		func(text string, answer func(bool, bool)) {
+		func(text string, a func(bool, bool)) {
 			imp.asked = append(imp.asked, text)
 
 			if imp.later != 0 {
@@ -1390,10 +1401,19 @@ func (imp *trayImport) run() {
 				imp.s.clock = func() time.Time { return at }
 			}
 
-			answer(imp.replace, imp.answered)
+			answer = a
 		},
 	)
-	imp.s.work.Wait()
+	settle(imp.s)
+
+	// The answer may have the import ask again.
+	for answer != nil {
+		given := answer
+		answer = nil
+
+		given(imp.replace, imp.answered)
+		settle(imp.s)
+	}
 }
 
 // balloon takes the oldest balloon noted, nil for none.
@@ -1519,7 +1539,7 @@ func TestSimBriefImportAnswerNoLongerOpen(t *testing.T) {
 		imp.s.ForTray(func(text string, isErr bool) {
 			imp.boxed = append(imp.boxed, fmt.Sprint(text, isErr))
 		}, nil, func(_ string, a func(bool, bool)) { answer = a })
-		imp.s.work.Wait()
+		settle(imp.s)
 
 		if answer == nil {
 			t.Fatal("not asked")
@@ -1532,7 +1552,7 @@ func TestSimBriefImportAnswerNoLongerOpen(t *testing.T) {
 		t.Helper()
 
 		answer(true, true)
-		imp.s.work.Wait()
+		settle(imp.s)
 
 		b, err := os.ReadFile(imp.file)
 		if err != nil || !bytes.Equal(b, edited) {
@@ -1552,7 +1572,7 @@ func TestSimBriefImportAnswerNoLongerOpen(t *testing.T) {
 	newer := testutil.ReadFile(t, imp.routes, simbrief.FileName)
 
 	answer(true, true)
-	imp.s.work.Wait()
+	settle(imp.s)
 
 	if len(imp.boxed) != 1 || imp.boxed[0] != noQuestionText+"true" ||
 		testutil.ReadFile(t, imp.routes, simbrief.FileName) != newer {
@@ -1609,7 +1629,7 @@ func TestSimBriefImportAnswerWhileImporting(t *testing.T) {
 	imp.s.ForTray(func(text string, isErr bool) {
 		imp.boxed = append(imp.boxed, fmt.Sprint(text, isErr))
 	}, nil, func(_ string, a func(bool, bool)) { answer = a })
-	imp.s.work.Wait()
+	settle(imp.s)
 
 	if answer == nil {
 		t.Fatal("not asked")
@@ -1633,7 +1653,7 @@ func TestSimBriefImportAnswerWhileImporting(t *testing.T) {
 	imp.s.cancel()
 	imp.s.mu.Unlock()
 	<-ended
-	imp.s.work.Wait()
+	settle(imp.s)
 
 	b, err := os.ReadFile(imp.file)
 	if len(imp.boxed) != 1 || imp.boxed[0] != answerBusyText+"true" || open != nil ||
@@ -1644,7 +1664,7 @@ func TestSimBriefImportAnswerWhileImporting(t *testing.T) {
 	}
 
 	answer(true, true)
-	imp.s.work.Wait()
+	settle(imp.s)
 
 	if len(imp.boxed) != 2 || imp.boxed[1] != noQuestionText+"true" {
 		t.Errorf("again: boxed %q", imp.boxed)
@@ -2494,7 +2514,7 @@ func TestSimBriefImportEFBOnce(t *testing.T) {
 		t.Errorf("tray: %q", text)
 	}
 
-	s.work.Wait()
+	settle(s)
 
 	// The EFB app's runs: the tray is told one runs, and close ends it,
 	// returning once it returned.
