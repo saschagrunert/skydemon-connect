@@ -104,7 +104,7 @@
       // takeoffs: where the aircraft left the ground, in order, for each
       // lift-off it flew after, also of a touch and go, see liftOff, the
       // last one's position, null once taken; ran: an engine was seen
-      // running in the flight, see blockTimes. stillSince: when the
+      // running in the flight, see turnsAround. stillSince: when the
       // aircraft, on the ground after the last landing, came to stand,
       // null while it moves, on blocks for the turnaround once it stood
       // for STAND_S, see standing: as the block times' onBlocks, but
@@ -134,7 +134,7 @@
       // takes off: see TURNAROUND_S.
       this.nextOffBlocks = null;
       // airborneSince is when the aircraft left the ground last; lifted,
-      // that it stayed up long enough to have moved off, see blockTimes;
+      // that it stayed up long enough to have moved off, see stayedUp;
       // flown, whether it flew since, as fast or high as for a takeoff.
       // airStart: the flight started in the air, flown without a lift-off
       // seen, so that none after it is its takeoff. lastLook is where the
@@ -293,21 +293,11 @@
       const flies = this.flies(gs, agl, onGround);
 
       if (prev && !prev.running && running) {
-        // After an engine stop or on blocks, as for another flight in the
-        // same session: its own times, and its own pilot log.
-        if (this.times.engineStop !== null || this.times.onBlocks !== null) {
-          this.restart();
-          this.restarted(false);
-        }
-        if (this.times.engineStart === null) {
-          this.times.engineStart = zulu;
-        }
+        this.engineStarted(zulu);
       }
-      let t = this.times;
       if (onGround && gs > MOVING_KT) {
         this.movedOff(zulu, running);
       }
-
       if (prev && prev.onGround && !onGround) {
         this.airborneSince = zulu;
         this.lifted = false;
@@ -316,15 +306,62 @@
           lon: this.read("PLANE LONGITUDE", "degrees"),
         };
       }
-      // Lifting off is moving off, at airborneSince, as a helicopter may
-      // without taxiing, once the aircraft flies, see flies, or stayed up
-      // for STAND_S: not as the sim's ground flag drops for a moment, e.g.
-      // as it settles or as the flight starts. The stand before then
-      // ends, also as one on blocks for a turnaround, see below, and the
-      // next starts as it stands again.
+      if (onGround) {
+        this.airborneSince = null;
+      } else {
+        this.stayedUp(zulu, running, flies);
+        if (flies) {
+          this.flewOn();
+        }
+      }
+
+      // Also without a takeoff, for a flight started in the air.
+      const landed = !!prev && !prev.onGround && onGround && this.flown;
+      if (landed) {
+        this.times.landing = zulu;
+        this.landings++;
+        this.ground = { landing: this.landings, stayed: false, turned: false };
+        this.stillSince = null;
+      }
+      this.ran = this.ran || running;
+      if (onGround) {
+        this.flown = false;
+        this.standsOrTaxies(zulu, gs, running);
+        this.turnsAround(zulu, gs, running);
+      }
+      return landed;
+    }
+
+    /**
+     * Notes at zulu that an engine runs, none having before, see blockTimes.
+     * @param {number} zulu
+     */
+    engineStarted(zulu) {
+      // After an engine stop or on blocks, as for another flight in the
+      // same session: its own times, and its own pilot log.
+      if (this.times.engineStop !== null || this.times.onBlocks !== null) {
+        this.restart();
+        this.restarted(false);
+      }
+      if (this.times.engineStart === null) {
+        this.times.engineStart = zulu;
+      }
+    }
+
+    /**
+     * Off the ground at zulu, see blockTimes: lifting off is moving off, at
+     * airborneSince, as a helicopter may without taxiing, once the aircraft
+     * flies, see flies, or stayed up for STAND_S: not as the sim's ground
+     * flag drops for a moment, e.g. as it settles or as the flight starts.
+     * The stand before then ends, also as one on blocks for a turnaround,
+     * see standsOrTaxies, and the next starts as it stands again.
+     * @param {number} zulu
+     * @param {boolean} running
+     * @param {boolean} flies
+     */
+    stayedUp(zulu, running, flies) {
       const since = this.airborneSince;
       if (
-        !onGround &&
         since !== null &&
         !this.lifted &&
         (flies || secondsBetween(since, zulu) >= STAND_S)
@@ -336,123 +373,133 @@
         }
         this.stopSince = null;
       }
-      if (onGround) {
-        this.airborneSince = null;
-      } else if (flies) {
-        if (this.ground && this.ground.turned && t.landing !== null) {
-          // The next flight after a turnaround, no engine seen to start
-          // since: its own times, and its own pilot log.
-          this.restart();
-          this.airborneSince = since;
-          this.lifted = true;
-          this.restarted(false, true);
-          t = this.times;
-        }
-        this.flown = true;
-        // Flies again: the stand after the landing, if any, is over.
-        this.ground = null;
-        if (this.liftOff) {
-          this.takeoffs.push(this.liftOff);
-          this.liftOff = null;
-        }
-        if (this.airborneSince === null && t.takeoff === null) {
-          this.airStart = true;
-        }
-        if (this.airborneSince !== null && this.nextOffBlocks !== null) {
-          // The next flight, the engines kept running since the last: its
-          // own times, and its own pilot log.
-          const off = this.nextOffBlocks;
-          this.restart();
-          this.airborneSince = since;
-          this.lifted = true;
-          this.flown = true;
-          this.flightTakeoff = this.takeoffs.length - 1;
-          this.restarted(true);
-          t = this.times;
-          t.offBlocks = off;
-        }
-        if (this.airborneSince !== null) {
-          // Not after a landing of a flight started in the air, e.g. a
-          // bounce or a touch and go: its takeoff came before it.
-          if (t.takeoff === null && !this.airStart) {
-            t.takeoff = this.airborneSince;
-          }
-          // A touch and go, a bounce: the landing is the next one.
-          t.landing = null;
-          t.onBlocks = null;
-          t.engineStop = null;
-        }
-      }
-      // Also without a takeoff, for a flight started in the air.
-      const landed = !!prev && !prev.onGround && onGround && this.flown;
-      if (landed) {
-        t.landing = zulu;
-        this.landings++;
-        this.ground = { landing: this.landings, stayed: false, turned: false };
-        this.stillSince = null;
-      }
-      if (onGround) {
-        this.flown = false;
-      }
+    }
 
-      if (t.landing !== null && onGround) {
-        if (gs < STANDING_KT) {
-          if (this.stopSince === null) {
-            this.stopSince = zulu;
-          }
-          if (
-            t.onBlocks === null &&
-            secondsBetween(this.stopSince, zulu) >= STAND_S
-          ) {
-            t.onBlocks = this.stopSince;
-          }
-        } else if (gs > MOVING_KT || t.onBlocks === null) {
-          // Only a stop for taxiing, unless the next takeoff tells that a
-          // long one was a turnaround: off blocks is then when the
-          // aircraft moved off after the last such stand, see turnaround,
-          // not after a shorter stop since, e.g. a run-up.
-          if (this.turnaround(zulu, running)) {
-            this.nextOffBlocks = zulu;
-          }
-          this.stopSince = null;
-          t.onBlocks = null;
-        }
-        if (prev && prev.running && !running) {
-          t.engineStop = zulu;
-        } else if (running) {
-          t.engineStop = null;
-        }
+    /**
+     * Notes the takeoff of the aircraft as it flies, see flies, and starts
+     * the times anew for a next flight, see blockTimes.
+     */
+    flewOn() {
+      const since = this.airborneSince;
+      if (this.ground && this.ground.turned && this.times.landing !== null) {
+        // The next flight after a turnaround, no engine seen to start
+        // since: its own times, and its own pilot log.
+        this.restart();
+        this.airborneSince = since;
+        this.lifted = true;
+        this.restarted(false, true);
       }
-      // On blocks with every engine stopped: a turnaround, until it flies
-      // again, also once an engine starts since, for the next flight. Of
-      // an aircraft whose engines were never seen running in the flight,
-      // e.g. an electric one MSFS shows none of, or a glider, that tells
-      // nothing: once it stood still for PARKED_S with its parking brake
-      // set, or for STILL_S without, see stillStand. On blocks, as the
-      // block times have it, but by stillSince, see forgetLegs.
-      this.ran = this.ran || running;
-      const g = this.ground;
-      if (g && onGround) {
-        if (gs < TAXI_KT) {
-          g.stayed = true;
-        }
-        if (gs < STANDING_KT) {
-          if (this.stillSince === null) {
-            this.stillSince = zulu;
-          }
-        } else if (gs > MOVING_KT || this.standing(zulu) < STAND_S) {
-          this.stillSince = null;
+      this.flown = true;
+      // Flies again: the stand after the landing, if any, is over.
+      this.ground = null;
+      if (this.liftOff) {
+        this.takeoffs.push(this.liftOff);
+        this.liftOff = null;
+      }
+      if (since === null) {
+        this.airStart = this.airStart || this.times.takeoff === null;
+        return;
+      }
+      if (this.nextOffBlocks !== null) {
+        // The next flight, the engines kept running since the last: its
+        // own times, and its own pilot log.
+        const off = this.nextOffBlocks;
+        this.restart();
+        this.airborneSince = since;
+        this.lifted = true;
+        this.flown = true;
+        this.flightTakeoff = this.takeoffs.length - 1;
+        this.restarted(true);
+        this.times.offBlocks = off;
+      }
+      const t = this.times;
+      // Not after a landing of a flight started in the air, e.g. a
+      // bounce or a touch and go: its takeoff came before it.
+      if (t.takeoff === null && !this.airStart) {
+        t.takeoff = since;
+      }
+      // A touch and go, a bounce: the landing is the next one.
+      t.landing = null;
+      t.onBlocks = null;
+      t.engineStop = null;
+    }
+
+    /**
+     * Notes when the aircraft, on the ground after a landing, came on blocks
+     * and stopped its engines, see blockTimes.
+     * @param {number} zulu
+     * @param {number} gs
+     * @param {boolean} running
+     */
+    standsOrTaxies(zulu, gs, running) {
+      const t = this.times;
+      if (t.landing === null) {
+        return;
+      }
+      if (gs < STANDING_KT) {
+        if (this.stopSince === null) {
+          this.stopSince = zulu;
         }
         if (
-          !g.turned &&
-          this.standing(zulu) >= STAND_S &&
-          !running &&
-          (this.ran || this.stillStand(zulu))
+          t.onBlocks === null &&
+          secondsBetween(this.stopSince, zulu) >= STAND_S
         ) {
-          g.turned = true;
+          t.onBlocks = this.stopSince;
         }
+      } else if (gs > MOVING_KT || t.onBlocks === null) {
+        // Only a stop for taxiing, unless the next takeoff tells that a
+        // long one was a turnaround: off blocks is then when the
+        // aircraft moved off after the last such stand, see turnaround,
+        // not after a shorter stop since, e.g. a run-up.
+        if (this.turnaround(zulu, running)) {
+          this.nextOffBlocks = zulu;
+        }
+        this.stopSince = null;
+        t.onBlocks = null;
       }
-      return landed;
+      if (running) {
+        t.engineStop = null;
+      } else if (this.prev && this.prev.running) {
+        t.engineStop = zulu;
+      }
+    }
+
+    /**
+     * Notes whether the aircraft, on the ground after a landing, stands on
+     * blocks with every engine stopped: a turnaround, until it flies again,
+     * also once an engine starts since, for the next flight. Of an aircraft
+     * whose engines were never seen running in the flight, e.g. an electric
+     * one MSFS shows none of, or a glider, that tells nothing: once it stood
+     * still for PARKED_S with its parking brake set, or for STILL_S without,
+     * see stillStand. On blocks, as the block times have it, but by
+     * stillSince, see forgetLegs.
+     * @param {number} zulu
+     * @param {number} gs
+     * @param {boolean} running
+     */
+    turnsAround(zulu, gs, running) {
+      const g = this.ground;
+      if (!g) {
+        return;
+      }
+      if (gs < TAXI_KT) {
+        g.stayed = true;
+      }
+      if (gs < STANDING_KT) {
+        if (this.stillSince === null) {
+          this.stillSince = zulu;
+        }
+      } else if (gs > MOVING_KT || this.standing(zulu) < STAND_S) {
+        this.stillSince = null;
+      }
+      if (
+        !g.turned &&
+        this.standing(zulu) >= STAND_S &&
+        !running &&
+        (this.ran || this.stillStand(zulu))
+      ) {
+        g.turned = true;
+      }
     }
 
     /**
@@ -490,7 +537,7 @@
 
     /**
      * Whether the aircraft, on blocks, stands as for a turnaround where its
-     * engines tell nothing, see blockTimes, at zulu: still for PARKED_S
+     * engines tell nothing, see turnsAround, at zulu: still for PARKED_S
      * with its parking brake set, or for STILL_S without, as a Velis
      * parked without it; not a stop at a holding point, as a short one
      * with the brake set, or a long one without.

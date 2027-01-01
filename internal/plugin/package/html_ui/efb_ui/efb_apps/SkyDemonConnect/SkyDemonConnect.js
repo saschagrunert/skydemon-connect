@@ -16680,7 +16680,7 @@
       // takeoffs: where the aircraft left the ground, in order, for each
       // lift-off it flew after, also of a touch and go, see liftOff, the
       // last one's position, null once taken; ran: an engine was seen
-      // running in the flight, see blockTimes. stillSince: when the
+      // running in the flight, see turnsAround. stillSince: when the
       // aircraft, on the ground after the last landing, came to stand,
       // null while it moves, on blocks for the turnaround once it stood
       // for STAND_S, see standing: as the block times' onBlocks, but
@@ -16710,7 +16710,7 @@
       // takes off: see TURNAROUND_S.
       this.nextOffBlocks = null;
       // airborneSince is when the aircraft left the ground last; lifted,
-      // that it stayed up long enough to have moved off, see blockTimes;
+      // that it stayed up long enough to have moved off, see stayedUp;
       // flown, whether it flew since, as fast or high as for a takeoff.
       // airStart: the flight started in the air, flown without a lift-off
       // seen, so that none after it is its takeoff. lastLook is where the
@@ -16869,21 +16869,11 @@
       const flies = this.flies(gs, agl, onGround);
 
       if (prev && !prev.running && running) {
-        // After an engine stop or on blocks, as for another flight in the
-        // same session: its own times, and its own pilot log.
-        if (this.times.engineStop !== null || this.times.onBlocks !== null) {
-          this.restart();
-          this.restarted(false);
-        }
-        if (this.times.engineStart === null) {
-          this.times.engineStart = zulu;
-        }
+        this.engineStarted(zulu);
       }
-      let t = this.times;
       if (onGround && gs > MOVING_KT) {
         this.movedOff(zulu, running);
       }
-
       if (prev && prev.onGround && !onGround) {
         this.airborneSince = zulu;
         this.lifted = false;
@@ -16892,15 +16882,62 @@
           lon: this.read("PLANE LONGITUDE", "degrees"),
         };
       }
-      // Lifting off is moving off, at airborneSince, as a helicopter may
-      // without taxiing, once the aircraft flies, see flies, or stayed up
-      // for STAND_S: not as the sim's ground flag drops for a moment, e.g.
-      // as it settles or as the flight starts. The stand before then
-      // ends, also as one on blocks for a turnaround, see below, and the
-      // next starts as it stands again.
+      if (onGround) {
+        this.airborneSince = null;
+      } else {
+        this.stayedUp(zulu, running, flies);
+        if (flies) {
+          this.flewOn();
+        }
+      }
+
+      // Also without a takeoff, for a flight started in the air.
+      const landed = !!prev && !prev.onGround && onGround && this.flown;
+      if (landed) {
+        this.times.landing = zulu;
+        this.landings++;
+        this.ground = { landing: this.landings, stayed: false, turned: false };
+        this.stillSince = null;
+      }
+      this.ran = this.ran || running;
+      if (onGround) {
+        this.flown = false;
+        this.standsOrTaxies(zulu, gs, running);
+        this.turnsAround(zulu, gs, running);
+      }
+      return landed;
+    }
+
+    /**
+     * Notes at zulu that an engine runs, none having before, see blockTimes.
+     * @param {number} zulu
+     */
+    engineStarted(zulu) {
+      // After an engine stop or on blocks, as for another flight in the
+      // same session: its own times, and its own pilot log.
+      if (this.times.engineStop !== null || this.times.onBlocks !== null) {
+        this.restart();
+        this.restarted(false);
+      }
+      if (this.times.engineStart === null) {
+        this.times.engineStart = zulu;
+      }
+    }
+
+    /**
+     * Off the ground at zulu, see blockTimes: lifting off is moving off, at
+     * airborneSince, as a helicopter may without taxiing, once the aircraft
+     * flies, see flies, or stayed up for STAND_S: not as the sim's ground
+     * flag drops for a moment, e.g. as it settles or as the flight starts.
+     * The stand before then ends, also as one on blocks for a turnaround,
+     * see standsOrTaxies, and the next starts as it stands again.
+     * @param {number} zulu
+     * @param {boolean} running
+     * @param {boolean} flies
+     */
+    stayedUp(zulu, running, flies) {
       const since = this.airborneSince;
       if (
-        !onGround &&
         since !== null &&
         !this.lifted &&
         (flies || secondsBetween(since, zulu) >= STAND_S)
@@ -16912,123 +16949,133 @@
         }
         this.stopSince = null;
       }
-      if (onGround) {
-        this.airborneSince = null;
-      } else if (flies) {
-        if (this.ground && this.ground.turned && t.landing !== null) {
-          // The next flight after a turnaround, no engine seen to start
-          // since: its own times, and its own pilot log.
-          this.restart();
-          this.airborneSince = since;
-          this.lifted = true;
-          this.restarted(false, true);
-          t = this.times;
-        }
-        this.flown = true;
-        // Flies again: the stand after the landing, if any, is over.
-        this.ground = null;
-        if (this.liftOff) {
-          this.takeoffs.push(this.liftOff);
-          this.liftOff = null;
-        }
-        if (this.airborneSince === null && t.takeoff === null) {
-          this.airStart = true;
-        }
-        if (this.airborneSince !== null && this.nextOffBlocks !== null) {
-          // The next flight, the engines kept running since the last: its
-          // own times, and its own pilot log.
-          const off = this.nextOffBlocks;
-          this.restart();
-          this.airborneSince = since;
-          this.lifted = true;
-          this.flown = true;
-          this.flightTakeoff = this.takeoffs.length - 1;
-          this.restarted(true);
-          t = this.times;
-          t.offBlocks = off;
-        }
-        if (this.airborneSince !== null) {
-          // Not after a landing of a flight started in the air, e.g. a
-          // bounce or a touch and go: its takeoff came before it.
-          if (t.takeoff === null && !this.airStart) {
-            t.takeoff = this.airborneSince;
-          }
-          // A touch and go, a bounce: the landing is the next one.
-          t.landing = null;
-          t.onBlocks = null;
-          t.engineStop = null;
-        }
-      }
-      // Also without a takeoff, for a flight started in the air.
-      const landed = !!prev && !prev.onGround && onGround && this.flown;
-      if (landed) {
-        t.landing = zulu;
-        this.landings++;
-        this.ground = { landing: this.landings, stayed: false, turned: false };
-        this.stillSince = null;
-      }
-      if (onGround) {
-        this.flown = false;
-      }
+    }
 
-      if (t.landing !== null && onGround) {
-        if (gs < STANDING_KT) {
-          if (this.stopSince === null) {
-            this.stopSince = zulu;
-          }
-          if (
-            t.onBlocks === null &&
-            secondsBetween(this.stopSince, zulu) >= STAND_S
-          ) {
-            t.onBlocks = this.stopSince;
-          }
-        } else if (gs > MOVING_KT || t.onBlocks === null) {
-          // Only a stop for taxiing, unless the next takeoff tells that a
-          // long one was a turnaround: off blocks is then when the
-          // aircraft moved off after the last such stand, see turnaround,
-          // not after a shorter stop since, e.g. a run-up.
-          if (this.turnaround(zulu, running)) {
-            this.nextOffBlocks = zulu;
-          }
-          this.stopSince = null;
-          t.onBlocks = null;
-        }
-        if (prev && prev.running && !running) {
-          t.engineStop = zulu;
-        } else if (running) {
-          t.engineStop = null;
-        }
+    /**
+     * Notes the takeoff of the aircraft as it flies, see flies, and starts
+     * the times anew for a next flight, see blockTimes.
+     */
+    flewOn() {
+      const since = this.airborneSince;
+      if (this.ground && this.ground.turned && this.times.landing !== null) {
+        // The next flight after a turnaround, no engine seen to start
+        // since: its own times, and its own pilot log.
+        this.restart();
+        this.airborneSince = since;
+        this.lifted = true;
+        this.restarted(false, true);
       }
-      // On blocks with every engine stopped: a turnaround, until it flies
-      // again, also once an engine starts since, for the next flight. Of
-      // an aircraft whose engines were never seen running in the flight,
-      // e.g. an electric one MSFS shows none of, or a glider, that tells
-      // nothing: once it stood still for PARKED_S with its parking brake
-      // set, or for STILL_S without, see stillStand. On blocks, as the
-      // block times have it, but by stillSince, see forgetLegs.
-      this.ran = this.ran || running;
-      const g = this.ground;
-      if (g && onGround) {
-        if (gs < TAXI_KT) {
-          g.stayed = true;
-        }
-        if (gs < STANDING_KT) {
-          if (this.stillSince === null) {
-            this.stillSince = zulu;
-          }
-        } else if (gs > MOVING_KT || this.standing(zulu) < STAND_S) {
-          this.stillSince = null;
+      this.flown = true;
+      // Flies again: the stand after the landing, if any, is over.
+      this.ground = null;
+      if (this.liftOff) {
+        this.takeoffs.push(this.liftOff);
+        this.liftOff = null;
+      }
+      if (since === null) {
+        this.airStart = this.airStart || this.times.takeoff === null;
+        return;
+      }
+      if (this.nextOffBlocks !== null) {
+        // The next flight, the engines kept running since the last: its
+        // own times, and its own pilot log.
+        const off = this.nextOffBlocks;
+        this.restart();
+        this.airborneSince = since;
+        this.lifted = true;
+        this.flown = true;
+        this.flightTakeoff = this.takeoffs.length - 1;
+        this.restarted(true);
+        this.times.offBlocks = off;
+      }
+      const t = this.times;
+      // Not after a landing of a flight started in the air, e.g. a
+      // bounce or a touch and go: its takeoff came before it.
+      if (t.takeoff === null && !this.airStart) {
+        t.takeoff = since;
+      }
+      // A touch and go, a bounce: the landing is the next one.
+      t.landing = null;
+      t.onBlocks = null;
+      t.engineStop = null;
+    }
+
+    /**
+     * Notes when the aircraft, on the ground after a landing, came on blocks
+     * and stopped its engines, see blockTimes.
+     * @param {number} zulu
+     * @param {number} gs
+     * @param {boolean} running
+     */
+    standsOrTaxies(zulu, gs, running) {
+      const t = this.times;
+      if (t.landing === null) {
+        return;
+      }
+      if (gs < STANDING_KT) {
+        if (this.stopSince === null) {
+          this.stopSince = zulu;
         }
         if (
-          !g.turned &&
-          this.standing(zulu) >= STAND_S &&
-          !running &&
-          (this.ran || this.stillStand(zulu))
+          t.onBlocks === null &&
+          secondsBetween(this.stopSince, zulu) >= STAND_S
         ) {
-          g.turned = true;
+          t.onBlocks = this.stopSince;
         }
+      } else if (gs > MOVING_KT || t.onBlocks === null) {
+        // Only a stop for taxiing, unless the next takeoff tells that a
+        // long one was a turnaround: off blocks is then when the
+        // aircraft moved off after the last such stand, see turnaround,
+        // not after a shorter stop since, e.g. a run-up.
+        if (this.turnaround(zulu, running)) {
+          this.nextOffBlocks = zulu;
+        }
+        this.stopSince = null;
+        t.onBlocks = null;
       }
-      return landed;
+      if (running) {
+        t.engineStop = null;
+      } else if (this.prev && this.prev.running) {
+        t.engineStop = zulu;
+      }
+    }
+
+    /**
+     * Notes whether the aircraft, on the ground after a landing, stands on
+     * blocks with every engine stopped: a turnaround, until it flies again,
+     * also once an engine starts since, for the next flight. Of an aircraft
+     * whose engines were never seen running in the flight, e.g. an electric
+     * one MSFS shows none of, or a glider, that tells nothing: once it stood
+     * still for PARKED_S with its parking brake set, or for STILL_S without,
+     * see stillStand. On blocks, as the block times have it, but by
+     * stillSince, see forgetLegs.
+     * @param {number} zulu
+     * @param {number} gs
+     * @param {boolean} running
+     */
+    turnsAround(zulu, gs, running) {
+      const g = this.ground;
+      if (!g) {
+        return;
+      }
+      if (gs < TAXI_KT) {
+        g.stayed = true;
+      }
+      if (gs < STANDING_KT) {
+        if (this.stillSince === null) {
+          this.stillSince = zulu;
+        }
+      } else if (gs > MOVING_KT || this.standing(zulu) < STAND_S) {
+        this.stillSince = null;
+      }
+      if (
+        !g.turned &&
+        this.standing(zulu) >= STAND_S &&
+        !running &&
+        (this.ran || this.stillStand(zulu))
+      ) {
+        g.turned = true;
+      }
     }
 
     /**
@@ -17066,7 +17113,7 @@
 
     /**
      * Whether the aircraft, on blocks, stands as for a turnaround where its
-     * engines tell nothing, see blockTimes, at zulu: still for PARKED_S
+     * engines tell nothing, see turnsAround, at zulu: still for PARKED_S
      * with its parking brake set, or for STILL_S without, as a Velis
      * parked without it; not a stop at a holding point, as a short one
      * with the brake set, or a long one without.
@@ -34593,19 +34640,7 @@
       this.route = route;
       this.setup.refreshWaiting(route);
       this.reason = route ? "" : reason || "";
-      // After a takeoff from a long stand on blocks with the engines
-      // running, with the first answer that tells, see heldTurnaround.
-      if (this.liftPending && (route || noneKind(this.reason) !== "wait")) {
-        this.liftPending = false;
-        this.decideLifted(route);
-      }
-      // After a move, with the first answer that tells, see decideMoved.
-      if (this.movePending && (route || noneKind(this.reason) !== "wait")) {
-        this.movePending = false;
-        this.decideMoved(route);
-      } else if (!this.movePending) {
-        this.countRoute(route);
-      }
+      this.decideOn(route);
       if (route) {
         this.followPlugin(route);
       }
@@ -34627,6 +34662,71 @@
       if (route && this.counts(route) && !avionics) {
         this.resync(route);
       }
+      this.setUpWithout(route, avionics, settling);
+      if (avionics) {
+        this.showPlugins(route, avionics, reason);
+        return;
+      }
+      // Held for the route plugin, see pollOnce: the page and the log
+      // still have the route as its, with what the page said, until the
+      // hold ends without it, but offer nothing to do with it.
+      if (this.avionics && settling) {
+        this.canSend.set(false);
+        return;
+      }
+      // Gone, or failed to load this route for good: SkyDemonConnect then
+      // leaves it to the app, see routeserver.FailedParam.
+      if (this.avionics) {
+        console.log(
+          "[SkyDemonConnect] the " +
+            this.avionics +
+            " no longer loads the route: Send sends it",
+        );
+      }
+      this.avionics = false;
+
+      if (!route) {
+        // Send to avionics is gone: so is the notification that says to
+        // tap it, offered again should the route come back, see
+        // offerAgain.
+        this.withdraw();
+        this.canSend.set(false);
+        this.sent.set(false);
+        this.status.set(noRouteYetText(reason));
+        return;
+      }
+
+      this.offerOwn(route, settling);
+    }
+
+    /**
+     * Decides which route counts for the flight, with the answer's, route,
+     * see update.
+     * @param {ServerRoute | null} route
+     */
+    decideOn(route) {
+      const tells = !!route || noneKind(this.reason) !== "wait";
+      // After a takeoff from a long stand on blocks with the engines
+      // running, with the first answer that tells, see heldTurnaround.
+      if (this.liftPending && tells) {
+        this.liftPending = false;
+        this.decideLifted(route);
+      }
+      // After a move, with the first answer that tells, see decideMoved.
+      if (this.movePending && tells) {
+        this.movePending = false;
+        this.decideMoved(route);
+      } else if (!this.movePending) {
+        this.countRoute(route);
+      }
+    }
+
+    /**
+     * Sets up the cockpit for the airport alone, where no route is for this
+     * flight, see update.
+     * @param {ServerRoute | null} route
+     */
+    setUpWithout(route, avionics, settling) {
       // Without a route for this flight, the airport where the aircraft
       // stands sets up, once a flight, at its start, see
       // CockpitSetup.airport: by the route plugin where it loads the
@@ -34659,128 +34759,79 @@
       } else if (own && this.counts(route)) {
         this.setup.dropNext();
       }
+    }
 
-      if (avionics) {
-        // The G1000, or other avionics, load this route, and the ones
-        // after it.
-        if (this.avionics !== avionics) {
-          this.avionics = avionics;
-          console.log(
-            "[SkyDemonConnect] the " + avionics + " loads the routes",
-          );
-        }
-        // What the page said is of the route before: shown again should
-        // the route plugin give this one up, it would tell of another.
-        if (route && route.id !== this.lastId) {
-          this.lastId = route.id;
-          this.said = "";
-        }
-        if (route) {
-          this.pluginHad = route.id;
-        }
-        this.waiting = null;
-        this.withdraw();
-        const told = this.pluginRoute;
-        // Its button loads it there, see sendNewest.
-        this.canSend.set(!!route && told.state !== "tooMany");
-        // Of a tap on Load: one on Set up the cockpit now says so in the
-        // cockpit's place, see PageState.
-        const asking = route && this.asking(DO_LOAD);
-        const did =
-          route &&
-          pluginRouteText(
-            avionics,
-            told.state,
-            told.text,
-            route,
-            this.nameOf(route),
-          );
-        this.sent.set(!!route && this.counts(route) && told.state === "loaded");
-        // As after a send of the app's own: the route flown to the next
-        // landing.
-        if (route && told.state === "loaded") {
-          this.setup.flies(route);
-        }
-        // What the pilot tapped, until the plugin took it, see PluginAsker.
-        // Its question first then, as it waits for the pilot. Else no route for
-        // this flight, see countRoute: said, as the MFD says it, see
-        // noneText. None at all: why, as without a route plugin. Else what
-        // the route plugin did with it.
-        this.status.set(
-          !route
-            ? noRouteYetText(reason)
-            : asking ||
-                (!this.counts(route) && told.state !== "asked"
-                  ? this.noneText(route)
-                  : did ||
-                    "The " +
-                      avionics +
-                      " loads SkyDemon's routes in this aircraft"),
+    /**
+     * Shows what a route plugin, in avionics, does with route, null without
+     * one, reason then why, see update: it loads this route, and the ones
+     * after it.
+     * @param {ServerRoute | null} route
+     */
+    showPlugins(route, avionics, reason) {
+      if (this.avionics !== avionics) {
+        this.avionics = avionics;
+        console.log("[SkyDemonConnect] the " + avionics + " loads the routes");
+      }
+      // What the page said is of the route before: shown again should
+      // the route plugin give this one up, it would tell of another.
+      if (route && route.id !== this.lastId) {
+        this.lastId = route.id;
+        this.said = "";
+      }
+      if (route) {
+        this.pluginHad = route.id;
+      }
+      this.waiting = null;
+      this.withdraw();
+      const told = this.pluginRoute;
+      // Its button loads it there, see sendNewest.
+      this.canSend.set(!!route && told.state !== "tooMany");
+      // Of a tap on Load: one on Set up the cockpit now says so in the
+      // cockpit's place, see PageState.
+      const asking = route && this.asking(DO_LOAD);
+      const did =
+        route &&
+        pluginRouteText(
+          avionics,
+          told.state,
+          told.text,
+          route,
+          this.nameOf(route),
         );
-        return;
+      this.sent.set(!!route && this.counts(route) && told.state === "loaded");
+      // As after a send of the app's own: the route flown to the next
+      // landing.
+      if (route && told.state === "loaded") {
+        this.setup.flies(route);
       }
-      // Held for the route plugin, see pollOnce: the page and the log
-      // still have the route as its, with what the page said, until the
-      // hold ends without it, but offer nothing to do with it.
-      if (this.avionics && settling) {
-        this.canSend.set(false);
-        return;
-      }
-      // Gone, or failed to load this route for good: SkyDemonConnect then
-      // leaves it to the app, see routeserver.FailedParam.
-      if (this.avionics) {
-        console.log(
-          "[SkyDemonConnect] the " +
-            this.avionics +
-            " no longer loads the route: Send sends it",
-        );
-      }
-      this.avionics = false;
+      // What the pilot tapped, until the plugin took it, see PluginAsker.
+      // Its question first then, as it waits for the pilot. Else no route for
+      // this flight, see countRoute: said, as the MFD says it, see
+      // noneText. None at all: why, as without a route plugin. Else what
+      // the route plugin did with it.
+      this.status.set(
+        !route
+          ? noRouteYetText(reason)
+          : asking ||
+              (!this.counts(route) && told.state !== "asked"
+                ? this.noneText(route)
+                : did ||
+                  "The " +
+                    avionics +
+                    " loads SkyDemon's routes in this aircraft"),
+      );
+    }
 
-      if (!route) {
-        // Send to avionics is gone: so is the notification that says to
-        // tap it, offered again should the route come back, see
-        // offerAgain.
-        this.withdraw();
-        this.canSend.set(false);
-        this.sent.set(false);
-        this.status.set(noRouteYetText(reason));
-        return;
-      }
-
+    /**
+     * Offers route, which no route plugin loads, see update: not yet while
+     * settling.
+     * @param {ServerRoute} route
+     */
+    offerOwn(route, settling) {
       this.canSend.set(true);
       this.sent.set(route.id === this.sentId);
       if (route.id === this.lastId) {
-        // Again, e.g. after SkyDemonConnect was back, or the G1000 gone.
-        // Or failed to load it, or can't ask, see pluginRoute.
-        const { state, text } = this.pluginRoute;
-        this.status.set(
-          this.said ||
-            (state === "failed" && text
-              ? text + ": tap Send to avionics"
-              : state === "unasked" && text
-                ? text + ": tap Send to avionics"
-                : NOT_SENT_TEXT),
-        );
-        // A resend its lookup was done for meanwhile goes now, and one
-        // waiting, see offer, is taken again: see recheck; offered, its
-        // notification comes again, should it have gone with the button.
-        if (!settling) {
-          this.resend(route);
-          this.recheck(route);
-          this.offerAgain(route);
-        }
-        // No route for this flight: how far away it starts, anew, as the
-        // aircraft moves, e.g. after a move on the ground or in a
-        // turnaround, where nothing waits to say it again.
-        if (
-          !this.counts(route) &&
-          this.noneSaid !== "" &&
-          this.said === this.noneSaid
-        ) {
-          this.sayNotSent(route);
-        }
-        this.sayCounts(route);
+        this.showAgain(route, settling);
         return;
       }
       // No route for this flight after a takeoff from a stand on blocks,
@@ -34803,6 +34854,43 @@
       }
       this.lastId = route.id;
       this.offer(route);
+    }
+
+    /**
+     * offerOwn, of the route it was given last: again, e.g. after
+     * SkyDemonConnect was back, or the G1000 gone. Or that failed to load it,
+     * or can't ask, see pluginRoute.
+     * @param {ServerRoute} route
+     */
+    showAgain(route, settling) {
+      const { state, text } = this.pluginRoute;
+      this.status.set(
+        this.said ||
+          (state === "failed" && text
+            ? text + ": tap Send to avionics"
+            : state === "unasked" && text
+              ? text + ": tap Send to avionics"
+              : NOT_SENT_TEXT),
+      );
+      // A resend its lookup was done for meanwhile goes now, and one
+      // waiting, see offer, is taken again: see recheck; offered, its
+      // notification comes again, should it have gone with the button.
+      if (!settling) {
+        this.resend(route);
+        this.recheck(route);
+        this.offerAgain(route);
+      }
+      // No route for this flight: how far away it starts, anew, as the
+      // aircraft moves, e.g. after a move on the ground or in a
+      // turnaround, where nothing waits to say it again.
+      if (
+        !this.counts(route) &&
+        this.noneSaid !== "" &&
+        this.said === this.noneSaid
+      ) {
+        this.sayNotSent(route);
+      }
+      this.sayCounts(route);
     }
 
     /**
@@ -38861,67 +38949,154 @@
     unfolded = null,
     called = null,
   ) {
-    const r = d.route;
-    const flying = logsLive(live, r);
-    const unit = shownUnit(r);
-    const legs = d.legs.legs;
-    const left = plannedLeft(d);
-    const allMagnetic = legs.every((leg) => leg.track.mag);
-    const cell = (top, bottom) =>
-      "<td>" + top + (bottom ? below(bottom) : "") + "</td>";
-    const passed =
-      flying && unfolded !== null ? pointsPassed(live, open, unfolded) : 0;
-    const ahead = flying && unfolded !== null && !!live.at[live.legIndex];
-    const straight = flying ? divertsTo(live) : null;
-    const alternate = straight && alternateOf(d);
-    const timed =
-      flying &&
-      [straight, ...live.at].some((a) => a !== null && a.eta !== null);
-    const estimated = flying && live.at.some((a) => a && a.fuel !== null);
-    const fuelCell = (i, est) => {
-      const plan = left[i];
-      const planned = plan !== null ? fuelHtml(tenthText(plan), plan) : "";
-      if (est === null || !live) {
-        // Grey as planned, also where it stands alone among estimates.
-        return cell(estimated && planned ? dimHtml(planned) : planned, "");
-      }
-      return cell(
-        fuelHtml(tenthText(est), est, i === legs.length ? live.low : ""),
-        planned && dimHtml(planned),
+    return new PilotLogTable(d, live, open, tuned, unfolded, called).html();
+  }
+
+  /** The table of routeHtml, which tells what each part shows. */
+  class PilotLogTable {
+    /**
+     * @param {RouteDetails} d
+     * @param {Live | null} live
+     * @param {number | null} open
+     * @param {Tuned | null} tuned
+     * @param {boolean | null} unfolded
+     * @param {CalledPoint | null} called
+     */
+    constructor(d, live, open, tuned, unfolded, called) {
+      const legs = d.legs.legs;
+      this.d = d;
+      this.live = live;
+      this.open = open;
+      this.tuned = tuned;
+      this.unfolded = unfolded;
+      this.called = called;
+      this.unit = shownUnit(d.route);
+      this.left = plannedLeft(d);
+      this.allMagnetic = legs.every((leg) => leg.track.mag);
+      this.parts = partsOf(d);
+      // flown is live where it is of this route, else null; straight the way
+      // to the alternate on a diversion, and alternate what is known of that.
+      const flown = logsLive(live, d.route) ? live : null;
+      this.flown = flown;
+      this.straight = flown && divertsTo(flown);
+      this.alternate = this.straight && alternateOf(d);
+      // passed are how many points are one row, 0 for none, and ahead,
+      // whether there is a way ahead: see pointsPassed.
+      const folds = flown !== null && unfolded !== null;
+      this.passed = folds ? pointsPassed(flown, open, unfolded) : 0;
+      this.ahead = folds && !!flown.at[flown.legIndex];
+      // next is the row flown to, null for none.
+      this.next = this.alternate
+        ? legs.length + 1
+        : flown
+          ? flown.legIndex
+          : null;
+      // last is the last row. The alternate's stays while it is called, e.g.
+      // once down there.
+      this.last = Math.max(
+        legs.length + (this.alternate ? 1 : 0),
+        called ? called.at : 0,
       );
-    };
-    const passedAt = (i) => {
-      const ata = i > legs.length ? straight && straight.ata : null;
-      return flying && i <= legs.length ? live.passed[i] : ata;
-    };
-    const next = alternate ? legs.length + 1 : flying ? live.legIndex : null;
-    // The destination is of the last leg, which stays the one flown.
-    const isBehind = (i) =>
-      flying && ((i > 0 && i < live.legIndex) || passedAt(i) !== null);
-    const isOpen = (i) =>
-      i === open || (called !== null && called.open && i === called.at);
-    // The alternate's stays while it is called, e.g. once down there.
-    const last = Math.max(
-      legs.length + (alternate ? 1 : 0),
-      called ? called.at : 0,
-    );
-    // callsHtml has it then.
-    const arrives = called !== null && called.of !== "start";
-    const fis = arrives ? [] : fisParts(live && live.fis);
-    const parts = partsOf(d);
-    const row = (i, cells) => {
-      if (i < passed && !unfolded) {
+      // estimated: a row has a fuel estimated.
+      this.estimated =
+        flown !== null && flown.at.some((a) => !!a && a.fuel !== null);
+      // callsHtml has the FIS then.
+      const arrives = called !== null && called.of !== "start";
+      this.fis = arrives ? [] : fisParts(live && live.fis);
+    }
+
+    html() {
+      const { d, live, flown, passed } = this;
+      const legs = d.legs.legs;
+      let rows = this.startRow();
+      // After how long the aircraft is over each point, from the takeoff.
+      /** @type {number | null} */
+      let after = 0;
+      legs.forEach((leg, n) => {
+        after = after !== null && leg.sec !== null ? after + leg.sec : null;
+        rows += procedureRows(d, n + 1, this.unfolded ? 0 : passed);
+        rows += this.legRow(n + 1, after);
+      });
+      if (this.last > legs.length) {
+        rows += this.row(
+          this.last,
+          alternateCells(this.alternate, this.called, live, this.unit),
+        );
+      }
+      return (
+        '<table class="sdc-legs">' +
+        this.headRow() +
+        (flown && passed > 0
+          ? passedHtml(
+              passed,
+              legs[passed - 2].to,
+              flown.passed[passed - 1],
+              !!this.unfolded,
+            )
+          : "") +
+        rows +
+        moreRow(
+          "",
+          this.isOpen(this.last) ? "" : freqsHtml(this.fis, this.tuned),
+        ) +
+        '<tr class="sdc-total"><td colspan="6">' +
+        totalHtml(d) +
+        "</td></tr></table>" +
+        creditsHtml(d.route.points, live && live.fis)
+      );
+    }
+
+    /**
+     * When point i was passed, null where it wasn't: of the alternate, when
+     * the aircraft landed there.
+     * @param {number} i
+     */
+    passedAt(i) {
+      if (i > this.d.legs.legs.length) {
+        return this.straight && this.straight.ata;
+      }
+      return this.flown ? this.flown.passed[i] : null;
+    }
+
+    /**
+     * Whether point i is behind the aircraft. The destination is of the last
+     * leg, which stays the one flown.
+     * @param {number} i
+     */
+    isBehind(i) {
+      return (
+        this.flown !== null &&
+        ((i > 0 && i < this.flown.legIndex) || this.passedAt(i) !== null)
+      );
+    }
+
+    /** Whether what else there is to point i shows below its row. */
+    isOpen(/** @type {number} */ i) {
+      const { open, called } = this;
+      return i === open || (called !== null && called.open && i === called.at);
+    }
+
+    /**
+     * The row of point i with cells, and what is open below it: "" for one
+     * of those passed that are one row.
+     * @param {number} i
+     * @param {string} cells
+     */
+    row(i, cells) {
+      const { d, called, tuned } = this;
+      if (i < this.passed && !this.unfolded) {
         return "";
       }
+      const dimmed =
+        this.isBehind(i) || (this.alternate && i <= d.legs.legs.length);
       const cls = [
-        PART_CLASSES[parts[i]],
+        PART_CLASSES[this.parts[i]],
         isPlanned(d, i) && PLANNED_CLASS,
-        isBehind(i) || (alternate && i <= legs.length)
-          ? ahead && "sdc-passed"
-          : i === next && "sdc-active",
+        dimmed ? this.ahead && "sdc-passed" : i === this.next && "sdc-active",
       ]
         .filter(Boolean)
         .join(" ");
+      const fis = i === this.last ? this.fis : [];
       return (
         '<tr class="sdc-leg' +
         (cls ? " " + cls : "") +
@@ -38932,122 +39107,157 @@
         '">' +
         cells +
         "</tr>" +
-        (isOpen(i)
-          ? moreRow(cls, openHtml(d, i, called, tuned, i === last ? fis : []))
-          : "")
+        (this.isOpen(i) ? moreRow(cls, openHtml(d, i, called, tuned, fis)) : "")
       );
-    };
+    }
 
-    const takeoff = passedAt(0);
-    let rows = row(
-      0,
-      pointCell(d.legs.from, d.legs.fromName, d.legs.fromInfo) +
-        cell(fieldText(d.legs.fromFt, d.legs.fromKnown), "") +
-        "<td></td>".repeat(2) +
-        (takeoff !== null ? cell(zuluText(takeoff), "ATD") : cell("", "")) +
-        fuelCell(0, null),
-    );
-    // After how long the aircraft is over each point, from the takeoff.
-    /** @type {number | null} */
-    let after = 0;
-    legs.forEach((leg, n) => {
-      const i = n + 1;
-      after = after !== null && leg.sec !== null ? after + leg.sec : null;
-      const at = flying ? live.at[i] : null;
-      const ata = passedAt(i);
-      let over;
-      if (at && at.eta !== null) {
-        const text = i === next ? toGoText : timeText;
-        over = cell(zuluText(at.eta), at.ete !== null ? text(at.ete) : "");
-      } else if (isBehind(i)) {
-        // Not where it didn't come near it.
-        over = cell(ata !== null ? zuluText(ata) : "", "");
-      } else {
-        over = cell(after !== null ? "+" + timeText(after) : "", "");
-      }
+    /** The row of the route's start. */
+    startRow() {
+      const { from, fromName, fromInfo, fromFt, fromKnown } = this.d.legs;
+      const takeoff = this.passedAt(0);
+      return this.row(
+        0,
+        pointCell(from, fromName, fromInfo) +
+          logCell(fieldText(fromFt, fromKnown), "") +
+          "<td></td>".repeat(2) +
+          (takeoff !== null
+            ? logCell(zuluText(takeoff), "ATD")
+            : logCell("", "")) +
+          this.fuelCell(0, null),
+      );
+    }
+
+    /**
+     * The row of point i, not the start, which the aircraft is over after
+     * that many seconds from the takeoff, null where not known.
+     * @param {number} i
+     * @param {number | null} after
+     */
+    legRow(i, after) {
+      const { d, flown } = this;
+      const { track, nm } = d.legs.legs[i - 1];
+      const at = flown && flown.at[i];
       const mark = (d.marks || [])[i] || "";
       // To a point ATC vectors the aircraft to, no one knows the way.
       const vectored = mark === VECTORS_MARK;
-      rows += procedureRows(d, i, unfolded ? 0 : passed);
-      rows += row(
+      // Under a heading of true tracks, should some be magnetic.
+      const mag = !this.allMagnetic && track.mag ? "M" : "";
+      return this.row(
         i,
-        toCells(d, i, mark, cell) +
-          cell(
-            vectored
-              ? ""
-              : String(leg.track.deg).padStart(3, "0") +
-                  // Under a heading of true tracks, should some be magnetic.
-                  (!allMagnetic && leg.track.mag ? "M" : ""),
+        toCells(d, i, mark) +
+          logCell(
+            vectored ? "" : String(track.deg).padStart(3, "0") + mag,
             "",
           ) +
           // A short one, e.g. onto a runway's extended centreline, to a
           // tenth.
-          cell(vectored ? "" : leg.nm.toFixed(leg.nm < 0.5 ? 1 : 0), "") +
-          over +
-          fuelCell(
+          logCell(vectored ? "" : nm.toFixed(nm < 0.5 ? 1 : 0), "") +
+          this.overCell(i, after) +
+          this.fuelCell(
             i,
-            live && at && at.fuel !== null
-              ? fuelIn(at.fuel, unit, live.lbsPerGallon)
+            flown && at && at.fuel !== null
+              ? fuelIn(at.fuel, this.unit, flown.lbsPerGallon)
               : null,
           ),
       );
-    });
-    if (last > legs.length) {
-      rows += row(last, alternateCells(alternate, called, live, unit, cell));
     }
 
-    // Two lines to a heading, as to a cell, each naming the value on its
-    // line in the cells below, its unit in parentheses, each line on one,
-    // see sdc-heads. Its column's width by the class, see STYLE.
-    const head = (column, top, bottom) =>
-      '<td class="sdc-' +
-      column +
-      '">' +
-      top +
-      (bottom ? below(bottom) : "") +
-      "</td>";
-    return (
-      '<table class="sdc-legs"><tr class="sdc-dim sdc-heads">' +
-      head("point", escapeHtml(r.name), "") +
-      // The leg's altitude, to the point, not the one the G1000 crosses
-      // the point at, see levelConstraints in the route plugin.
-      head("alt", "ft", "") +
-      head("trk", "Trk " + (allMagnetic ? "°M" : "°T"), "") +
-      head("dist", "NM", "") +
-      head("over", "Over", timed ? "To go" : "") +
-      head(
-        "fuel",
-        "Fuel (" + headUnit(unit) + ")",
-        estimated ? "Est/plan" : "Plan",
-      ) +
-      "</tr>" +
-      (flying && passed > 0
-        ? passedHtml(
-            passed,
-            legs[passed - 2].to,
-            live.passed[passed - 1],
-            !!unfolded,
-          )
-        : "") +
-      rows +
-      moreRow("", isOpen(last) ? "" : freqsHtml(fis, tuned)) +
-      '<tr class="sdc-total"><td colspan="6">' +
-      totalHtml(d) +
-      "</td></tr></table>" +
-      creditsHtml(r.points, live && live.fis)
-    );
+    /**
+     * When the aircraft is over point i, see legRow, or was.
+     * @param {number} i
+     * @param {number | null} after
+     */
+    overCell(i, after) {
+      const at = this.flown && this.flown.at[i];
+      if (at && at.eta !== null) {
+        const text = i === this.next ? toGoText : timeText;
+        return logCell(zuluText(at.eta), at.ete !== null ? text(at.ete) : "");
+      }
+      if (this.isBehind(i)) {
+        // Not where it didn't come near it.
+        const ata = this.passedAt(i);
+        return logCell(ata !== null ? zuluText(ata) : "", "");
+      }
+      return logCell(after !== null ? "+" + timeText(after) : "", "");
+    }
+
+    /**
+     * The fuel left at point i, est as estimated, null where not, above the
+     * planned, which is grey also where it stands alone among estimates.
+     * @param {number} i
+     * @param {number | null} est
+     */
+    fuelCell(i, est) {
+      const plan = this.left[i];
+      const planned = plan !== null ? fuelHtml(tenthText(plan), plan) : "";
+      if (est === null || !this.live) {
+        return logCell(
+          this.estimated && planned ? dimHtml(planned) : planned,
+          "",
+        );
+      }
+      const low = i === this.d.legs.legs.length ? this.live.low : "";
+      return logCell(
+        fuelHtml(tenthText(est), est, low),
+        planned && dimHtml(planned),
+      );
+    }
+
+    /**
+     * The headings: two lines to each, as to a cell, each naming the value on
+     * its line in the cells below, its unit in parentheses, each line on one,
+     * see sdc-heads.
+     */
+    headRow() {
+      const timed =
+        this.flown !== null &&
+        [this.straight, ...this.flown.at].some(
+          (a) => a !== null && a.eta !== null,
+        );
+      // Its column's width by the class, see STYLE.
+      const head = (column, top, bottom) =>
+        '<td class="sdc-' +
+        column +
+        '">' +
+        top +
+        (bottom ? below(bottom) : "") +
+        "</td>";
+      return (
+        '<tr class="sdc-dim sdc-heads">' +
+        head("point", escapeHtml(this.d.route.name), "") +
+        // The leg's altitude, to the point, not the one the G1000 crosses
+        // the point at, see levelConstraints in the route plugin.
+        head("alt", "ft", "") +
+        head("trk", "Trk " + (this.allMagnetic ? "°M" : "°T"), "") +
+        head("dist", "NM", "") +
+        head("over", "Over", timed ? "To go" : "") +
+        head(
+          "fuel",
+          "Fuel (" + headUnit(this.unit) + ")",
+          this.estimated ? "Est/plan" : "Plan",
+        ) +
+        "</tr>"
+      );
+    }
+  }
+
+  /**
+   * A cell of the pilot log, of two lines of HTML, bottom "" for one.
+   * @param {string} top
+   * @param {string} bottom
+   */
+  function logCell(top, bottom) {
+    return "<td>" + top + (bottom ? below(bottom) : "") + "</td>";
   }
 
   /**
    * The cells of point i of d's route, not its first, with mark, and of the
-   * altitude of the leg to it, below which the last has its elevation. See
-   * routeHtml, whose cell is given.
+   * altitude of the leg to it, below which the last has its elevation.
    * @param {RouteDetails} d
    * @param {number} i
    * @param {string} mark
-   * @param {(top: string, bottom: string) => string} cell
    */
-  function toCells(d, i, mark, cell) {
+  function toCells(d, i, mark) {
     const { legs, toFt, toKnown } = d.legs;
     const { to, toName, toInfo, levelFt, flightLevel } = legs[i - 1];
     const limit = (d.limits || [])[i];
@@ -39058,7 +39268,7 @@
       pointCell(to, toName, toInfo, mark, limit, !!planned, lands) +
       (limit && !planned
         ? limitCell(limit)
-        : cell(planned || field, planned && field))
+        : logCell(planned || field, planned && field))
     );
   }
 
@@ -39084,15 +39294,14 @@
   /**
    * The cells of the alternate's row in the pilot log: to, see alternateOf,
    * flown straight to by live, the live log, null where not, else its name
-   * alone, by called. See routeHtml, whose unit and cell are given. Without a
-   * fuel planned, as that is by the destination.
+   * alone, by called. See routeHtml, whose unit is given. Without a fuel
+   * planned, as that is by the destination.
    * @param {ReturnType<typeof alternateOf>} to
    * @param {CalledPoint | null} called
    * @param {Live | null} live
    * @param {string} unit
-   * @param {(top: string, bottom: string) => string} cell
    */
-  function alternateCells(to, called, live, unit, cell) {
+  function alternateCells(to, called, live, unit) {
     const name = to ? to.name : called ? called.name : "";
     const point = pointCell(name, "Alternate", "");
     const straight = divertsTo(live);
@@ -39105,14 +39314,14 @@
     const at = ata !== null ? ata : eta;
     return (
       point +
-      cell(to.levelFt > 0 ? altText(to.levelFt, to.flightLevel) : "", "") +
-      cell(String(track.deg).padStart(3, "0"), "") +
-      cell(began.nm.toFixed(0), "") +
-      cell(
+      logCell(to.levelFt > 0 ? altText(to.levelFt, to.flightLevel) : "", "") +
+      logCell(String(track.deg).padStart(3, "0"), "") +
+      logCell(began.nm.toFixed(0), "") +
+      logCell(
         at !== null ? zuluText(at) : "",
         ata === null && ete !== null ? toGoText(ete) : "",
       ) +
-      cell(fuel !== null ? fuelHtml(tenthText(est), est, low) : "", "")
+      logCell(fuel !== null ? fuelHtml(tenthText(est), est, low) : "", "")
     );
   }
 
@@ -47926,88 +48135,28 @@
         s.setUpLoads,
         next ? [] : setup.earlier,
       );
-      let figures = cells.figures;
-      // Not what the card of the fuel and payload says of them, see showFuel:
-      // before takeoff that they differ, not why.
-      const need = s.page.get().load;
-      const loaded = s.loadStatus.get();
-      const { hand } = cells;
-      const bad = cells.bad.filter((l) => l !== need && !saidPartly(loaded, l));
-      const not = cells.not.filter(
-        (l) =>
-          !NOT_LOADED.test(need || "") || !/^fuel (?:and payload )?\(/.test(l),
-      );
-      let hint = not.length > 0 ? "Not set: " + not.join(", ") : "";
-      let lines = setup.lines;
-      let line;
+      const { hand, bad, not } = this.setupTold(cells);
+      const card = {
+        line: "",
+        lines: setup.lines,
+        figures: cells.figures,
+        hint: not.length > 0 ? "Not set: " + not.join(", ") : "",
+      };
       if (next) {
-        const coming = s.setupComing(next);
-        figures = coming.figures;
-        hint = coming.hint;
-        line = markedHtml(
-          "",
-          "Will be set" +
-            (done || next.again ? " again" : "") +
-            (next.airport ? " for " + next.airport : ""),
-        );
-        if (next.back) {
-          lines = [];
-        }
+        Object.assign(card, this.setupToCome(next, setup));
       } else if (done) {
-        // Its time and why; the values are below, in full.
-        const at = SET_AT.exec(setup.summary);
-        const head = at
-          ? setup.summary.slice(0, setup.summary.indexOf(": ", at.index))
-          : setup.summary;
-        const nothing = setup.summary.endsWith("nothing set");
-        const told = nothing || figures.length + hand.length + bad.length === 0;
-        // As the status line has it, e.g. "Route loaded, cockpit set 14:32Z".
-        line =
-          !told && !setup.warn && this.told.endsWith(head.replace(/^C/, "c"))
-            ? ""
-            : markedHtml(
-                // What is wrong is told below, where that is known.
-                setup.warn
-                  ? hand.length + bad.length > 0
-                    ? ""
-                    : "warn"
-                  : nothing
-                    ? ""
-                    : "ok",
-                told ? setup.summary : head,
-              );
+        const wrong = hand.length + bad.length > 0;
+        card.line = this.setupDoneHead(setup, wrong, card.figures.length > 0);
       } else {
-        // After a landing without a next route, what has it set: in full,
-        // not below a tap.
-        if (setup.summary.includes(SETUP_NEXT_TEXT)) {
-          hint = lines[0] || "";
-          lines = lines.slice(1);
-        }
-        // The line above has it with the button below it.
-        line =
-          s.page.get().setUp && setup.summary && setup.summary === this.told
-            ? ""
-            : markedHtml(
-                "",
-                setup.summary ||
-                  s.setUpBefore() ||
-                  (!s.setupSwitch.on.get()
-                    ? SET_UP_OFF_TEXT
-                    : noneKind(s.reason) === "off"
-                      ? "Off while SkyDemon routes are off"
-                      : "Not set yet"),
-              );
+        Object.assign(card, this.setupWaits(setup, card.hint));
       }
+      const { line, lines, figures, hint } = card;
       // What a tap on its button asked for, see PageState.
       const asks = s.page.get().asks;
       this.part(
         "setupHead",
         asks ? (asks === this.told ? "" : markedHtml("busy", asks)) : line,
       );
-      if (asks && !done && !next) {
-        // Nor what else would have it set.
-        hint = "";
-      }
       this.part(
         "setupBad",
         (hand.length > 0
@@ -48022,7 +48171,8 @@
           "sdc-three" + (next ? " sdc-coming" : ""),
         ),
       );
-      this.part("setupNot", escapeHtml(hint));
+      // Beside what a tap asked for, not what else would have it set.
+      this.part("setupNot", escapeHtml(asks && !done && !next ? "" : hint));
       const all = (
         next && !next.back && setup.summary ? [setup.summary] : []
       ).concat(
@@ -48041,6 +48191,109 @@
           : "",
         all.length > 0,
       );
+      this.showSetUp(done, next);
+    }
+
+    /**
+     * What of cells, see setupCells, the card of the set-up tells, without
+     * what the card of the fuel and payload says of them, see showFuel: that
+     * they differ, before takeoff, not why.
+     * @param {ReturnType<typeof setupCells>} cells
+     */
+    setupTold({ hand, bad, not }) {
+      const need = this.sender.page.get().load;
+      const loaded = this.sender.loadStatus.get();
+      return {
+        hand,
+        bad: bad.filter((l) => l !== need && !saidPartly(loaded, l)),
+        not: not.filter(
+          (l) =>
+            !NOT_LOADED.test(need || "") ||
+            !/^fuel (?:and payload )?\(/.test(l),
+        ),
+      };
+    }
+
+    /**
+     * What showSetup shows of the set-up that next waits for, after setup, if
+     * any: its head, line, as HTML, all it said, lines, its figures, and hint,
+     * what else.
+     * @param {StepsShown} next
+     * @param {SetupShown} setup
+     */
+    setupToCome(next, setup) {
+      const again = !setup.waiting || next.again;
+      const { figures, hint } = this.sender.setupComing(next);
+      return {
+        line: markedHtml(
+          "",
+          "Will be set" +
+            (again ? " again" : "") +
+            (next.airport ? " for " + next.airport : ""),
+        ),
+        lines: next.back ? [] : setup.lines,
+        figures,
+        hint,
+      };
+    }
+
+    /**
+     * The head of the set-up done, as HTML, see showSetup: its time and why;
+     * the values are below, in full. wrong: what it didn't take is told there;
+     * values: it set some.
+     * @param {SetupShown} setup
+     * @param {boolean} wrong
+     * @param {boolean} values
+     */
+    setupDoneHead({ summary, warn }, wrong, values) {
+      const at = SET_AT.exec(summary);
+      const head = at
+        ? summary.slice(0, summary.indexOf(": ", at.index))
+        : summary;
+      const nothing = summary.endsWith("nothing set");
+      const told = nothing || !(values || wrong);
+      // As the status line has it, e.g. "Route loaded, cockpit set 14:32Z".
+      if (!told && !warn && this.told.endsWith(head.replace(/^C/, "c"))) {
+        return "";
+      }
+      // What is wrong is told below, where that is known.
+      const mark = warn ? (wrong ? "" : "warn") : nothing ? "" : "ok";
+      return markedHtml(mark, told ? summary : head);
+    }
+
+    /**
+     * What showSetup shows of a set-up that waits without steps, as
+     * setupToCome, but for the figures. hint is what it shows else.
+     * @param {SetupShown} setup
+     * @param {string} hint
+     */
+    setupWaits({ summary, lines }, hint) {
+      const s = this.sender;
+      // After a landing without a next route, what has it set: in full,
+      // not below a tap.
+      const full = summary.includes(SETUP_NEXT_TEXT);
+      const off = !s.setupSwitch.on.get()
+        ? SET_UP_OFF_TEXT
+        : noneKind(s.reason) === "off"
+          ? "Off while SkyDemon routes are off"
+          : "Not set yet";
+      // The line above has it with the button below it.
+      const above = s.page.get().setUp && summary && summary === this.told;
+      return {
+        line: above ? "" : markedHtml("", summary || s.setUpBefore() || off),
+        lines: full ? lines.slice(1) : lines,
+        hint: full ? lines[0] || "" : hint,
+      };
+    }
+
+    /**
+     * Set up the cockpit now, see showSetup: done, whether it was set up, and
+     * next, the steps the next set-up waits for, null without.
+     * @param {boolean} done
+     * @param {StepsShown | null} next
+     */
+    showSetUp(done, next) {
+      const s = this.sender;
       const canSetUp = s.canSetUp.get();
       const needs = !!s.page.get().setUp;
       const coming = !!next && !next.away && !next.again;

@@ -4868,193 +4868,287 @@
    */
   function pointsOf(fpl, segments, loaded, ownFirst, was) {
     const S = sdk.FlightPlanSegmentType;
-    const fixes = fixesOf(loaded);
-    const start = fixes[0];
-    const last = fixes.length - 1;
-    const airport = loaded.plan.destination ? fixes[last] : "";
     const destination = airportIcaoOf(fpl, "destination");
-    const enroute = fixes
-      .map((icao, index) => ({ index, icao }))
-      .slice(1, airport ? last : undefined);
-
-    const legsOf = (type) =>
-      segments
-        .filter((s) => s.segmentType === type)
-        .reduce((all, s) => all.concat(s.legs), /** @type {any[]} */ ([]))
-        .filter((def) => !ofDirectTo(def));
-    const inApproach = legsOf(S.Approach).length > 0;
+    const inApproach = planLegsOf(segments, S.Approach).length > 0;
     // The airports put before the approach, not one the pilot added there or
     // holds at. Without an approach, only the destination itself could be.
     if (!inApproach) {
       was.destinations.clear();
     }
     was.destinations.add(destination);
-    const put = new Set();
-    for (const type of [S.Enroute, S.Arrival]) {
-      const legs = legsOf(type);
-      while (
-        legs.length > 0 &&
-        !isHold(legs[legs.length - 1]) &&
-        was.destinations.has(fixIcaoOf(legs[legs.length - 1].leg))
-      ) {
-        put.add(legs.pop());
-      }
-    }
+    const put = airportsPut(segments, was.destinations);
 
-    /** @type {PlanPoint[]} */
-    const points = [{ index: 0, icao: start, at: null, mark: "" }];
-    let started = false;
-    let vectors = false;
-    // The destination, which is added last, at its runway's leg where there
-    // is one; another airport than the route's has no index.
-    /** @type {PlanPoint} */
-    const end =
-      destination === airport
-        ? { index: last, icao: destination, at: null, mark: "" }
-        : { icao: destination, at: {}, mark: "" };
-    let approach = -1;
-    // Whether any is the route's but the start.
-    let ours = destination !== "" && destination === airport;
-    let before = 0;
-    const used = new Set();
-    // The route's point a fix is: the next after the one before it, else,
-    // e.g. of a fix the route has twice whose first is gone, any left.
-    const indexOf = (icao) => {
-      const left = enroute.filter((p) => p.icao === icao && !used.has(p.index));
-      const next = left.find((p) => p.index > before) || left[0];
-      return next && next.index;
-    };
-    const add = (point) => {
-      points.push(point);
-      point.mark = vectors ? VECTORS : point.mark;
-      vectors = false;
-    };
-
-    // The point each leg flies to: one past the last for the next to come.
+    const walk = new PlanWalk(loaded, destination, put);
+    const { points } = walk;
+    // The point flown to: one past the last for the next to come.
     let to = points.length;
     let direct = "";
     let flat = 0;
-    let target = { at: 0, isPoint: false };
     /** @type {Map<any, PlanSpan>} */
     const spans = new Map();
     for (const segment of segments) {
-      const type = segment.segmentType;
       const at = points.length;
       for (const def of segment.legs) {
-        const leg = def.leg;
-        const icao = fixIcaoOf(leg);
         const flown = flat++ === fpl.activeLateralLeg;
-        if (ofDirectTo(def)) {
-          if (flown) {
-            to = target.at;
-            direct =
-              target.isPoint &&
-              !(
-                ownFirst &&
-                to === 0 &&
-                !was.past &&
-                directToCourse(leg) === undefined
-              )
-                ? "d"
-                : "";
-          }
-          continue;
-        }
-        const pastEnd = target.at === Infinity;
-        target = { at: points.length, isPoint: false };
-        const mark = isHold(def) ? HOLD : legIs(leg, [LEG.PI]) ? TURN : "";
-        if (def.flags & MISSED) {
-          target.at = Infinity;
-        } else if (mark) {
-          target.at = pastEnd ? Infinity : points.length - 1;
-          const marked = points[target.at] || end;
-          marked.mark = marked.mark || mark;
-        } else if (
-          legIs(leg, BY_HAND) ||
-          (type === S.Approach && legIs(leg, [LEG.ThruDiscontinuity]))
-        ) {
-          vectors = true;
-        } else if (legIs(leg, TO_FIX) && icao !== "") {
-          const isRunway = icao.charAt(0) === "R";
-          target.isPoint = true;
-          if (
-            (type === S.Departure && isRunway) ||
-            (!started &&
-              (icao === start ||
-                (type === S.Departure && icao.charAt(0) === "A")))
-          ) {
-            target.at = 0;
-          } else if (
-            type === S.Destination ||
-            isRunway ||
-            (type === S.Arrival && icao === destination)
-          ) {
-            target.at = Infinity;
-            end.at = isRunway ? def : end.at;
-          } else if (
-            type === S.Approach &&
-            approach < 0 &&
-            !vectors &&
-            points.length > 1 &&
-            points[points.length - 1].icao === icao
-          ) {
-            approach = target.at = points.length - 1;
-            // The approach's own first, as the avionics have it.
-            points[approach].limits = [def, ...(points[approach].limits || [])];
-          } else {
-            const index = indexOf(icao);
-            ours = ours || index !== undefined || icao === airport;
-            if (
-              index === undefined &&
-              put.has(def) &&
-              !flown &&
-              !ofDirectTo(segment.legs[segment.legs.indexOf(def) + 1] || {})
-            ) {
-              target.isPoint = false;
-            } else {
-              if (type === S.Approach && approach < 0) {
-                approach = points.length;
-              }
-              add({
-                index,
-                icao,
-                at: index === undefined ? def : null,
-                mark: "",
-                limits: type === S.Enroute ? [] : [def],
-              });
-              if (index !== undefined) {
-                used.add(index);
-                before = index;
-              }
-            }
-          }
-          started = true;
+        if (!ofDirectTo(def)) {
+          walk.add(segment, def, flown);
+        } else if (flown) {
+          // The G3X Touch's own to the first point isn't the pilot's.
+          const own =
+            ownFirst &&
+            walk.target.at === 0 &&
+            !was.past &&
+            directToCourse(def.leg) === undefined;
+          direct = walk.target.isPoint && !own ? "d" : "";
         }
         if (flown) {
-          to = target.at;
+          to = walk.target.at;
         }
       }
-      spans.set(type, { at, end: Math.max(at, points.length - 1) });
+      spans.set(segment.segmentType, {
+        at,
+        end: Math.max(at, points.length - 1),
+      });
     }
 
     was.past = was.past || (fpl.activeLateralLeg < flat && to > 0);
     if (destination !== "") {
-      add(end);
+      walk.push(walk.end);
     }
-    if (!ours) {
+    if (!walk.ours) {
       return null;
-    }
-    if (inApproach && approach < 0) {
-      approach = points.length - 1;
     }
     return {
       points,
       to: Math.min(to, points.length - 1),
       direct,
-      approach,
+      approach:
+        inApproach && walk.approach < 0 ? points.length - 1 : walk.approach,
       sid: spans.get(S.Departure) || null,
       star: spans.get(S.Arrival) || null,
     };
+  }
+
+  /**
+   * The legs of the segments of that type, without a Direct-To's.
+   * @param {any[]} segments
+   * @param {any} type
+   * @returns {any[]}
+   */
+  function planLegsOf(segments, type) {
+    return segments
+      .filter((s) => s.segmentType === type)
+      .reduce((all, s) => all.concat(s.legs), /** @type {any[]} */ ([]))
+      .filter((def) => !ofDirectTo(def));
+  }
+
+  /**
+   * The legs of the airports the avionics put before the approach, see
+   * pointsOf: the last ones enroute and of the arrival to one of
+   * destinations, see PlanBefore.
+   * @param {any[]} segments
+   * @param {Set<string>} destinations
+   * @returns {Set<any>}
+   */
+  function airportsPut(segments, destinations) {
+    const S = sdk.FlightPlanSegmentType;
+    const put = new Set();
+    for (const type of [S.Enroute, S.Arrival]) {
+      const legs = planLegsOf(segments, type);
+      while (
+        legs.length > 0 &&
+        !isHold(legs[legs.length - 1]) &&
+        destinations.has(fixIcaoOf(legs[legs.length - 1].leg))
+      ) {
+        put.add(legs.pop());
+      }
+    }
+    return put;
+  }
+
+  /**
+   * Makes the points of pointsOf, which says what is one, from the legs of
+   * the flight plan, added in their order. destination is the flight plan's,
+   * and put has the legs of the airports put before its approach.
+   */
+  class PlanWalk {
+    /**
+     * @param {{ route: ServerRoute, plan: any }} loaded
+     * @param {string} destination
+     * @param {Set<any>} put
+     */
+    constructor(loaded, destination, put) {
+      const fixes = fixesOf(loaded);
+      const last = fixes.length - 1;
+      this.put = put;
+      this.start = fixes[0];
+      this.destination = destination;
+      // airport is the route's destination, "" where it ends at none.
+      this.airport = loaded.plan.destination ? fixes[last] : "";
+      const routes = destination === this.airport;
+      // enroute are the route's points between its ends, used the indexes of
+      // those in points, and before that of the last one.
+      this.enroute = fixes
+        .map((icao, index) => ({ index, icao }))
+        .slice(1, this.airport ? last : undefined);
+      this.used = new Set();
+      this.before = 0;
+      /** @type {PlanPoint[]} */
+      this.points = [{ index: 0, icao: this.start, at: null, mark: "" }];
+      // end is the destination, which is added last, at its runway's leg
+      // where there is one; another airport than the route's has no index.
+      /** @type {PlanPoint} */
+      this.end = routes
+        ? { index: last, icao: destination, at: null, mark: "" }
+        : { icao: destination, at: {}, mark: "" };
+      // approach is the first point of the approach, -1 before one.
+      this.approach = -1;
+      // ours: whether any is the route's but the start.
+      this.ours = destination !== "" && routes;
+      // started: a leg to a fix came; vectors: the next point is vectored to.
+      this.started = false;
+      this.vectors = false;
+      // target is the point the last leg flies to, Infinity for the
+      // destination, and whether it is one of the list's.
+      this.target = { at: 0, isPoint: false };
+    }
+
+    /** Puts point behind the others. */
+    push(/** @type {PlanPoint} */ point) {
+      this.points.push(point);
+      point.mark = this.vectors ? VECTORS : point.mark;
+      this.vectors = false;
+    }
+
+    /**
+     * Takes in def, the next leg, of segment, not a Direct-To's. flown: it is
+     * the active one.
+     * @param {any} segment
+     * @param {any} def
+     * @param {boolean} flown
+     */
+    add(segment, def, flown) {
+      const { leg } = def;
+      const pastEnd = this.target.at === Infinity;
+      this.target = { at: this.points.length, isPoint: false };
+      const mark = isHold(def) ? HOLD : legIs(leg, [LEG.PI]) ? TURN : "";
+      const inApproach =
+        segment.segmentType === sdk.FlightPlanSegmentType.Approach;
+      if (def.flags & MISSED) {
+        this.target.at = Infinity;
+      } else if (mark) {
+        this.target.at = pastEnd ? Infinity : this.points.length - 1;
+        const marked = this.points[this.target.at] || this.end;
+        marked.mark = marked.mark || mark;
+      } else if (
+        legIs(leg, BY_HAND) ||
+        (inApproach && legIs(leg, [LEG.ThruDiscontinuity]))
+      ) {
+        this.vectors = true;
+      } else if (legIs(leg, TO_FIX) && fixIcaoOf(leg) !== "") {
+        this.addToFix(segment, def, flown);
+        this.started = true;
+      }
+    }
+
+    /**
+     * add, of a leg that ends at the fix it names: to the start, the
+     * destination or a point on the way.
+     * @param {any} segment
+     * @param {any} def
+     * @param {boolean} flown
+     */
+    addToFix(segment, def, flown) {
+      const S = sdk.FlightPlanSegmentType;
+      const type = segment.segmentType;
+      const icao = fixIcaoOf(def.leg);
+      const isRunway = icao.charAt(0) === "R";
+      const departs = type === S.Departure;
+      this.target.isPoint = true;
+      if (
+        (departs && isRunway) ||
+        (!this.started &&
+          (icao === this.start || (departs && icao.charAt(0) === "A")))
+      ) {
+        this.target.at = 0;
+      } else if (
+        type === S.Destination ||
+        isRunway ||
+        (type === S.Arrival && icao === this.destination)
+      ) {
+        this.target.at = Infinity;
+        this.end.at = isRunway ? def : this.end.at;
+      } else {
+        this.addOnTheWay(segment, def, flown);
+      }
+    }
+
+    /**
+     * addToFix, of a fix on the way: the point before it again, where the
+     * approach begins there, none, for an airport put before the approach,
+     * or the next point.
+     * @param {any} segment
+     * @param {any} def
+     * @param {boolean} flown
+     */
+    addOnTheWay(segment, def, flown) {
+      const S = sdk.FlightPlanSegmentType;
+      const { points } = this;
+      const icao = fixIcaoOf(def.leg);
+      const begins = segment.segmentType === S.Approach && this.approach < 0;
+      const before = points[points.length - 1];
+      if (
+        begins &&
+        !this.vectors &&
+        points.length > 1 &&
+        before.icao === icao
+      ) {
+        this.approach = this.target.at = points.length - 1;
+        // The approach's own first, as the avionics have it.
+        before.limits = [def, ...(before.limits || [])];
+        return;
+      }
+      const index = this.indexOf(icao);
+      this.ours = this.ours || index !== undefined || icao === this.airport;
+      const next = segment.legs[segment.legs.indexOf(def) + 1];
+      if (
+        index === undefined &&
+        this.put.has(def) &&
+        !flown &&
+        !(next && ofDirectTo(next))
+      ) {
+        this.target.isPoint = false;
+        return;
+      }
+      if (begins) {
+        this.approach = points.length;
+      }
+      this.push({
+        index,
+        icao,
+        at: index === undefined ? def : null,
+        mark: "",
+        limits: segment.segmentType === S.Enroute ? [] : [def],
+      });
+      if (index !== undefined) {
+        this.used.add(index);
+        this.before = index;
+      }
+    }
+
+    /**
+     * The index of the route's point a fix is, undefined for none: the next
+     * after the one before it, else, e.g. of a fix the route has twice whose
+     * first is gone, any left.
+     * @param {string} icao
+     */
+    indexOf(icao) {
+      const left = this.enroute.filter(
+        (p) => p.icao === icao && !this.used.has(p.index),
+      );
+      const next = left.find((p) => p.index > this.before) || left[0];
+      return next && next.index;
+    }
   }
 
   /**
@@ -17825,7 +17919,7 @@
       // takeoffs: where the aircraft left the ground, in order, for each
       // lift-off it flew after, also of a touch and go, see liftOff, the
       // last one's position, null once taken; ran: an engine was seen
-      // running in the flight, see blockTimes. stillSince: when the
+      // running in the flight, see turnsAround. stillSince: when the
       // aircraft, on the ground after the last landing, came to stand,
       // null while it moves, on blocks for the turnaround once it stood
       // for STAND_S, see standing: as the block times' onBlocks, but
@@ -17855,7 +17949,7 @@
       // takes off: see TURNAROUND_S.
       this.nextOffBlocks = null;
       // airborneSince is when the aircraft left the ground last; lifted,
-      // that it stayed up long enough to have moved off, see blockTimes;
+      // that it stayed up long enough to have moved off, see stayedUp;
       // flown, whether it flew since, as fast or high as for a takeoff.
       // airStart: the flight started in the air, flown without a lift-off
       // seen, so that none after it is its takeoff. lastLook is where the
@@ -18014,21 +18108,11 @@
       const flies = this.flies(gs, agl, onGround);
 
       if (prev && !prev.running && running) {
-        // After an engine stop or on blocks, as for another flight in the
-        // same session: its own times, and its own pilot log.
-        if (this.times.engineStop !== null || this.times.onBlocks !== null) {
-          this.restart();
-          this.restarted(false);
-        }
-        if (this.times.engineStart === null) {
-          this.times.engineStart = zulu;
-        }
+        this.engineStarted(zulu);
       }
-      let t = this.times;
       if (onGround && gs > MOVING_KT) {
         this.movedOff(zulu, running);
       }
-
       if (prev && prev.onGround && !onGround) {
         this.airborneSince = zulu;
         this.lifted = false;
@@ -18037,15 +18121,62 @@
           lon: this.read("PLANE LONGITUDE", "degrees"),
         };
       }
-      // Lifting off is moving off, at airborneSince, as a helicopter may
-      // without taxiing, once the aircraft flies, see flies, or stayed up
-      // for STAND_S: not as the sim's ground flag drops for a moment, e.g.
-      // as it settles or as the flight starts. The stand before then
-      // ends, also as one on blocks for a turnaround, see below, and the
-      // next starts as it stands again.
+      if (onGround) {
+        this.airborneSince = null;
+      } else {
+        this.stayedUp(zulu, running, flies);
+        if (flies) {
+          this.flewOn();
+        }
+      }
+
+      // Also without a takeoff, for a flight started in the air.
+      const landed = !!prev && !prev.onGround && onGround && this.flown;
+      if (landed) {
+        this.times.landing = zulu;
+        this.landings++;
+        this.ground = { landing: this.landings, stayed: false, turned: false };
+        this.stillSince = null;
+      }
+      this.ran = this.ran || running;
+      if (onGround) {
+        this.flown = false;
+        this.standsOrTaxies(zulu, gs, running);
+        this.turnsAround(zulu, gs, running);
+      }
+      return landed;
+    }
+
+    /**
+     * Notes at zulu that an engine runs, none having before, see blockTimes.
+     * @param {number} zulu
+     */
+    engineStarted(zulu) {
+      // After an engine stop or on blocks, as for another flight in the
+      // same session: its own times, and its own pilot log.
+      if (this.times.engineStop !== null || this.times.onBlocks !== null) {
+        this.restart();
+        this.restarted(false);
+      }
+      if (this.times.engineStart === null) {
+        this.times.engineStart = zulu;
+      }
+    }
+
+    /**
+     * Off the ground at zulu, see blockTimes: lifting off is moving off, at
+     * airborneSince, as a helicopter may without taxiing, once the aircraft
+     * flies, see flies, or stayed up for STAND_S: not as the sim's ground
+     * flag drops for a moment, e.g. as it settles or as the flight starts.
+     * The stand before then ends, also as one on blocks for a turnaround,
+     * see standsOrTaxies, and the next starts as it stands again.
+     * @param {number} zulu
+     * @param {boolean} running
+     * @param {boolean} flies
+     */
+    stayedUp(zulu, running, flies) {
       const since = this.airborneSince;
       if (
-        !onGround &&
         since !== null &&
         !this.lifted &&
         (flies || secondsBetween(since, zulu) >= STAND_S)
@@ -18057,123 +18188,133 @@
         }
         this.stopSince = null;
       }
-      if (onGround) {
-        this.airborneSince = null;
-      } else if (flies) {
-        if (this.ground && this.ground.turned && t.landing !== null) {
-          // The next flight after a turnaround, no engine seen to start
-          // since: its own times, and its own pilot log.
-          this.restart();
-          this.airborneSince = since;
-          this.lifted = true;
-          this.restarted(false, true);
-          t = this.times;
-        }
-        this.flown = true;
-        // Flies again: the stand after the landing, if any, is over.
-        this.ground = null;
-        if (this.liftOff) {
-          this.takeoffs.push(this.liftOff);
-          this.liftOff = null;
-        }
-        if (this.airborneSince === null && t.takeoff === null) {
-          this.airStart = true;
-        }
-        if (this.airborneSince !== null && this.nextOffBlocks !== null) {
-          // The next flight, the engines kept running since the last: its
-          // own times, and its own pilot log.
-          const off = this.nextOffBlocks;
-          this.restart();
-          this.airborneSince = since;
-          this.lifted = true;
-          this.flown = true;
-          this.flightTakeoff = this.takeoffs.length - 1;
-          this.restarted(true);
-          t = this.times;
-          t.offBlocks = off;
-        }
-        if (this.airborneSince !== null) {
-          // Not after a landing of a flight started in the air, e.g. a
-          // bounce or a touch and go: its takeoff came before it.
-          if (t.takeoff === null && !this.airStart) {
-            t.takeoff = this.airborneSince;
-          }
-          // A touch and go, a bounce: the landing is the next one.
-          t.landing = null;
-          t.onBlocks = null;
-          t.engineStop = null;
-        }
-      }
-      // Also without a takeoff, for a flight started in the air.
-      const landed = !!prev && !prev.onGround && onGround && this.flown;
-      if (landed) {
-        t.landing = zulu;
-        this.landings++;
-        this.ground = { landing: this.landings, stayed: false, turned: false };
-        this.stillSince = null;
-      }
-      if (onGround) {
-        this.flown = false;
-      }
+    }
 
-      if (t.landing !== null && onGround) {
-        if (gs < STANDING_KT) {
-          if (this.stopSince === null) {
-            this.stopSince = zulu;
-          }
-          if (
-            t.onBlocks === null &&
-            secondsBetween(this.stopSince, zulu) >= STAND_S
-          ) {
-            t.onBlocks = this.stopSince;
-          }
-        } else if (gs > MOVING_KT || t.onBlocks === null) {
-          // Only a stop for taxiing, unless the next takeoff tells that a
-          // long one was a turnaround: off blocks is then when the
-          // aircraft moved off after the last such stand, see turnaround,
-          // not after a shorter stop since, e.g. a run-up.
-          if (this.turnaround(zulu, running)) {
-            this.nextOffBlocks = zulu;
-          }
-          this.stopSince = null;
-          t.onBlocks = null;
-        }
-        if (prev && prev.running && !running) {
-          t.engineStop = zulu;
-        } else if (running) {
-          t.engineStop = null;
-        }
+    /**
+     * Notes the takeoff of the aircraft as it flies, see flies, and starts
+     * the times anew for a next flight, see blockTimes.
+     */
+    flewOn() {
+      const since = this.airborneSince;
+      if (this.ground && this.ground.turned && this.times.landing !== null) {
+        // The next flight after a turnaround, no engine seen to start
+        // since: its own times, and its own pilot log.
+        this.restart();
+        this.airborneSince = since;
+        this.lifted = true;
+        this.restarted(false, true);
       }
-      // On blocks with every engine stopped: a turnaround, until it flies
-      // again, also once an engine starts since, for the next flight. Of
-      // an aircraft whose engines were never seen running in the flight,
-      // e.g. an electric one MSFS shows none of, or a glider, that tells
-      // nothing: once it stood still for PARKED_S with its parking brake
-      // set, or for STILL_S without, see stillStand. On blocks, as the
-      // block times have it, but by stillSince, see forgetLegs.
-      this.ran = this.ran || running;
-      const g = this.ground;
-      if (g && onGround) {
-        if (gs < TAXI_KT) {
-          g.stayed = true;
-        }
-        if (gs < STANDING_KT) {
-          if (this.stillSince === null) {
-            this.stillSince = zulu;
-          }
-        } else if (gs > MOVING_KT || this.standing(zulu) < STAND_S) {
-          this.stillSince = null;
+      this.flown = true;
+      // Flies again: the stand after the landing, if any, is over.
+      this.ground = null;
+      if (this.liftOff) {
+        this.takeoffs.push(this.liftOff);
+        this.liftOff = null;
+      }
+      if (since === null) {
+        this.airStart = this.airStart || this.times.takeoff === null;
+        return;
+      }
+      if (this.nextOffBlocks !== null) {
+        // The next flight, the engines kept running since the last: its
+        // own times, and its own pilot log.
+        const off = this.nextOffBlocks;
+        this.restart();
+        this.airborneSince = since;
+        this.lifted = true;
+        this.flown = true;
+        this.flightTakeoff = this.takeoffs.length - 1;
+        this.restarted(true);
+        this.times.offBlocks = off;
+      }
+      const t = this.times;
+      // Not after a landing of a flight started in the air, e.g. a
+      // bounce or a touch and go: its takeoff came before it.
+      if (t.takeoff === null && !this.airStart) {
+        t.takeoff = since;
+      }
+      // A touch and go, a bounce: the landing is the next one.
+      t.landing = null;
+      t.onBlocks = null;
+      t.engineStop = null;
+    }
+
+    /**
+     * Notes when the aircraft, on the ground after a landing, came on blocks
+     * and stopped its engines, see blockTimes.
+     * @param {number} zulu
+     * @param {number} gs
+     * @param {boolean} running
+     */
+    standsOrTaxies(zulu, gs, running) {
+      const t = this.times;
+      if (t.landing === null) {
+        return;
+      }
+      if (gs < STANDING_KT) {
+        if (this.stopSince === null) {
+          this.stopSince = zulu;
         }
         if (
-          !g.turned &&
-          this.standing(zulu) >= STAND_S &&
-          !running &&
-          (this.ran || this.stillStand(zulu))
+          t.onBlocks === null &&
+          secondsBetween(this.stopSince, zulu) >= STAND_S
         ) {
-          g.turned = true;
+          t.onBlocks = this.stopSince;
         }
+      } else if (gs > MOVING_KT || t.onBlocks === null) {
+        // Only a stop for taxiing, unless the next takeoff tells that a
+        // long one was a turnaround: off blocks is then when the
+        // aircraft moved off after the last such stand, see turnaround,
+        // not after a shorter stop since, e.g. a run-up.
+        if (this.turnaround(zulu, running)) {
+          this.nextOffBlocks = zulu;
+        }
+        this.stopSince = null;
+        t.onBlocks = null;
       }
-      return landed;
+      if (running) {
+        t.engineStop = null;
+      } else if (this.prev && this.prev.running) {
+        t.engineStop = zulu;
+      }
+    }
+
+    /**
+     * Notes whether the aircraft, on the ground after a landing, stands on
+     * blocks with every engine stopped: a turnaround, until it flies again,
+     * also once an engine starts since, for the next flight. Of an aircraft
+     * whose engines were never seen running in the flight, e.g. an electric
+     * one MSFS shows none of, or a glider, that tells nothing: once it stood
+     * still for PARKED_S with its parking brake set, or for STILL_S without,
+     * see stillStand. On blocks, as the block times have it, but by
+     * stillSince, see forgetLegs.
+     * @param {number} zulu
+     * @param {number} gs
+     * @param {boolean} running
+     */
+    turnsAround(zulu, gs, running) {
+      const g = this.ground;
+      if (!g) {
+        return;
+      }
+      if (gs < TAXI_KT) {
+        g.stayed = true;
+      }
+      if (gs < STANDING_KT) {
+        if (this.stillSince === null) {
+          this.stillSince = zulu;
+        }
+      } else if (gs > MOVING_KT || this.standing(zulu) < STAND_S) {
+        this.stillSince = null;
+      }
+      if (
+        !g.turned &&
+        this.standing(zulu) >= STAND_S &&
+        !running &&
+        (this.ran || this.stillStand(zulu))
+      ) {
+        g.turned = true;
+      }
     }
 
     /**
@@ -18211,7 +18352,7 @@
 
     /**
      * Whether the aircraft, on blocks, stands as for a turnaround where its
-     * engines tell nothing, see blockTimes, at zulu: still for PARKED_S
+     * engines tell nothing, see turnsAround, at zulu: still for PARKED_S
      * with its parking brake set, or for STILL_S without, as a Velis
      * parked without it; not a stop at a holding point, as a short one
      * with the brake set, or a long one without.
