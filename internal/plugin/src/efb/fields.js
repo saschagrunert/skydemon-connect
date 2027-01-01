@@ -36,6 +36,12 @@
   const FIELDS_LOST = 2;
   // An aircraft lighter by this much, in kg, is asked for anew.
   const FIELDS_KG = 10;
+  // A field without a METAR has the wind at the aircraft once that is in
+  // flight within NEAR_WIND_M of it and NEAR_WIND_FT above it, as it was
+  // until it is off by NEAR_WIND_KT, so that not every gust is a change.
+  const NEAR_WIND_M = 10 * METERS_PER_NM;
+  const NEAR_WIND_FT = 3000;
+  const NEAR_WIND_KT = 3;
 
   /**
    * What the weather leaves on a runway: state as the package distances has
@@ -68,10 +74,11 @@
   /**
    * A field as the page shows it: what it was asked with, why its state is
    * that, a Fallen's, "picked" or "", whose METAR counted, "" for its own,
-   * and the answer. Its state is "" for ice. loaded: the runway planned is
+   * nearby, its wind is the one at the aircraft, see FieldLooks.windNear, and
+   * the answer. Its state is "" for ice. loaded: the runway planned is
    * that of the approach loaded in the avionics, and against says that it is
    * against the wind, "" where not, see againstWind.
-   * @typedef {{ name: string, op: string, state: string, why: string, lessM: number, note: string, loaded: boolean, against: string, sums: DistancesSums }} FieldRow
+   * @typedef {{ name: string, op: string, state: string, why: string, lessM: number, note: string, nearby: boolean, loaded: boolean, against: string, sums: DistancesSums }} FieldRow
    */
 
   /**
@@ -383,10 +390,11 @@
    * there to take off and to land, again as that changes: for the page, in
    * shown, see fieldsHtml. The start's stays as it was once the aircraft
    * took off, and the others' once it landed, until the next flight, also
-   * of the same route, see flightTimes. The last answer stays while
-   * SkyDemonConnect gives none, but not on the Flight page, see now; one
-   * that doesn't know the question, as an older one, isn't asked again for
-   * the route, and nothing shows.
+   * of the same route, see flightTimes, but where that is over away from its
+   * start: as flown then, until the aircraft is there again or off blocks for
+   * another flight. The last answer stays while SkyDemonConnect gives none,
+   * but not on the Flight page, see now; one that doesn't know the question,
+   * as an older one, isn't asked again for the route, and nothing shows.
    */
   class FieldLooks {
     /** @param {Sender} sender */
@@ -449,14 +457,19 @@
       // What is asked of each field, but for what the pilot picked, and
       // that: see FieldPick. approaches are the runways of the approach last
       // loaded for each, "" for none yet, see plannedAt.
-      /** @type {({ field: DistancesField, why: string, note: string, loaded: boolean } | null)[]} */
+      /** @type {({ field: DistancesField, why: string, note: string, nearby: boolean, loaded: boolean } | null)[]} */
       this.base = [null, null, null];
+      // winds are the winds at the aircraft near each, see windNear.
+      /** @type {(Wind | null)[]} */
+      this.winds = [null, null, null];
       /** @type {FieldPick[]} */
       this.picks = FIELD_PLACES.map(() => ({ pick: "", state: "", lessM: 0 }));
       /** @type {string[]} */
       this.approaches = FIELD_PLACES.map(() => "");
-      // flew: the aircraft took off on this flight, see flightTimes.
+      // flew: the aircraft took off on this flight, see flightTimes, and over:
+      // that is over, away from the route's start, see gather.
       this.flew = false;
+      this.over = false;
       // asks counts the asks, so that a late answer is dropped, busy is set
       // while one is under way, and again once a tap came meanwhile; askAt
       // is when the next may go out, and key what the last was answered
@@ -733,11 +746,17 @@
     gather(d, live, facs, approach) {
       const ground = onGround();
       const { offBlocks, takeoff, landing } = this.flightTimes();
-      const flew = takeoff !== null || landing !== null;
-      if (this.flew && !flew) {
+      const flies = takeoff !== null || landing !== null;
+      // Flown, and neither at its start again nor off blocks for another
+      // flight: all stays as flown.
+      const over =
+        this.flew && !flies && offBlocks === null && !nearStart(d.route);
+      const flew = flies || over;
+      if (this.flew && (!flew || (this.over && flies))) {
         this.forget();
       }
       this.flew = flew;
+      this.over = over;
       this.findPlaces(d, facs);
       // As planned until off blocks, and the next flight's too.
       const { airStart } = this.sender.tracker.blocks;
@@ -775,11 +794,12 @@
         [1, to, arrivalRunway],
         [2, alternate, ""],
       ])) {
-        if (p && !(flew && ground && this.base[i])) {
+        if (p && !(flew && (ground || over) && this.base[i])) {
           const held = this.heldKg(i, i === 2 && diverts ? at : kg);
           const loaded = this.plannedAt(i, p, approach);
           const runway = loaded || planned;
-          this.base[i] = this.ofPlace(p, "landing", held, runway, false);
+          const wind = this.windNear(i, p, ground);
+          this.base[i] = this.ofPlace(p, "landing", held, runway, false, wind);
           this.base[i].loaded = loaded !== "";
         }
       }
@@ -809,6 +829,34 @@
     }
 
     /**
+     * The wind at the aircraft for p, the field at, while it flies near it,
+     * see NEAR_WIND_M, and once it is on the ground, ground, as it was last:
+     * null elsewhere.
+     * @param {number} at
+     * @param {FieldPlace} p
+     * @param {boolean} ground
+     */
+    windNear(at, p, ground) {
+      if (ground) {
+        return this.winds[at];
+      }
+      const read = SimVar.GetSimVarValue;
+      const here = planePosition();
+      const up = read("PLANE ALTITUDE", "feet") - elevationFt(p.fac);
+      const now = simWind(read);
+      const near =
+        positionKnown() &&
+        distanceM(here.lat, here.lon, p.fac.lat, p.fac.lon) <= NEAR_WIND_M &&
+        up <= NEAR_WIND_FT &&
+        Number.isFinite(now.dir) &&
+        Number.isFinite(now.kt);
+      const was = this.winds[at];
+      const held = was && windsApart(was, now) < NEAR_WIND_KT ? was : now;
+      this.winds[at] = near ? held : null;
+      return this.winds[at];
+    }
+
+    /**
      * What the field at was asked with, while kg is less by less than
      * FIELDS_KG, else kg, whole: so that not every litre burnt is a
      * change, but no kilogram more is left out, nor one too many for its
@@ -832,14 +880,15 @@
      * approach loaded or of SimBrief's plan, if any: rounded, so that not
      * every tenth of a degree is a change, but the mass, see heldKg, to the
      * kilogram, as the planner has it, as a full aircraft is one within its
-     * table.
+     * table. Without a METAR its wind is near, see windNear.
      * @param {FieldPlace} p
      * @param {"takeoff" | "landing"} op
      * @param {number} kg
      * @param {string | undefined} planned
      * @param {boolean} there
+     * @param {Wind | null} [near]
      */
-    ofPlace(p, op, kg, planned, there) {
+    ofPlace(p, op, kg, planned, there, near = null) {
       const metar = this.metarOf(p);
       const read = SimVar.GetSimVarValue;
       const simTemp = there ? read("AMBIENT TEMPERATURE", "celsius") : null;
@@ -851,7 +900,9 @@
         ? fallenBy(!!(fell & SIM_RAIN), !!(fell & SIM_SNOW), tempC, false)
         : metar && metar.fallen;
       const wind =
-        (metar && metar.wind) || (there ? simWind(read) : null) || null;
+        (metar && metar.wind) ||
+        (there ? simWind(read) : metar ? null : near) ||
+        null;
       const deg = wind && stepped(wind.dir, 0, 360, 10);
       const kt = wind && stepped(wind.kt, 0, 300, 1);
       const heard = metar || { wind: null, tempC: null, qnh: null };
@@ -878,6 +929,7 @@
         field,
         why: fallen ? fallen.why : "",
         note: metar && !metar.own ? stationNote(of, metar) : "",
+        nearby: !metar && !there && wind !== null,
         loaded: false,
       };
     }
@@ -946,6 +998,7 @@
               why: why || "",
               lessM: f.lessM,
               note: b.note,
+              nearby: b.nearby,
               against: "",
             }
           : null;
@@ -1299,6 +1352,12 @@
       metar.ident +
       (metar.m > 0 ? ", " + nm + " NM" : "")
     );
+  }
+
+  /** How far the winds a and b are apart, in knots. */
+  function windsApart(/** @type {Wind} */ a, /** @type {Wind} */ b) {
+    const turn = (degreesApart(a.dir, b.dir) * Math.PI) / 180;
+    return Math.hypot(a.kt - b.kt * Math.cos(turn), b.kt * Math.sin(turn));
   }
 
   /**
@@ -1764,7 +1823,10 @@
         "</div>"
       );
     }
-    const assumed = (sums.assumed || []).join("; ");
+    const nearby = row.nearby ? ["wind as in flight near it"] : [];
+    const assumed = nearby
+      .concat((!inFlight || open ? sums.assumed : null) || [])
+      .join("; ");
     const wind = windOnHtml(end, room);
     return (
       '<div class="sdc-field"><div ' +
@@ -1786,9 +1848,7 @@
             ? wind && '<div class="sdc-sum">' + wind + "</div>"
             : needsHtml(end, row.lessM, room)) +
           (row.against ? alertHtml("sdc-warn", escapeHtml(row.against)) : "") +
-          (inFlight && !open
-            ? ""
-            : hintHtml(assumed && sumsHtml(sentence(assumed))))) +
+          hintHtml(assumed && sumsHtml(sentence(assumed)))) +
       "</div>" +
       metar +
       (open ? (room ? runwayKeyHtml(end) : "") + fieldMoreHtml(row, at) : "") +

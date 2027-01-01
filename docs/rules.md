@@ -1213,7 +1213,8 @@ Guide: [The heading bug](cockpit-setup.md#the-heading-bug).
 8. A course you turned stays for the leg, two in a row on GPS for the
    flight; any in OBS mode, in flight with a localizer received or tuned
    since takeoff, and lined up with the CDI on NAV1, receiving or on a VOR
-   of the route or tapped.
+   of the route or tapped. So does the runway's, until the GPS's leg changes,
+   where that held at the takeoff leads back to within 3 NM of it.
 9. CDI 3 seconds off GPS in flight, a course so set goes once to the set-up
    route's leg to NAV1's VOR, or the [next one's](#the-next-call); not past
    it, nor where the GPS's leads to or from it over 5° off. Back on GPS, the
@@ -1893,9 +1894,10 @@ The pilot log:
 
 10. Each change of leg, with why, e.g.
     `route: the EFB's pilot log: on the leg to OSMOX (passed LOMED at 08:02Z)`,
-    `untimed` for a point never within 2 NM; else `took off`, `joined it`
-    (along a later leg), `by the GPS's next waypoint`,
-    `picked anew in the air, …` (a new route) or `landed near it`.
+    `untimed at 2.6 NM` for one never within 2 NM until then, with the
+    nearest; else `took off`, `joined it` (along a later leg),
+    `by the GPS's next waypoint`, `picked anew in the air, …` (a new route)
+    or `landed near it`.
 11. `route: the EFB reads the GPS's waypoints: from LOMED to OSMOX`:
     `from none to none` throughout, the avionics don't give them.
     `route: the G1000's flight plan differs from the route: …`: the log

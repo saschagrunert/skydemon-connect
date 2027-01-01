@@ -1025,11 +1025,13 @@
   // sim's data of it, or as far short of it, along it within
   // RUNWAY_TRACK_DEG: see runwayAt. By the sim's note of the place, where
   // that is within TOUCHED_NEAR_M of the aircraft once read, some 4 s at 140
-  // kt; of a landing the first TOUCHDOWNS_LOGGED notes are logged.
+  // kt; of a landing the first TOUCHDOWNS_LOGGED notes are logged, and the
+  // rates of TOUCHES_LOGGED, see noteLanding.
   const RUNWAY_OFF_M = 60;
   const RUNWAY_TRACK_DEG = 30;
   const TOUCHED_NEAR_M = 300;
   const TOUCHDOWNS_LOGGED = 3;
+  const TOUCHES_LOGGED = 8;
   // How a landing is judged, see judged: its rate is firm above FIRM_FPM,
   // hard above HARD_FPM and too hard above TOO_HARD_FPM, and very soft up to
   // VERY_SOFT_FPM. The touchdown zone is the first ZONE_SHARE of the runway
@@ -19988,26 +19990,28 @@
         this.passed[j] = near && near.nm <= NEAR_NM ? near.zulu : null;
       }
       this.legIndex = k;
+      this.noteLeg(route, k, why, from);
       this.closest = [];
       this.joining = null;
       this.aiming = null;
-      this.noteLeg(route, k, why, from);
     }
 
     /**
      * Notes, for the log on the PC, that the leg flown is the one to point
-     * k of route, why, with the points from from before it as timed, at
-     * most LEG_NOTE_MAX characters, e.g. "on the leg to OSMOX (passed
-     * LOMED at 08:02Z)".
+     * k of route, why, with the points from from before it as timed, or how
+     * far off the aircraft was at the nearest until then, at most LEG_NOTE_MAX
+     * characters, e.g. "on the leg to OSMOX (passed LOMED at 08:02Z)".
      * @param {ServerRoute} route
      */
     noteLeg(route, k, why, from) {
       const points = [];
       for (let j = from; j < k; j++) {
         const t = this.passed[j];
+        const near = this.closest[j];
+        const off = near ? " at " + near.nm.toFixed(1) + " NM" : "";
         points.push(
           pointName(route, this.names, j) +
-            (t !== null ? " at " + zuluText(t) : " untimed"),
+            (t !== null ? " at " + zuluText(t) : " untimed" + off),
         );
       }
       let said = why;
@@ -21193,6 +21197,9 @@
   const FLOWN_LOOKS = 5;
   // A course the pilot turned this near the leg's is the leg's.
   const OWN_DEG = 3;
+  // A leg held at the takeoff leads back where it ends this near the lift-off,
+  // also at the far end of a long runway, and began farther off.
+  const BACK_M = 3 * METERS_PER_NM;
   // A leg of no such length has no course.
   const LEG_MIN_M = 500;
   // After so many looks without a course for a leg, the log says so.
@@ -21302,6 +21309,9 @@
       this.cdiLooks = 0;
       this.toNav = false;
       this.leg = "";
+      this.stale = "";
+      /** @type {{ lat: number, lon: number } | null} */
+      this.lifted = null;
       this.at = "";
       this.looks = 0;
       this.flown = 0;
@@ -21340,8 +21350,14 @@
 
     /** Starts the next flight, see HeadingBug.nextFlight. */
     nextFlight() {
+      // stale: the leg the GPS was on as the aircraft left the ground, "" once
+      // it went on to another, and lifted: where that was, null before, see
+      // leadsBack. Kept where the next flight is told only in the air, after a
+      // stand with the engines running.
       if (onGround()) {
         this.own = NaN;
+        this.stale = "";
+        this.lifted = null;
       }
       // leg: the one flown, by its idents, "" before; done: its course is set
       // or stays; due: it is the GPS's on that leg, see whyNot, or was as the
@@ -21488,10 +21504,17 @@
       if (key) {
         this.lookLeg(key, leg.prev, crs, air);
       }
+      if (onGround()) {
+        this.stale = this.leg;
+        this.lifted = positionKnown() ? planePosition() : this.lifted;
+      } else if (this.leg && this.leg !== this.stale) {
+        this.stale = "";
+      }
       const v = this.values(leg);
       if (air) {
         this.count(v);
         this.past.add(leg.prev);
+        this.stale = this.fliesBack(v, leg.to) ? "" : this.stale;
       }
       if (
         !air ||
@@ -21514,7 +21537,9 @@
       if (!key || key !== this.leg) {
         return null;
       }
-      const not = this.whyNot();
+      const not =
+        this.whyNot() ||
+        (this.leadsBack(leg) ? "it leads back to where you took off" : "");
       const turned = this.turned(crs);
       this.due = turned && this.due !== null ? this.due : !not;
       if (this.done) {
@@ -21726,6 +21751,44 @@
       this.flown = flies ? this.flown + 1 : 0;
       const fits = degreesApart(track - v.variation, v.told) <= FLOWN_DEG;
       this.fits = fits ? this.fits + 1 : 0;
+    }
+
+    /**
+     * Whether leg, the one flown, is one the GPS was on before the takeoff,
+     * back to the airport left: of the flight before, as the next route isn't
+     * loaded yet, or of a touch and go there. Not once the GPS went on to
+     * another, as at the end of a round trip, or the aircraft flies it, see
+     * fliesBack, nor one that leads away, see BACK_M; without a point before
+     * it only one that ends at the airport.
+     * @param {ReturnType<typeof gpsLeg>} leg
+     */
+    leadsBack({ from, to }) {
+      const { lifted } = this;
+      if (!to || !lifted || !this.stale) {
+        return false;
+      }
+      const m = distanceM(to.lat, to.lon, lifted.lat, lifted.lon);
+      return from
+        ? m <= BACK_M &&
+            m < distanceM(from.lat, from.lon, lifted.lat, lifted.lon)
+        : m <= AERODROME_MATCH_M;
+    }
+
+    /**
+     * Whether the aircraft flies the leg of v, see values, on to to, from
+     * farther off than BACK_M: then it comes home on it, which the GPS had all
+     * the time.
+     * @param {ReturnType<CourseFollow["values"]>} v
+     * @param {{ lat: number, lon: number } | null} to
+     */
+    fliesBack(v, to) {
+      const here = planePosition();
+      return (
+        !!to &&
+        Math.max(this.flown, this.fits) >= FLOWN_LOOKS &&
+        distanceM(here.lat, here.lon, to.lat, to.lon) > BACK_M &&
+        degreesApart(initialCourse(here, to), v.track) <= FLOWN_DEG
+      );
     }
 
     /** Why the course isn't the GPS's now, "" where it is. */
@@ -22682,8 +22745,10 @@
    * as the sim has it, lat and lon its place, spot where that was on a
    * runway, null as long as that isn't known, n how many came since the
    * aircraft was in the air, e.g. of a bounce, and bounced whether it had
-   * bounced off the runway before it, see BOUNCE_S.
-   * @typedef {{ fps: number, lat: number, lon: number, spot: Spot | null, n: number, bounced: boolean }} TouchdownNote
+   * bounced off the runway before it, see BOUNCE_S: apart is how long after the
+   * touch before it came, 0 for the first, and air how long the aircraft was
+   * seen in the air before it, in seconds.
+   * @typedef {{ fps: number, lat: number, lon: number, spot: Spot | null, n: number, bounced: boolean, apart: number, air: number }} TouchdownNote
    */
 
   /**
@@ -22700,6 +22765,8 @@
       spot: null,
       n: 0,
       bounced: false,
+      apart: 0,
+      air: 0,
     };
   }
 
@@ -23027,6 +23094,39 @@
       text.push("bounced " + times);
     }
     return { stars: Math.max(1, stars), text: text.join(", ") };
+  }
+
+  /**
+   * Tells the log on the PC, see keepNotes, how l went, see judged, with the
+   * rate of each touch, TOUCHES_LOGGED at most, and of one after the first how long after the one
+   * before, and how long the aircraft was seen in the air between them.
+   * @param {Pick<Landing, "fpm" | "cross" | "notes">} l
+   */
+  function noteLanding(l) {
+    const well = judged(l);
+    const spot = spotOf(l.notes);
+    const touches = l.notes
+      .slice(0, TOUCHES_LOGGED)
+      .map(
+        (note, i) =>
+          fpmOf(note).toFixed(0) +
+          " ft/min" +
+          (i > 0
+            ? " after " +
+              note.apart.toFixed(0) +
+              " s, in the air for " +
+              note.air.toFixed(0) +
+              " s" +
+              (note.bounced ? ", a bounce" : "")
+            : ""),
+      );
+    const text =
+      "landing: " +
+      (spot ? "RWY " + spot.end.name + " of " + spot.airport + ": " : "") +
+      (well ? well.stars + " stars: " + well.text : "not judged") +
+      (touches.length > 0 ? "; touched down at " + touches.join("; ") : "");
+    console.log("[SkyDemonConnect] " + text);
+    keepNotes([text], false);
   }
 
   /**
@@ -24356,8 +24456,8 @@
     }
 
     /**
-     * The aircraft as it is. UNCONFIRMED in the sim: that its pitch is below 0
-     * with the nose up.
+     * The aircraft as it is, its pitch below 0 with the nose up, as seen in
+     * the sim.
      * @param {number} sec
      * @param {boolean} down
      * @returns {TakeoffLook}
@@ -24743,8 +24843,9 @@
 
   /**
    * A landing as it is noted: sec when, the last touchdown of a bounce, see
-   * Look, the rest as of Landing.
-   * @typedef {Omit<Landing, "ago" | "fpm"> & { sec: number }} LandingNoted
+   * Look, noted whether the log has it, see noteLanding, the rest as of
+   * Landing.
+   * @typedef {Omit<Landing, "ago" | "fpm"> & { sec: number, noted: boolean }} LandingNoted
    */
 
   /**
@@ -25237,7 +25338,7 @@
         if (this.up || landings.length === 0) {
           landings.push(
             Object.assign(
-              { sec: now.sec, notes: [], kias: this.kias },
+              { sec: now.sec, notes: [], noted: false, kias: this.kias },
               this.runwayWind(),
             ),
           );
@@ -25341,11 +25442,25 @@
       ) {
         return;
       }
+      const { off, on } = this;
+      const landings = this.landings.map((l) => ({
+        ago: on ? on.sec - l.sec : 0,
+        fpm: l.notes.length > 0 ? Math.max(...l.notes.map(fpmOf)) : null,
+        kias: l.kias,
+        cross: l.cross,
+        head: l.head,
+        notes: l.notes,
+      }));
+      this.landings.forEach((l, i) => {
+        if (!l.noted) {
+          l.noted = true;
+          noteLanding(landings[i]);
+        }
+      });
       this.stood = this.stood || this.landings.map((l) => Object.assign({}, l));
       const levels = this.levels();
       this.keeper.keep(levels);
       const d = this.arrived(tracker);
-      const { off, on } = this;
       const known = !!off && !!on && off.gaps === on.gaps;
       const points = d && off && on ? this.pointsFlown(d, off, on) : null;
       this.flown.set(
@@ -25353,14 +25468,7 @@
           planned: d && plannedFor(d, t),
           nm: known ? on.nm - off.nm : null,
           takeoff: this.takeoff,
-          landings: this.landings.map((l) => ({
-            ago: on ? on.sec - l.sec : 0,
-            fpm: l.notes.length > 0 ? Math.max(...l.notes.map(fpmOf)) : null,
-            kias: l.kias,
-            cross: l.cross,
-            head: l.head,
-            notes: l.notes,
-          })),
+          landings,
           levels,
           parts:
             !d || !known
@@ -25490,6 +25598,8 @@
       }
       const apart = this.notedAt === null ? 0 : now.sec - this.notedAt;
       const [least, most] = BOUNCE_APART_S;
+      note.apart = apart;
+      note.air = this.air;
       note.bounced =
         ((this.air >= BOUNCE_S && fpm >= BOUNCE_FPM) ||
           (apart >= least && apart <= most && fpm >= BOUNCE_SURE_FPM)) &&
@@ -28671,6 +28781,12 @@
   const FIELDS_LOST = 2;
   // An aircraft lighter by this much, in kg, is asked for anew.
   const FIELDS_KG = 10;
+  // A field without a METAR has the wind at the aircraft once that is in
+  // flight within NEAR_WIND_M of it and NEAR_WIND_FT above it, as it was
+  // until it is off by NEAR_WIND_KT, so that not every gust is a change.
+  const NEAR_WIND_M = 10 * METERS_PER_NM;
+  const NEAR_WIND_FT = 3000;
+  const NEAR_WIND_KT = 3;
 
   /**
    * What the weather leaves on a runway: state as the package distances has
@@ -28703,10 +28819,11 @@
   /**
    * A field as the page shows it: what it was asked with, why its state is
    * that, a Fallen's, "picked" or "", whose METAR counted, "" for its own,
-   * and the answer. Its state is "" for ice. loaded: the runway planned is
+   * nearby, its wind is the one at the aircraft, see FieldLooks.windNear, and
+   * the answer. Its state is "" for ice. loaded: the runway planned is
    * that of the approach loaded in the avionics, and against says that it is
    * against the wind, "" where not, see againstWind.
-   * @typedef {{ name: string, op: string, state: string, why: string, lessM: number, note: string, loaded: boolean, against: string, sums: DistancesSums }} FieldRow
+   * @typedef {{ name: string, op: string, state: string, why: string, lessM: number, note: string, nearby: boolean, loaded: boolean, against: string, sums: DistancesSums }} FieldRow
    */
 
   /**
@@ -29018,10 +29135,11 @@
    * there to take off and to land, again as that changes: for the page, in
    * shown, see fieldsHtml. The start's stays as it was once the aircraft
    * took off, and the others' once it landed, until the next flight, also
-   * of the same route, see flightTimes. The last answer stays while
-   * SkyDemonConnect gives none, but not on the Flight page, see now; one
-   * that doesn't know the question, as an older one, isn't asked again for
-   * the route, and nothing shows.
+   * of the same route, see flightTimes, but where that is over away from its
+   * start: as flown then, until the aircraft is there again or off blocks for
+   * another flight. The last answer stays while SkyDemonConnect gives none,
+   * but not on the Flight page, see now; one that doesn't know the question,
+   * as an older one, isn't asked again for the route, and nothing shows.
    */
   class FieldLooks {
     /** @param {Sender} sender */
@@ -29084,14 +29202,19 @@
       // What is asked of each field, but for what the pilot picked, and
       // that: see FieldPick. approaches are the runways of the approach last
       // loaded for each, "" for none yet, see plannedAt.
-      /** @type {({ field: DistancesField, why: string, note: string, loaded: boolean } | null)[]} */
+      /** @type {({ field: DistancesField, why: string, note: string, nearby: boolean, loaded: boolean } | null)[]} */
       this.base = [null, null, null];
+      // winds are the winds at the aircraft near each, see windNear.
+      /** @type {(Wind | null)[]} */
+      this.winds = [null, null, null];
       /** @type {FieldPick[]} */
       this.picks = FIELD_PLACES.map(() => ({ pick: "", state: "", lessM: 0 }));
       /** @type {string[]} */
       this.approaches = FIELD_PLACES.map(() => "");
-      // flew: the aircraft took off on this flight, see flightTimes.
+      // flew: the aircraft took off on this flight, see flightTimes, and over:
+      // that is over, away from the route's start, see gather.
       this.flew = false;
+      this.over = false;
       // asks counts the asks, so that a late answer is dropped, busy is set
       // while one is under way, and again once a tap came meanwhile; askAt
       // is when the next may go out, and key what the last was answered
@@ -29368,11 +29491,17 @@
     gather(d, live, facs, approach) {
       const ground = onGround();
       const { offBlocks, takeoff, landing } = this.flightTimes();
-      const flew = takeoff !== null || landing !== null;
-      if (this.flew && !flew) {
+      const flies = takeoff !== null || landing !== null;
+      // Flown, and neither at its start again nor off blocks for another
+      // flight: all stays as flown.
+      const over =
+        this.flew && !flies && offBlocks === null && !nearStart(d.route);
+      const flew = flies || over;
+      if (this.flew && (!flew || (this.over && flies))) {
         this.forget();
       }
       this.flew = flew;
+      this.over = over;
       this.findPlaces(d, facs);
       // As planned until off blocks, and the next flight's too.
       const { airStart } = this.sender.tracker.blocks;
@@ -29410,11 +29539,12 @@
         [1, to, arrivalRunway],
         [2, alternate, ""],
       ])) {
-        if (p && !(flew && ground && this.base[i])) {
+        if (p && !(flew && (ground || over) && this.base[i])) {
           const held = this.heldKg(i, i === 2 && diverts ? at : kg);
           const loaded = this.plannedAt(i, p, approach);
           const runway = loaded || planned;
-          this.base[i] = this.ofPlace(p, "landing", held, runway, false);
+          const wind = this.windNear(i, p, ground);
+          this.base[i] = this.ofPlace(p, "landing", held, runway, false, wind);
           this.base[i].loaded = loaded !== "";
         }
       }
@@ -29444,6 +29574,34 @@
     }
 
     /**
+     * The wind at the aircraft for p, the field at, while it flies near it,
+     * see NEAR_WIND_M, and once it is on the ground, ground, as it was last:
+     * null elsewhere.
+     * @param {number} at
+     * @param {FieldPlace} p
+     * @param {boolean} ground
+     */
+    windNear(at, p, ground) {
+      if (ground) {
+        return this.winds[at];
+      }
+      const read = SimVar.GetSimVarValue;
+      const here = planePosition();
+      const up = read("PLANE ALTITUDE", "feet") - elevationFt(p.fac);
+      const now = simWind(read);
+      const near =
+        positionKnown() &&
+        distanceM(here.lat, here.lon, p.fac.lat, p.fac.lon) <= NEAR_WIND_M &&
+        up <= NEAR_WIND_FT &&
+        Number.isFinite(now.dir) &&
+        Number.isFinite(now.kt);
+      const was = this.winds[at];
+      const held = was && windsApart(was, now) < NEAR_WIND_KT ? was : now;
+      this.winds[at] = near ? held : null;
+      return this.winds[at];
+    }
+
+    /**
      * What the field at was asked with, while kg is less by less than
      * FIELDS_KG, else kg, whole: so that not every litre burnt is a
      * change, but no kilogram more is left out, nor one too many for its
@@ -29467,14 +29625,15 @@
      * approach loaded or of SimBrief's plan, if any: rounded, so that not
      * every tenth of a degree is a change, but the mass, see heldKg, to the
      * kilogram, as the planner has it, as a full aircraft is one within its
-     * table.
+     * table. Without a METAR its wind is near, see windNear.
      * @param {FieldPlace} p
      * @param {"takeoff" | "landing"} op
      * @param {number} kg
      * @param {string | undefined} planned
      * @param {boolean} there
+     * @param {Wind | null} [near]
      */
-    ofPlace(p, op, kg, planned, there) {
+    ofPlace(p, op, kg, planned, there, near = null) {
       const metar = this.metarOf(p);
       const read = SimVar.GetSimVarValue;
       const simTemp = there ? read("AMBIENT TEMPERATURE", "celsius") : null;
@@ -29486,7 +29645,9 @@
         ? fallenBy(!!(fell & SIM_RAIN), !!(fell & SIM_SNOW), tempC, false)
         : metar && metar.fallen;
       const wind =
-        (metar && metar.wind) || (there ? simWind(read) : null) || null;
+        (metar && metar.wind) ||
+        (there ? simWind(read) : metar ? null : near) ||
+        null;
       const deg = wind && stepped(wind.dir, 0, 360, 10);
       const kt = wind && stepped(wind.kt, 0, 300, 1);
       const heard = metar || { wind: null, tempC: null, qnh: null };
@@ -29513,6 +29674,7 @@
         field,
         why: fallen ? fallen.why : "",
         note: metar && !metar.own ? stationNote(of, metar) : "",
+        nearby: !metar && !there && wind !== null,
         loaded: false,
       };
     }
@@ -29581,6 +29743,7 @@
               why: why || "",
               lessM: f.lessM,
               note: b.note,
+              nearby: b.nearby,
               against: "",
             }
           : null;
@@ -29934,6 +30097,12 @@
       metar.ident +
       (metar.m > 0 ? ", " + nm + " NM" : "")
     );
+  }
+
+  /** How far the winds a and b are apart, in knots. */
+  function windsApart(/** @type {Wind} */ a, /** @type {Wind} */ b) {
+    const turn = (degreesApart(a.dir, b.dir) * Math.PI) / 180;
+    return Math.hypot(a.kt - b.kt * Math.cos(turn), b.kt * Math.sin(turn));
   }
 
   /**
@@ -30399,7 +30568,10 @@
         "</div>"
       );
     }
-    const assumed = (sums.assumed || []).join("; ");
+    const nearby = row.nearby ? ["wind as in flight near it"] : [];
+    const assumed = nearby
+      .concat((!inFlight || open ? sums.assumed : null) || [])
+      .join("; ");
     const wind = windOnHtml(end, room);
     return (
       '<div class="sdc-field"><div ' +
@@ -30421,9 +30593,7 @@
             ? wind && '<div class="sdc-sum">' + wind + "</div>"
             : needsHtml(end, row.lessM, room)) +
           (row.against ? alertHtml("sdc-warn", escapeHtml(row.against)) : "") +
-          (inFlight && !open
-            ? ""
-            : hintHtml(assumed && sumsHtml(sentence(assumed))))) +
+          hintHtml(assumed && sumsHtml(sentence(assumed)))) +
       "</div>" +
       metar +
       (open ? (room ? runwayKeyHtml(end) : "") + fieldMoreHtml(row, at) : "") +

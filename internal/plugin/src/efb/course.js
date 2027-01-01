@@ -23,6 +23,9 @@
   const FLOWN_LOOKS = 5;
   // A course the pilot turned this near the leg's is the leg's.
   const OWN_DEG = 3;
+  // A leg held at the takeoff leads back where it ends this near the lift-off,
+  // also at the far end of a long runway, and began farther off.
+  const BACK_M = 3 * METERS_PER_NM;
   // A leg of no such length has no course.
   const LEG_MIN_M = 500;
   // After so many looks without a course for a leg, the log says so.
@@ -132,6 +135,9 @@
       this.cdiLooks = 0;
       this.toNav = false;
       this.leg = "";
+      this.stale = "";
+      /** @type {{ lat: number, lon: number } | null} */
+      this.lifted = null;
       this.at = "";
       this.looks = 0;
       this.flown = 0;
@@ -170,8 +176,14 @@
 
     /** Starts the next flight, see HeadingBug.nextFlight. */
     nextFlight() {
+      // stale: the leg the GPS was on as the aircraft left the ground, "" once
+      // it went on to another, and lifted: where that was, null before, see
+      // leadsBack. Kept where the next flight is told only in the air, after a
+      // stand with the engines running.
       if (onGround()) {
         this.own = NaN;
+        this.stale = "";
+        this.lifted = null;
       }
       // leg: the one flown, by its idents, "" before; done: its course is set
       // or stays; due: it is the GPS's on that leg, see whyNot, or was as the
@@ -318,10 +330,17 @@
       if (key) {
         this.lookLeg(key, leg.prev, crs, air);
       }
+      if (onGround()) {
+        this.stale = this.leg;
+        this.lifted = positionKnown() ? planePosition() : this.lifted;
+      } else if (this.leg && this.leg !== this.stale) {
+        this.stale = "";
+      }
       const v = this.values(leg);
       if (air) {
         this.count(v);
         this.past.add(leg.prev);
+        this.stale = this.fliesBack(v, leg.to) ? "" : this.stale;
       }
       if (
         !air ||
@@ -344,7 +363,9 @@
       if (!key || key !== this.leg) {
         return null;
       }
-      const not = this.whyNot();
+      const not =
+        this.whyNot() ||
+        (this.leadsBack(leg) ? "it leads back to where you took off" : "");
       const turned = this.turned(crs);
       this.due = turned && this.due !== null ? this.due : !not;
       if (this.done) {
@@ -556,6 +577,44 @@
       this.flown = flies ? this.flown + 1 : 0;
       const fits = degreesApart(track - v.variation, v.told) <= FLOWN_DEG;
       this.fits = fits ? this.fits + 1 : 0;
+    }
+
+    /**
+     * Whether leg, the one flown, is one the GPS was on before the takeoff,
+     * back to the airport left: of the flight before, as the next route isn't
+     * loaded yet, or of a touch and go there. Not once the GPS went on to
+     * another, as at the end of a round trip, or the aircraft flies it, see
+     * fliesBack, nor one that leads away, see BACK_M; without a point before
+     * it only one that ends at the airport.
+     * @param {ReturnType<typeof gpsLeg>} leg
+     */
+    leadsBack({ from, to }) {
+      const { lifted } = this;
+      if (!to || !lifted || !this.stale) {
+        return false;
+      }
+      const m = distanceM(to.lat, to.lon, lifted.lat, lifted.lon);
+      return from
+        ? m <= BACK_M &&
+            m < distanceM(from.lat, from.lon, lifted.lat, lifted.lon)
+        : m <= AERODROME_MATCH_M;
+    }
+
+    /**
+     * Whether the aircraft flies the leg of v, see values, on to to, from
+     * farther off than BACK_M: then it comes home on it, which the GPS had all
+     * the time.
+     * @param {ReturnType<CourseFollow["values"]>} v
+     * @param {{ lat: number, lon: number } | null} to
+     */
+    fliesBack(v, to) {
+      const here = planePosition();
+      return (
+        !!to &&
+        Math.max(this.flown, this.fits) >= FLOWN_LOOKS &&
+        distanceM(here.lat, here.lon, to.lat, to.lon) > BACK_M &&
+        degreesApart(initialCourse(here, to), v.track) <= FLOWN_DEG
+      );
     }
 
     /** Why the course isn't the GPS's now, "" where it is. */

@@ -54,8 +54,9 @@
 
   /**
    * A landing as it is noted: sec when, the last touchdown of a bounce, see
-   * Look, the rest as of Landing.
-   * @typedef {Omit<Landing, "ago" | "fpm"> & { sec: number }} LandingNoted
+   * Look, noted whether the log has it, see noteLanding, the rest as of
+   * Landing.
+   * @typedef {Omit<Landing, "ago" | "fpm"> & { sec: number, noted: boolean }} LandingNoted
    */
 
   /**
@@ -548,7 +549,7 @@
         if (this.up || landings.length === 0) {
           landings.push(
             Object.assign(
-              { sec: now.sec, notes: [], kias: this.kias },
+              { sec: now.sec, notes: [], noted: false, kias: this.kias },
               this.runwayWind(),
             ),
           );
@@ -652,11 +653,25 @@
       ) {
         return;
       }
+      const { off, on } = this;
+      const landings = this.landings.map((l) => ({
+        ago: on ? on.sec - l.sec : 0,
+        fpm: l.notes.length > 0 ? Math.max(...l.notes.map(fpmOf)) : null,
+        kias: l.kias,
+        cross: l.cross,
+        head: l.head,
+        notes: l.notes,
+      }));
+      this.landings.forEach((l, i) => {
+        if (!l.noted) {
+          l.noted = true;
+          noteLanding(landings[i]);
+        }
+      });
       this.stood = this.stood || this.landings.map((l) => Object.assign({}, l));
       const levels = this.levels();
       this.keeper.keep(levels);
       const d = this.arrived(tracker);
-      const { off, on } = this;
       const known = !!off && !!on && off.gaps === on.gaps;
       const points = d && off && on ? this.pointsFlown(d, off, on) : null;
       this.flown.set(
@@ -664,14 +679,7 @@
           planned: d && plannedFor(d, t),
           nm: known ? on.nm - off.nm : null,
           takeoff: this.takeoff,
-          landings: this.landings.map((l) => ({
-            ago: on ? on.sec - l.sec : 0,
-            fpm: l.notes.length > 0 ? Math.max(...l.notes.map(fpmOf)) : null,
-            kias: l.kias,
-            cross: l.cross,
-            head: l.head,
-            notes: l.notes,
-          })),
+          landings,
           levels,
           parts:
             !d || !known
@@ -801,6 +809,8 @@
       }
       const apart = this.notedAt === null ? 0 : now.sec - this.notedAt;
       const [least, most] = BOUNCE_APART_S;
+      note.apart = apart;
+      note.air = this.air;
       note.bounced =
         ((this.air >= BOUNCE_S && fpm >= BOUNCE_FPM) ||
           (apart >= least && apart <= most && fpm >= BOUNCE_SURE_FPM)) &&

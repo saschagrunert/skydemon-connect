@@ -137,11 +137,13 @@ function pilot(runways, needed = () => []) {
       .filter((s) => s);
   const logged = () =>
     Array.from(scope.takeNotes()).filter((n) => n.startsWith("touchdown: "));
+  const landings = () =>
+    Array.from(scope.takeNotes()).filter((n) => n.startsWith("landing: "));
   const spot = () => {
     const { landings } = measured.flown.get();
     return landings[landings.length - 1].notes[0].spot;
   };
-  return { fly, land, look, said, judges, logged, spot, values };
+  return { fly, land, look, said, judges, logged, landings, spot, values };
 }
 
 test("where the aircraft touched down: the runway, by the track, and how far past its threshold", async () => {
@@ -846,4 +848,24 @@ test("the log on the PC has what the sim noted of each touchdown, and what came 
   await p.fly();
   await p.land(off(260, 0), { fps: 5, noted: { lat: 0, lon: 0 } });
   assert.match(p.logged()[0], / at 0\.00000 0\.00000, .*: not where the/);
+});
+
+test("the log on the PC has each landing's stars once, with its touches and how long it was up between them", async () => {
+  const p = pilot([runway("8-26", 80)]);
+  await p.fly();
+  await p.land(off(260, -430), { fps: 3.5 });
+  await p.fly();
+  await p.land(off(260, -420), { fps: 1.9, sec: 2 });
+  await p.look(3, { "SIM ON GROUND": 0, "PLANE ALT ABOVE GROUND": 3 });
+  await p.land(off(260, -260), { fps: 1.5, sec: 20, kt: 20 });
+  await p.look(5);
+  const logged = p.landings();
+  assert.deepEqual(logged, [
+    "landing: RWY 26 of EDAA: 4 stars: Firm, in the touchdown zone;" +
+      " touched down at 210 ft/min",
+    "landing: RWY 26 of EDAA: 4 stars: Soft, bounced once;" +
+      " touched down at 114 ft/min; 90 ft/min after 5 s, in the air for 2 s," +
+      " a bounce",
+  ]);
+  assert.deepEqual(p.landings(), []);
 });

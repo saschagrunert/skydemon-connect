@@ -137,8 +137,8 @@
     }
 
     /**
-     * The aircraft as it is. UNCONFIRMED in the sim: that its pitch is below 0
-     * with the nose up.
+     * The aircraft as it is, its pitch below 0 with the nose up, as seen in
+     * the sim.
      * @param {number} sec
      * @param {boolean} down
      * @returns {TakeoffLook}
