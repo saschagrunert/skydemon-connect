@@ -1025,26 +1025,28 @@
         this.passed[j] = near && near.nm <= NEAR_NM ? near.zulu : null;
       }
       this.legIndex = k;
+      this.noteLeg(route, k, why, from);
       this.closest = [];
       this.joining = null;
       this.aiming = null;
-      this.noteLeg(route, k, why, from);
     }
 
     /**
      * Notes, for the log on the PC, that the leg flown is the one to point
-     * k of route, why, with the points from from before it as timed, at
-     * most LEG_NOTE_MAX characters, e.g. "on the leg to OSMOX (passed
-     * LOMED at 08:02Z)".
+     * k of route, why, with the points from from before it as timed, or how
+     * far off the aircraft was at the nearest until then, at most LEG_NOTE_MAX
+     * characters, e.g. "on the leg to OSMOX (passed LOMED at 08:02Z)".
      * @param {ServerRoute} route
      */
     noteLeg(route, k, why, from) {
       const points = [];
       for (let j = from; j < k; j++) {
         const t = this.passed[j];
+        const near = this.closest[j];
+        const off = near ? " at " + near.nm.toFixed(1) + " NM" : "";
         points.push(
           pointName(route, this.names, j) +
-            (t !== null ? " at " + zuluText(t) : " untimed"),
+            (t !== null ? " at " + zuluText(t) : " untimed" + off),
         );
       }
       let said = why;

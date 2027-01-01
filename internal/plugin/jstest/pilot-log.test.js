@@ -515,7 +515,7 @@ test("pilot log: the GPS's next waypoint moves the leg flown to it, the points l
   assert.deepEqual(timed(live.passed), ["LIPE", "LOMED", "OSMOX"]);
   assert.match(
     f.t.note,
-    /^on the leg to MAREL \(by the GPS's next waypoint; OSMOX at 08:\d\dZ, GINAR untimed, AKUTO untimed\)$/,
+    /^on the leg to MAREL \(by the GPS's next waypoint; OSMOX at 08:\d\dZ, GINAR untimed at 13\.9 NM, AKUTO untimed at 24\.8 NM\)$/,
   );
   // Its name too, as SkyDemon has it: ELBA for ELB.
   f.fly([point("MAREL")], AIR);
@@ -616,7 +616,7 @@ test("pilot log: a STAR from the north-west off the route stays on the leg it wa
     ]);
     assert.match(
       f.t.note,
-      /^on the leg to LIRJ \(landed near it; ELB untimed\)$/,
+      /^on the leg to LIRJ \(landed near it; ELB untimed at 7\.9 NM\)$/,
     );
     assert.ok(oneByOne(f.legs), "gps " + gps);
   }
@@ -866,7 +866,7 @@ test("pilot log: the GPS's next waypoint behind the aircraft waits until it is a
   assert.equal(live.legIndex, 2);
   assert.equal(
     f.t.note,
-    "on the leg to OSMOX (by the GPS's next waypoint; LOMED untimed)",
+    "on the leg to OSMOX (by the GPS's next waypoint; LOMED untimed at 32.8 NM)",
   );
 });
 
@@ -931,7 +931,7 @@ test("pilot log: a Direct-To to a later point on long legs, without the GPS, pas
   ({ live } = f.fly([at80], AIR));
   assert.equal(live.legIndex, 2);
   assert.equal(live.passed[1], null);
-  assert.equal(f.t.note, "on the leg to CCC (passed BBB untimed)");
+  assert.equal(f.t.note, "on the leg to CCC (passed BBB untimed at 22.2 NM)");
   ({ live } = f.fly([c, offset(c, 180, 1)], AIR));
   assert.equal(live.legIndex, 3);
   assert.ok(live.passed[2] !== null);

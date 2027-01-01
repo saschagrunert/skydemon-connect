@@ -17,8 +17,10 @@
    * as the sim has it, lat and lon its place, spot where that was on a
    * runway, null as long as that isn't known, n how many came since the
    * aircraft was in the air, e.g. of a bounce, and bounced whether it had
-   * bounced off the runway before it, see BOUNCE_S.
-   * @typedef {{ fps: number, lat: number, lon: number, spot: Spot | null, n: number, bounced: boolean }} TouchdownNote
+   * bounced off the runway before it, see BOUNCE_S: apart is how long after the
+   * touch before it came, 0 for the first, and air how long the aircraft was
+   * seen in the air before it, in seconds.
+   * @typedef {{ fps: number, lat: number, lon: number, spot: Spot | null, n: number, bounced: boolean, apart: number, air: number }} TouchdownNote
    */
 
   /**
@@ -35,6 +37,8 @@
       spot: null,
       n: 0,
       bounced: false,
+      apart: 0,
+      air: 0,
     };
   }
 
@@ -362,6 +366,39 @@
       text.push("bounced " + times);
     }
     return { stars: Math.max(1, stars), text: text.join(", ") };
+  }
+
+  /**
+   * Tells the log on the PC, see keepNotes, how l went, see judged, with the
+   * rate of each touch, TOUCHES_LOGGED at most, and of one after the first how long after the one
+   * before, and how long the aircraft was seen in the air between them.
+   * @param {Pick<Landing, "fpm" | "cross" | "notes">} l
+   */
+  function noteLanding(l) {
+    const well = judged(l);
+    const spot = spotOf(l.notes);
+    const touches = l.notes
+      .slice(0, TOUCHES_LOGGED)
+      .map(
+        (note, i) =>
+          fpmOf(note).toFixed(0) +
+          " ft/min" +
+          (i > 0
+            ? " after " +
+              note.apart.toFixed(0) +
+              " s, in the air for " +
+              note.air.toFixed(0) +
+              " s" +
+              (note.bounced ? ", a bounce" : "")
+            : ""),
+      );
+    const text =
+      "landing: " +
+      (spot ? "RWY " + spot.end.name + " of " + spot.airport + ": " : "") +
+      (well ? well.stars + " stars: " + well.text : "not judged") +
+      (touches.length > 0 ? "; touched down at " + touches.join("; ") : "");
+    console.log("[SkyDemonConnect] " + text);
+    keepNotes([text], false);
   }
 
   /**

@@ -681,14 +681,173 @@ test("fields: the start stays as it was once the aircraft took off, and the land
   // Near the destination, its fields count.
   t.values["PLANE LATITUDE"] = 49.99;
   t.values["PLANE LONGITUDE"] = 8.6;
-  await t.look();
+  await t.at(10000);
   assert.deepEqual(plain(t.looks.shown.get().now), [1]);
+  assert.equal(t.asked.length, 3);
   // Landed, that stays too.
   t.box.times = Object.assign({}, t.box.times, { landing: 3 });
   t.values["SIM ON GROUND"] = 1;
   t.values["TOTAL WEIGHT"] = 800 * 2.20462262;
   await t.at(10000);
-  assert.equal(t.asked.length, 2);
+  assert.equal(t.asked.length, 3);
+});
+
+/** Has t of looking take off and fly near EDFE, 1000 ft above it. */
+async function fliesNear(t) {
+  t.box.times = Object.assign({}, NO_TIMES, { offBlocks: 1, takeoff: 2 });
+  Object.assign(t.values, {
+    "SIM ON GROUND": 0,
+    "PLANE ALTITUDE": 1300,
+    "PLANE LATITUDE": 49.99,
+    "PLANE LONGITUDE": 8.6,
+  });
+  await t.at(10000);
+}
+/** Has it land there, and then stop its engines on blocks. */
+async function parksThere(t) {
+  t.values["SIM ON GROUND"] = 1;
+  t.box.times = Object.assign({}, t.box.times, { landing: 3 });
+  await t.at(10000);
+  t.sender.tracker.blocks.ground = { landing: 1, stayed: true, turned: true };
+  await t.at(10000);
+}
+
+test("fields: a route flown stays as flown, parked at its end, until the aircraft is at its start again or goes on another flight", async () => {
+  const t = looking();
+  await t.look();
+  t.looks.pick("0 rwy 11");
+  await settle();
+  await fliesNear(t);
+  const flown = t.asked[t.asked.length - 1];
+  await parksThere(t);
+  assert.equal(t.asked[t.asked.length - 1], flown);
+  assert.deepEqual(flown.from.wind, { deg: 240, kt: 9 });
+  assert.equal(flown.from.pick, "11");
+  // Engines started for another flight, and off the ground for a moment.
+  t.box.times = NO_TIMES;
+  t.values["TOTAL WEIGHT"] = 700 * 2.20462262;
+  await t.at(10000);
+  t.values["SIM ON GROUND"] = 0;
+  await t.at(10000);
+  t.values["SIM ON GROUND"] = 1;
+  await t.at(10000);
+  assert.equal(t.asked[t.asked.length - 1], flown);
+  t.values["PLANE LATITUDE"] = 50.7689;
+  t.values["PLANE LONGITUDE"] = 7.1636;
+  await t.at(10000);
+  const again = t.asked[t.asked.length - 1];
+  assert.deepEqual([again.from.pick, again.from.wind.kt], ["", 9]);
+  assert.equal(again.to.wind, null);
+
+  // On by the same route from where it was parked, off blocks or, as a glider
+  // has none, in the air: by what it weighs now.
+  for (const times of [{ offBlocks: 5 }, { takeoff: 6 }]) {
+    const on = looking();
+    await on.look();
+    await fliesNear(on);
+    on.looks.pick("1 rwy 08");
+    await settle();
+    await parksThere(on);
+    assert.equal(on.asked[on.asked.length - 1].to.pick, "08");
+    on.values["TOTAL WEIGHT"] = 700 * 2.20462262;
+    on.values["SIM ON GROUND"] = times.takeoff ? 0 : 1;
+    on.sender.tracker.blocks.ground = null;
+    on.box.times = Object.assign({}, NO_TIMES, times);
+    await on.at(10000);
+    const { from, to } = on.asked[on.asked.length - 1];
+    assert.equal(to.pick, "");
+    assert.equal(from.kg, times.takeoff ? 952 : 700);
+  }
+});
+
+test("fields: a landing without a METAR has the wind at the aircraft, in flight near the field and not far above it, by 3 kt steps", async () => {
+  const t = looking();
+  const last = () => t.asked[t.asked.length - 1].to.wind;
+  const nearby = () => t.looks.shown.get().rows[1].nearby;
+  await t.look();
+  assert.deepEqual([last(), nearby()], [null, false]);
+  t.values["PLANE ALTITUDE"] = 1300;
+  t.values["SIM ON GROUND"] = 0;
+  t.box.times = Object.assign({}, NO_TIMES, { offBlocks: 1, takeoff: 2 });
+  await t.at(10000);
+  assert.equal(last(), null);
+  await fliesNear(t);
+  assert.deepEqual([last(), nearby()], [{ deg: 240, kt: 9 }, true].map(plain));
+  for (const [dir, kt, deg, was] of [
+    [250, 11, 240, 9],
+    [250, 13, 250, 13],
+    [265, 13, 270, 13],
+  ]) {
+    t.values["AMBIENT WIND DIRECTION"] = dir;
+    t.values["AMBIENT WIND VELOCITY"] = kt;
+    await t.at(10000);
+    assert.deepEqual(last(), { deg, kt: was });
+  }
+  // Not too high above it, nor away from it again; on the ground it is the
+  // one from before.
+  t.values["PLANE ALTITUDE"] = 4000;
+  await t.at(10000);
+  assert.equal(last(), null);
+  t.values["PLANE ALTITUDE"] = 1300;
+  await t.at(10000);
+  assert.equal(last().kt, 13);
+  t.values["PLANE LATITUDE"] = 50.3;
+  await t.at(10000);
+  assert.deepEqual([last(), nearby()], [null, false]);
+  await fliesNear(t);
+  t.values["AMBIENT WIND VELOCITY"] = 40;
+  await parksThere(t);
+  assert.equal(last().kt, 13);
+});
+
+test("fields: near a field with a METAR its wind is the METAR's, none where that has none", async () => {
+  for (const [wind, want] of [
+    ["29008KT", { deg: 290, kt: 8 }],
+    ["VRB02KT", null],
+  ]) {
+    const metars = { EDFE: metar("EDFE", "EDFE 011150Z " + wind) };
+    const t = looking({ metars });
+    await t.look();
+    await fliesNear(t);
+    assert.deepEqual(t.asked[t.asked.length - 1].to.wind, want);
+    assert.equal(t.looks.shown.get().rows[1].nearby, false);
+  }
+});
+
+test("fields: a wind as in flight is told beside the figure, on the page Flight too", () => {
+  const { fieldsHtml } = looking().scope;
+  const says = (nearby, inFlight) => {
+    const to = Object.assign(sums(end("26")), {
+      assumed: ["pressure not known, 1013 hPa counted"],
+    });
+    const row = {
+      name: "EDFE",
+      op: "landing",
+      state: "dry",
+      why: "",
+      lessM: 0,
+      note: "",
+      nearby,
+      sums: to,
+    };
+    const html = fieldsHtml(
+      { rows: [null, row, null] },
+      [1],
+      null,
+      null,
+      inFlight,
+      null,
+    );
+    return (/<div class="sdc-hint">(.*?)<\/div>/.exec(html) || ["", ""])[1]
+      .replace(/<[^>]*>/g, "")
+      .replace(/\u00a0/g, " ");
+  };
+  const near = "Wind as in flight near it";
+  const rest = "ressure not known, 1013 hPa counted.";
+  assert.equal(says(true, false), near + "; p" + rest);
+  assert.equal(says(false, false), "P" + rest);
+  assert.equal(says(true, true), near + ".");
+  assert.doesNotMatch(says(false, true), /ind|ressure/);
 });
 
 test("fields: while taxiing out the landing's mass is less the planned burn, as at the stand", async () => {

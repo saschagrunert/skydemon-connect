@@ -395,7 +395,9 @@ The course is yours, and stays:
   localizer that NAV1 receives or you tuned since the takeoff;
 - lined up with the CDI on NAV1, where that is on a VOR of the route or one
   you tapped, or receives a station;
-- with the GPS in OBS mode, and along an arc.
+- with the GPS in OBS mode, and along an arc;
+- after a takeoff with the GPS still on a leg back to that airport, e.g. as
+  you load the next route only then, or on a touch and go.
 
 NAV2's course stays. The GPS's desired track counts only where it fits its
 points or the track you fly. A TDS GTN tells the sim that track, its points

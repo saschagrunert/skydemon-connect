@@ -461,11 +461,13 @@
   // sim's data of it, or as far short of it, along it within
   // RUNWAY_TRACK_DEG: see runwayAt. By the sim's note of the place, where
   // that is within TOUCHED_NEAR_M of the aircraft once read, some 4 s at 140
-  // kt; of a landing the first TOUCHDOWNS_LOGGED notes are logged.
+  // kt; of a landing the first TOUCHDOWNS_LOGGED notes are logged, and the
+  // rates of TOUCHES_LOGGED, see noteLanding.
   const RUNWAY_OFF_M = 60;
   const RUNWAY_TRACK_DEG = 30;
   const TOUCHED_NEAR_M = 300;
   const TOUCHDOWNS_LOGGED = 3;
+  const TOUCHES_LOGGED = 8;
   // How a landing is judged, see judged: its rate is firm above FIRM_FPM,
   // hard above HARD_FPM and too hard above TOO_HARD_FPM, and very soft up to
   // VERY_SOFT_FPM. The touchdown zone is the first ZONE_SHARE of the runway

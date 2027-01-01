@@ -705,13 +705,17 @@ A landing is on the runway of the [approach](#the-approach) loaded in the
 avionics, else on SimBrief's, else on the one the wind favours; tap it to pick
 another. The wind, the temperature and the QNH are MSFS's where you stand,
 else of the METAR of the field or of the nearest station within 30 NM. Without
-a temperature the card has what 15 to 30 °C need: the drawing and what is left
-are of 30 °C. Where rain freezes there is no figure, until you tap what else
-lies on the runway.
+one, a landing has the wind where you fly once you are within 10 NM of the
+field and 3000 ft above it. The card says so, as the wind on the ground may be
+another. Without a temperature the card has what 15 to 30 °C need: the drawing
+and what is left are of 30 °C. Where rain freezes there is no figure, until you
+tap what else lies on the runway.
 
 Tap a field for what the colours are, another runway, its slope, what lies on
 it, 50 m less at a time, e.g. from an intersection, and how the figure comes
 about. Tap a pick again to drop it; the next route or flight drops them all.
+Flown, a route keeps what it showed until you are at its start again, or move
+off for the next flight.
 
 **Your own figures**, tapped, take the place of the handbook's, for the
 aircraft of this name in SkyDemon. They are kept on this PC. **Use the

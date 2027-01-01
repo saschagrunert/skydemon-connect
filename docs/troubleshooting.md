@@ -750,7 +750,8 @@ shows too are under [balloons](#in-balloons-and-the-trays-boxes).
 - The landing has another rate than the log's last `touchdown: …`
 
   The aircraft touched down more than once: the page has the hardest rate
-  and the first place, the log up to three touches.
+  and the first place, the log up to three touches, and in `landing: …` up
+  to eight, with what came of them.
   [Why](rules.md#the-flight-summed-up)
 
 - `Firm, bounced once`, `Hard, past the touchdown zone`,

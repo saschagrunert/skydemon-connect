@@ -651,6 +651,83 @@ flight(
 );
 
 flight(
+  "the leg back to where it took off, of the flight before or of a touch and go, is left alone, but at the end of a round trip",
+  async (world, pilot) => {
+    const { cockpit } = world;
+    const nav = navigator(world);
+    const home = Object.assign({}, EDAA, { ident: "EDAA" });
+    await toRunway(world, nav);
+    // The plan flown before still, whose last leg ends here.
+    nav.leg(WP4, home);
+    await linesUp(pilot);
+    assert.equal(cockpit.read(COURSE), 87);
+    await takesOff(pilot);
+    nav.leg(WP4, home);
+    pilot.set({ "GPS GROUND TRUE TRACK": 60 });
+    await world.run(60);
+    assert.equal(cockpit.read(COURSE), 87);
+    assert.match(
+      logged(world).join("\n"),
+      /^GPS leg from WP4 to EDAA: .*: NAV1 course left alone, it leads back to where you took off$/,
+    );
+    // Away, and home on that leg, which the GPS had all the time.
+    const out = along(WP4, 0, 1);
+    for (let s = 0; s < 1200; s++) {
+      const here = world.sim.position();
+      if (distanceNm(here, out) < 0.3) {
+        break;
+      }
+      pilot.set({ "GPS GROUND TRUE TRACK": courseTo(here, out) });
+      await world.run(1);
+    }
+    assert.equal(cockpit.read(COURSE), 87);
+    await nav.fly(WP4, home, { seconds: 90 });
+    assert.equal(cockpit.read(COURSE), shown(WP4, home));
+    // The route loaded in the air, and its way home.
+    await nav.fly(RW, WP1);
+    assert.equal(cockpit.read(COURSE), 57);
+    await nav.fly(WP1, WP2);
+    await nav.fly(WP2, home, { nm: 1 });
+    assert.equal(cockpit.read(COURSE), shown(WP2, home));
+  },
+);
+
+flight(
+  "the leg of the flight before is left alone too after a stand with the engine running, and where it ends far along the runway; one that leads away isn't",
+  async (world, pilot) => {
+    const { cockpit } = world;
+    const nav = navigator(world);
+    const end = Object.assign(along(EDAA, 270, 2.2), { ident: "RW27" });
+    await toRunway(world, nav);
+    await linesUp(pilot);
+    await takesOff(pilot);
+    await nav.fly(RW, WP1, { seconds: 60 });
+    assert.equal(cockpit.read(COURSE), 57);
+    nav.leg(WP4, end);
+    await pilot.land();
+    await pilot.taxi(40);
+    await pilot.stand(150);
+    await pilot.taxi(40);
+    await linesUp(pilot);
+    const course = cockpit.read(COURSE);
+    await takesOff(pilot);
+    pilot.set({ "GPS GROUND TRUE TRACK": 60 });
+    await world.run(60);
+    assert.equal(cockpit.read(COURSE), course);
+    assert.match(logged(world).join("\n"), /leads back to where you took off/);
+    // Close to the airport, too.
+    const near = Object.assign(along(RW09, 60, 2.5), { ident: "NEAR" });
+    await pilot.land();
+    await pilot.taxi(40);
+    nav.leg(RW, near);
+    await linesUp(pilot);
+    await takesOff(pilot);
+    await nav.fly(RW, near);
+    assert.equal(cockpit.read(COURSE), 57);
+  },
+);
+
+flight(
   "the app started again in flight leaves the leg's course, which may be the pilot's, and follows the next",
   async (world, pilot) => {
     const { cockpit, skyDemon } = world;
