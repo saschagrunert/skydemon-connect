@@ -191,6 +191,8 @@ type place struct {
 	// Runways are an airfield's as in the file, "" for none known: runwaysOf
 	// reads them once a plan asks, as there are 40,000 airfields.
 	Runways string
+	// Country is the one an airfield is in, e.g. "DE", "" where not known.
+	Country string
 }
 
 // flightOf is the flight of the ID.

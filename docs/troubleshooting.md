@@ -1636,6 +1636,12 @@ figures. How they are made is in
   File a flight plan if you leave the vicinity of the airfield, or take off
   earlier.
 
+- `Crosses into Austria: this needs a flight plan, unless the countries' AIPs say otherwise.`
+
+  File a flight plan, or look up in the AIP of each country on the way
+  whether a VFR flight between them needs none, see
+  [Across a border](web.md#across-a-border).
+
 - `The names and elevations of airfields are missing.`
 
   The page couldn't load its list of airfields. Tap **Load them again**:
