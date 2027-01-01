@@ -330,9 +330,42 @@
   text-underline-offset: 3px;
 }
 
-/* Then app.js closes it, see .soon below. */
-.soon .who-sees > :not(summary) {
-  display: none;
+.who-sees h2 {
+  margin: 14px 0 4px;
+  color: var(--pale);
+  font-size: var(--t6);
+}
+
+/* Who gets it beside what they get. */
+.who-sees dl {
+  display: grid;
+  grid-template-columns: 10em minmax(0, 1fr);
+}
+
+.who-sees dt,
+.who-sees dd {
+  padding: 5px 0;
+  border-top: 1px solid var(--rule);
+}
+
+.who-sees dt {
+  color: var(--ink);
+}
+
+/* On a narrow phone one is below the other. */
+@media (max-width: 22em) {
+  .who-sees dl {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .who-sees dt {
+    padding-bottom: 0;
+  }
+
+  .who-sees dd {
+    padding-top: 0;
+    border-top: 0;
+  }
 }
 
 .fine-print p + p {
