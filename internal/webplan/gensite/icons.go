@@ -13,7 +13,8 @@ import (
 
 const opaque = 255
 
-// blue is the page's own, see --blue in web/style.css: the app's icon is green.
+// blue is the page's own, see --blue in web/style/base.css: the app's icon
+// is green.
 const blue icon.RGB = 0x0B76C4
 
 // icons are the page's, by their names, each a PNG of the app's own icon,

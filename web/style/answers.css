@@ -1,0 +1,580 @@
+/* The answers to what the page is for: three figures, the four things a pilot
+   checks, and what there is to say of them. */
+
+/* In still air for the moment, while the forecast is on its way. The weight
+   stays what it is. */
+.nums .v {
+  transition: color 0.2s;
+}
+
+.nums.waits .num:not(:last-child) .v {
+  color: var(--dim);
+}
+
+/* The three answers in fixed columns, so that they don't move. */
+.nums {
+  display: grid;
+  grid-template-columns: 5.25rem 7.75rem 1fr;
+  margin-top: 12px;
+}
+
+.nums:empty {
+  display: none;
+}
+
+/* Hours need more room, in still air as in the wind. */
+@media (max-width: 44.99em) {
+  .nums:has(.mins) {
+    grid-template-columns: 6.25rem 7.75rem 1fr;
+  }
+}
+
+/* And leave the weight less of it. */
+@media (max-width: 26.8em) {
+  .nums:has(.mins) .mx {
+    display: none;
+  }
+
+  .nums:has(.mins) .mn {
+    display: inline;
+  }
+}
+
+.num {
+  display: grid;
+  align-content: start;
+}
+
+.num .l {
+  color: var(--dim);
+  font-size: var(--t6);
+}
+
+.v {
+  font-size: var(--t2);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.v small,
+.v i {
+  color: var(--pale);
+  font-size: var(--t4);
+  font-style: normal;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.v i {
+  color: var(--dim);
+}
+
+.num .s {
+  color: var(--pale);
+  font-size: var(--t6);
+  white-space: nowrap;
+}
+
+.num .s .dot {
+  margin-right: 5px;
+}
+
+/* A figure that isn't enough, or beyond a limit, is told by more than its
+   mark, which is hardly seen from afar. */
+.num:has(.dot.red) .v,
+.num:has(.dot.red) .v :is(small, i),
+.num .s:has(.dot.red) {
+  color: var(--red);
+}
+
+/* Whether the four things a pilot checks are right, at a glance. */
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.tile {
+  display: grid;
+  gap: 1px;
+  align-content: start;
+  min-width: 0;
+  min-height: 64px;
+  padding: 6px 8px 8px;
+  border-radius: 12px;
+  background: var(--card);
+  text-align: start;
+}
+
+.tile.red {
+  background: var(--lack);
+}
+
+.tile.amber {
+  background: var(--need);
+}
+
+.tile .l {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--pale);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+/* Its name and its mark have the width of four beside each other. */
+@media (max-width: 23em) {
+  .tiles {
+    gap: 5px;
+  }
+
+  .tiles .tile {
+    padding-inline: 6px;
+  }
+
+  .tiles .tile .l {
+    font-size: 0.6875rem;
+  }
+}
+
+/* A large text has two and two. */
+@media (max-width: 17em) {
+  .tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.tile .dot {
+  --cut: var(--card);
+
+  margin: 0;
+}
+
+.tile .ok {
+  width: 13px;
+  height: 13px;
+}
+
+.tile b {
+  font-size: 0.9375rem;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.tile.red b,
+.tile.red b small {
+  color: var(--red);
+}
+
+.tile b small {
+  color: var(--pale);
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
+.tile svg:not(.ok) {
+  height: 17px;
+  fill: none;
+  stroke: var(--outline);
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+}
+
+.tile svg circle,
+.tile svg .full {
+  fill: var(--sky);
+  stroke: none;
+}
+
+.tile.red svg circle {
+  fill: var(--red);
+}
+
+/* How much there is, and a mark at the limit. */
+.meter {
+  position: relative;
+  height: 6px;
+  margin-top: 6px;
+  border-radius: 3px;
+  background: var(--seg);
+}
+
+.meter i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--sky);
+}
+
+.tile.red .meter i {
+  background: var(--red);
+}
+
+.meter u {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--ink);
+}
+
+/* Only one that opens something answers to the pointer: one without a card
+   is no button. */
+@media (hover: hover) {
+  button.tile:hover {
+    background-image: linear-gradient(var(--hover) 0 0);
+  }
+}
+
+button.tile:active {
+  background-image: linear-gradient(var(--press) 0 0);
+}
+
+.notes {
+  display: grid;
+  gap: 2px;
+  margin-top: 10px;
+  font-size: var(--t6);
+  line-height: 1.38;
+}
+
+@media (max-width: 44.99em) {
+  .notes {
+    margin-top: 2px;
+  }
+
+  .nums {
+    margin-top: 6px;
+  }
+}
+
+/* Always there, and one line: what it says changes with each pick. */
+.notes .strip-line {
+  flex-basis: 100%;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.strip-line > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.strip-line.less .fl,
+.strip-line.least .sl,
+.strip-line:not(.least) .tiny {
+  display: none;
+}
+
+.strip-line.less:not(.least) .sl {
+  display: inline;
+}
+
+/* A narrow phone, or a large text on one, has room for two lines, and for
+   more. */
+@media (max-width: 22em) {
+  .notes .strip-line {
+    min-height: calc(2em * 1.38);
+  }
+
+  .strip-line > span {
+    white-space: normal;
+  }
+}
+
+@media (max-width: 17em) {
+  .notes .strip-line {
+    min-height: calc(4em * 1.38);
+  }
+}
+
+/* In the line of the last one, with room for a finger around it. */
+.notes .link {
+  margin: -13px 0 -13px 3px;
+  font-size: inherit;
+}
+
+/* What changed since the last look: its place stays while other picks are
+   tried, whose figures it isn't of. */
+.differs {
+  margin: 6px 0 0;
+  color: var(--pale);
+  font-size: var(--t5);
+}
+
+.differs b {
+  display: inline-block;
+  margin-left: 8px;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.differs .link {
+  margin: -13px 0 -13px 3px;
+  font-size: inherit;
+}
+
+.differs.unseen {
+  visibility: hidden;
+}
+
+/* A finger's room there would reach into what stands above and below. */
+@media (pointer: coarse) {
+  .notes .link {
+    margin-block: 0;
+  }
+
+  /* A note has that room above itself, not above its last line: the words
+     that open the others stay with its lines, and its mark at its first. */
+  .notes p:not(.strip-line):has(.link) {
+    padding-top: 13px;
+  }
+
+  .notes p:not(.strip-line) .link {
+    margin-top: -13px;
+  }
+
+  .notes .strip-line:has(.link) {
+    align-items: center;
+  }
+
+  .notes .strip-line:has(.link) > :is(.dot, .ok) {
+    margin-top: 0;
+  }
+}
+
+@media (min-width: 45em) {
+  .head .nums {
+    grid-row: 1 / span 3;
+    grid-column: 2;
+    align-self: end;
+  }
+
+  .nums {
+    grid-template-columns: repeat(3, auto);
+    margin: 0;
+  }
+
+  .nums .num {
+    padding-right: 24px;
+  }
+
+  /* Room for "41 in still air" and "30.9 above min.", so that neither the
+     wind nor a pick moves anything beside them. */
+  .nums .num:first-child {
+    min-width: 6.125rem;
+  }
+
+  .nums .num:nth-child(2) {
+    min-width: 7.75rem;
+  }
+
+  .nums .num:last-child {
+    padding-right: 0;
+  }
+}
+
+@media (min-width: 45em) and (max-width: 50em) {
+  .nums .num:not(:last-child) {
+    padding-right: 12px;
+  }
+
+  .nums .num:first-child {
+    min-width: 5.625rem;
+  }
+
+  .nums .num:nth-child(2) {
+    min-width: 7.25rem;
+  }
+}
+
+@media (min-width: 64em) {
+  /* Each answer above the column it belongs to. */
+  .nums,
+  .nums .num {
+    display: contents;
+  }
+
+  .nums .l {
+    grid-row: 1;
+    font-size: var(--t5);
+  }
+
+  .nums .v {
+    grid-row: 2;
+  }
+
+  .nums .s {
+    grid-row: 3;
+    font-size: var(--t5);
+    line-height: 1.43;
+  }
+
+  /* The balance, in the line of the aircraft, and no higher. */
+  .nums .s + .s {
+    grid-row: 4;
+    line-height: 1.4;
+  }
+
+  /* The line of the forecast, or SimBrief's own figures, is above that line:
+     beside it this is, too. */
+  .head:has(.outlook, .its):not(:has(.less)) .nums .s + .s {
+    grid-row: 3;
+    align-self: end;
+    margin-bottom: 4px;
+  }
+
+  /* Level with the forecast's words, which have the button around them. */
+  .head:has(.outlook:last-child):not(:has(.less)) .nums .s + .s {
+    margin-bottom: 10px;
+  }
+
+  .nums .num:nth-child(1) > * {
+    grid-column: 2;
+  }
+
+  .nums .num:nth-child(2) > * {
+    grid-column: 3;
+  }
+
+  .nums .num:nth-child(3) > * {
+    grid-column: 4;
+  }
+
+  /* Beside a long title, which may have two lines, they stay together. */
+  .head:has(.less) .nums .num {
+    display: grid;
+    grid-row: 1 / span 3;
+    grid-column: 2;
+  }
+
+  .head:has(.less) .nums .num:nth-child(2) {
+    grid-column: 3;
+  }
+
+  .head:has(.less) .nums .num:nth-child(3) {
+    grid-column: 4;
+  }
+
+  .head:has(.less) .nums .num > * {
+    grid-row: auto;
+    grid-column: 1;
+  }
+
+  /* Level with such a title of one line, and the line below it. */
+  .head:has(.less) .nums .v {
+    margin-top: 2px;
+  }
+
+  .head:has(.less) .nums .v + .s {
+    margin-top: 6px;
+  }
+
+  .notes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 32px;
+    margin-top: 8px;
+    font-size: var(--t5);
+  }
+}
+
+@media (min-width: 64em) and (max-width: 73.74em) {
+  /* Three answers side by side, each with its tick, leave little between. */
+  .nums .s .ok {
+    width: 0.75rem;
+    height: 0.75rem;
+    margin-right: 2px;
+  }
+}
+
+@media (min-width: 73.75em) {
+  .v small {
+    font-size: var(--t3);
+  }
+}
+
+@media (max-width: 24.3em) {
+  .nums:has(.mins) {
+    grid-template-columns: 5.75rem 7.75rem 1fr;
+  }
+
+  .nums:has(.mins) .kg {
+    display: none;
+  }
+
+  .nums:has(.mins) .unit {
+    display: inline;
+  }
+}
+
+@media (max-width: 22em) {
+  .nums,
+  .nums:has(.mins) {
+    grid-template-columns: 4.375rem 7.1875rem 1fr;
+  }
+
+  /* Three lines of words beside each other, each in one. */
+  .nums .s {
+    font-size: 0.75rem;
+  }
+
+  .num .s .dot {
+    margin-right: 2px;
+  }
+
+  .nums .kg {
+    display: none;
+  }
+
+  .nums .unit {
+    display: inline;
+  }
+
+  .v small {
+    font-size: var(--t5);
+  }
+
+  .nums .s:not(.whole) {
+    white-space: normal;
+  }
+
+  /* Below the time in the wind there is no room for the cost. */
+  .nums .s:has(.mins) + .s {
+    display: none;
+  }
+
+  .ample {
+    display: none;
+  }
+}
+
+@media (max-width: 17em) {
+  .nums,
+  .nums:has(.mins) {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+
+  .num {
+    grid-template-columns: 1fr auto;
+    align-items: baseline;
+    column-gap: 8px;
+  }
+
+  .num + .num {
+    padding-top: 4px;
+    border-top: 1px solid var(--rule);
+  }
+
+  .num .s {
+    grid-column: 1 / -1;
+    white-space: normal;
+  }
+}

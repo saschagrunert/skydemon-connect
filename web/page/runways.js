@@ -725,7 +725,7 @@ function partsOf(role, end) {
 
 /**
  * The blocks on the runway, each cut where that ends. Each knows where its
- * threshold is, whose paint the hatching leaves out, see style.css.
+ * threshold is, whose paint the hatching leaves out, see style/runways.css.
  *
  * @param {PlanField["role"]} role
  * @param {EndSums} end

@@ -1,0 +1,636 @@
+/* The start page, and the form of the import. */
+
+.start {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.start h1 {
+  margin-top: 4px;
+  font-size: var(--t1);
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  text-wrap: balance;
+}
+
+/* A route as the planner draws it, in a few lines. */
+.sketch {
+  display: block;
+  width: 100%;
+  max-width: 26rem;
+  margin: 14px auto 0;
+  fill: var(--page);
+  stroke: var(--sky);
+  stroke-width: 2;
+}
+
+.sketch .flown,
+.sketch .other {
+  fill: none;
+  stroke-width: 3;
+}
+
+.sketch .other {
+  stroke: var(--idle);
+  stroke-width: 1.5;
+}
+
+.sketch .ground {
+  fill: var(--rule);
+  stroke: none;
+}
+
+.sketch .at {
+  stroke: var(--ink);
+  stroke-width: 1.5;
+}
+
+/* What to do, each with a sign. */
+.steps {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  color: var(--pale);
+  font-size: var(--t5);
+  list-style: none;
+}
+
+.steps li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.steps svg,
+.fine-print summary svg {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: var(--sky);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.do {
+  display: grid;
+  gap: 8px;
+}
+
+.do .btn {
+  width: 100%;
+  min-height: 52px;
+}
+
+/* Its words stay in the middle. */
+.do .btn,
+.try {
+  position: relative;
+}
+
+.start .btn > svg {
+  position: absolute;
+  top: calc(50% - 10px);
+  left: 16px;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: var(--sky);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.start .btn.main > svg {
+  stroke: #fff;
+}
+
+/* No room beside the words. */
+@media (max-width: 22em) {
+  .start .btn > svg {
+    display: none;
+  }
+}
+
+/* A button as the ways in are, below them: for a pilot without a file at
+   hand it is the only one. */
+.try {
+  width: 100%;
+  min-height: 52px;
+  margin-top: 8px;
+}
+
+/* What it waits for stands in its first line alone. */
+.try.waits small {
+  display: none;
+}
+
+/* A quick flight: two codes and the button in a line, below each code whose it
+   is, and below that what else there is to it, once a field was used. */
+.quick {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
+  gap: 4px 6px;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.quick input {
+  width: 100%;
+  height: 52px;
+  padding: 0 8px;
+  border: 1px solid var(--outline);
+  border-radius: 12px;
+  background: var(--raised);
+  text-transform: uppercase;
+}
+
+.quick input::placeholder {
+  color: var(--dim);
+  text-transform: none;
+}
+
+.quick input[aria-invalid="true"] {
+  border-color: var(--amber);
+}
+
+.quick .on {
+  color: var(--dim);
+}
+
+.quick .btn {
+  min-height: 52px;
+  padding-inline: 10px;
+}
+
+.quick .is {
+  min-width: 0;
+  color: var(--dim);
+  font-size: var(--t6);
+  overflow-wrap: anywhere;
+}
+
+.quick .is.wrong {
+  color: inherit;
+  font-weight: 600;
+}
+
+/* The triangle every other wrong field has, see .dot. */
+.quick .is.wrong::before {
+  content: "";
+}
+
+#quick-from-is {
+  grid-column: 1 / 3;
+}
+
+#quick-to-is {
+  grid-column: 3 / -1;
+}
+
+.quick .is:empty {
+  display: none;
+}
+
+.quick .more {
+  display: none;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  min-height: 44px;
+  color: var(--dim);
+  font-size: var(--t5);
+}
+
+.quick.touched .more {
+  display: flex;
+}
+
+/* Safari zooms the page for a smaller one. */
+.quick select {
+  font-size: 1rem;
+}
+
+/* A narrow phone, or a large text on one: the button beside them would leave
+   the two codes no room, so it stands below them and what is said of them. */
+@media (max-width: 22em) {
+  .quick {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+
+  .quick .btn {
+    grid-column: 1 / -1;
+    order: 1;
+  }
+
+  .quick .more {
+    order: 2;
+  }
+}
+
+/* The two sentences below, each with its links, belong together. */
+.about + .about {
+  margin-top: -12px;
+}
+
+.fine-print {
+  display: grid;
+  padding-top: 8px;
+  border-top: 1px solid var(--rule);
+}
+
+.fine-print,
+.about {
+  color: var(--dim);
+  font-size: var(--t6);
+}
+
+.fine-print summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--pale);
+  list-style: none;
+  cursor: pointer;
+}
+
+.fine-print summary::-webkit-details-marker {
+  display: none;
+}
+
+.fine-print summary::after {
+  width: 7px;
+  height: 7px;
+  margin: -4px 5px 0 auto;
+  border: solid currentcolor;
+  border-width: 0 2px 2px 0;
+  content: "";
+  transform: rotate(45deg);
+}
+
+.fine-print [open] summary::after {
+  margin-top: 4px;
+  transform: rotate(225deg);
+}
+
+.fine-print summary svg {
+  width: 18px;
+  height: 18px;
+}
+
+.who-sees .what {
+  text-decoration: underline;
+  text-decoration-color: var(--idle);
+  text-underline-offset: 3px;
+}
+
+/* Then app.js closes it, see .soon below. */
+.soon .who-sees > :not(summary) {
+  display: none;
+}
+
+.fine-print p + p {
+  margin-top: 6px;
+}
+
+/* A sentence, and its links in a line of their own. */
+.about {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 14px;
+}
+
+.about::before {
+  content: "";
+  flex-basis: 100%;
+  order: 1;
+}
+
+.about a {
+  position: relative;
+  order: 1;
+  padding: 6px 0;
+  color: var(--pale);
+  text-decoration-color: var(--idle);
+  text-underline-offset: 3px;
+}
+
+/* A finger may be beside their small words. */
+.about a::before {
+  content: "";
+  position: absolute;
+  inset: -7px;
+}
+
+.by-finger {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .by-mouse {
+    display: none;
+  }
+
+  .by-finger {
+    display: inline;
+  }
+}
+
+noscript p {
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--need);
+}
+
+@media (scripting: none) {
+  .top .wide,
+  .do,
+  .try,
+  .opening,
+  .stuck {
+    display: none;
+  }
+
+  .opening:target ~ .start {
+    display: flex;
+  }
+}
+
+/* What is for the first time goes for a pilot who has flights here: until
+   app.js takes it out, and in what it leaves. */
+.again .start > .intro,
+.again .start .try,
+.again .start > .steps,
+.again .start .once {
+  display: none;
+}
+
+/* The place of the flights until app.js has them, see first.js. */
+.soon .start::before {
+  content: "";
+  height: calc(3.75rem + min(var(--flights, 0), 5) * 3.9rem);
+}
+
+.now h1 {
+  margin-bottom: 14px;
+}
+
+.last {
+  padding: 4px 16px;
+  border-radius: 14px;
+  background: var(--card);
+}
+
+.last li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-top: 1px solid var(--rule);
+}
+
+.last li:first-child {
+  border-top: 0;
+}
+
+.last .flight {
+  flex: 1;
+  min-width: 0;
+  min-height: 62px;
+  padding: 9px 0;
+}
+
+.last .coming {
+  display: flex;
+  align-items: center;
+  min-height: 62px;
+}
+
+.last .flight .coming {
+  min-height: 0;
+}
+
+/* As high as the words in its place, so that the others don't move. */
+.last button.flight .busy {
+  padding: 0;
+  line-height: inherit;
+}
+
+.last .link {
+  justify-content: flex-end;
+  margin-right: -10px;
+  padding: 0 10px;
+}
+
+.last button.flight:hover b,
+.last button.flight:active b {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.last .flight b,
+.last .flight > span {
+  display: block;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.last .flight > span {
+  color: var(--pale);
+  font-size: var(--t5);
+}
+
+.last .gone b {
+  color: var(--dim);
+  font-weight: 400;
+  text-decoration: line-through;
+}
+
+/* The import's form, in the place of its button or in a sheet. */
+.ask {
+  --page: var(--card);
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--card);
+  scroll-margin-bottom: 16px;
+}
+
+.panel .ask {
+  --page: var(--raised);
+  padding: 12px 0 0;
+  background: none;
+  box-shadow: none;
+}
+
+.said {
+  margin-bottom: 4px;
+}
+
+.ask input[type="text"] {
+  width: 100%;
+  height: 48px;
+  padding: 0 14px;
+  border: 1px solid var(--outline);
+  border-radius: 12px;
+  background: var(--page);
+}
+
+.ask .chk {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+
+.ask .chk input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  accent-color: var(--blue);
+}
+
+@media (min-width: 45em) {
+  /* The ways in are a column in the middle, whose top stays where it is
+     whatever comes below it. */
+  .start {
+    gap: 32px;
+    max-width: 64rem;
+    margin: 0 auto;
+    padding-top: clamp(24px, 11vh, 130px);
+  }
+
+  .start h1 {
+    margin: 0;
+    font-size: 3.25rem;
+  }
+
+  .start .intro {
+    text-align: center;
+  }
+
+  .sketch {
+    margin-top: 20px;
+  }
+
+  .steps {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 32px;
+    margin-top: 16px;
+  }
+
+  .todo {
+    align-self: center;
+    width: 100%;
+    max-width: 30rem;
+  }
+
+  .fine-print {
+    grid-template-columns: 1fr 2fr;
+    gap: 32px;
+    align-items: start;
+  }
+
+  /* A pilot who was here before has the flights, and the ways to open more
+     beside them. */
+  .again .start {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 19rem;
+    gap: 24px 40px;
+    padding-top: clamp(8px, 6vh, 64px);
+  }
+
+  .again .start > :not(.now, .todo),
+  .soon .start::before {
+    grid-column: 1 / -1;
+  }
+
+  .soon .start::before {
+    grid-column: 1;
+  }
+
+  .again .now h1 {
+    margin-bottom: 16px;
+    font-size: 2.5rem;
+  }
+
+  /* As high as the first flight, below their title. */
+  .again .todo {
+    align-self: start;
+    margin-top: calc(2.75rem + 16px);
+  }
+
+  .again .fine-print {
+    grid-template-columns: none;
+    margin-top: 8px;
+  }
+}
+
+@media (min-width: 64em) {
+  .start h1 {
+    font-size: 3.5rem;
+  }
+
+  .about::before {
+    display: none;
+  }
+
+  .do .btn,
+  .try {
+    min-height: 56px;
+  }
+}
+
+/* There the ways in are side by side, to be in sight with their link. The
+   title keeps to one line. */
+@media (min-width: 45em) and (max-height: 30em) {
+  .start {
+    gap: 20px;
+    padding-top: 0;
+  }
+
+  .start h1 {
+    font-size: min(var(--t1), 5vw);
+  }
+
+  .sketch {
+    display: none;
+  }
+
+  .todo {
+    max-width: 44rem;
+  }
+
+  .start .do {
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+  }
+
+  .try {
+    margin-top: 4px;
+  }
+
+  .again .start {
+    padding-top: 0;
+  }
+
+  .again .start .do {
+    grid-template-columns: none;
+  }
+
+  .again .now h1 {
+    font-size: var(--t2);
+  }
+
+  .again .todo {
+    margin-top: calc(var(--t2) * 1.1 + 14px);
+  }
+}

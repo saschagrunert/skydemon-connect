@@ -1,0 +1,184 @@
+/* Words, and the marks before them. */
+
+/* A name keeps the direction of its own letters to itself, or a Hebrew one
+   would take the first digit of what follows along. */
+.nb {
+  unicode-bidi: isolate;
+  white-space: nowrap;
+}
+
+/* A long one may be wider than a phone, see nb in page/parts.js. */
+.nb.own {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/* For the narrowest screen, see basisWords of page/plan.js. */
+.calm {
+  display: none;
+}
+
+/* For a screen reader only. */
+.sr {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.lead {
+  color: var(--pale);
+}
+
+.fine {
+  color: var(--dim);
+  font-size: var(--t6);
+}
+
+.fine.look {
+  color: var(--ink);
+}
+
+/* What only a larger screen, or only a smaller one, has room for: see the
+   widths below, and those of the parts. */
+.mn,
+.far,
+.src,
+.sl,
+.nums .unit,
+.mins {
+  display: none;
+}
+
+/* What stands before a text, each of a shape of its own: an amber triangle
+   says look, a red disc with a cross that it isn't enough, or beyond a limit,
+   an open ring only tells. --cut is what is behind them. What the quick
+   flight says of a wrong code is filled by its script, so its triangle is
+   drawn here. */
+.dot,
+.quick .is.wrong::before {
+  --cut: var(--page);
+
+  display: inline-block;
+  flex: none;
+  width: 0.6875rem;
+  height: 0.6875rem;
+  margin-right: 5px;
+  vertical-align: -0.04em;
+}
+
+.dot.amber,
+.quick .is.wrong::before {
+  background:
+    linear-gradient(var(--cut) 0 0) 50% 36% / 1.5px 32% no-repeat,
+    linear-gradient(var(--cut) 0 0) 50% 84% / 1.5px 1.5px no-repeat,
+    var(--amber);
+  clip-path: polygon(42% 4%, 58% 4%, 100% 88%, 95% 97%, 5% 97%, 0 88%);
+}
+
+.dot.red {
+  border-radius: 50%;
+  background:
+    linear-gradient(
+        45deg,
+        transparent calc(50% - 0.8px),
+        var(--cut) calc(50% - 0.8px) calc(50% + 0.8px),
+        transparent calc(50% + 0.8px)
+      )
+      50% / 52% 52% no-repeat,
+    linear-gradient(
+        -45deg,
+        transparent calc(50% - 0.8px),
+        var(--cut) calc(50% - 0.8px) calc(50% + 0.8px),
+        transparent calc(50% + 0.8px)
+      )
+      50% / 52% 52% no-repeat,
+    var(--red);
+}
+
+.dot.open {
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-inline: 1.5px 6.5px;
+  border: 2px solid var(--outline);
+  border-radius: 50%;
+  vertical-align: 0.06em;
+}
+
+.ok {
+  flex: none;
+  fill: none;
+  stroke: var(--green);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sign {
+  flex: none;
+  margin-right: 5px;
+  fill: none;
+  stroke: var(--sky);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vertical-align: -2.5px;
+}
+
+/* A hairline, and nothing moves for it. */
+.card,
+.tile,
+.last,
+.ask,
+.lacks,
+.need.plain,
+.told:not(.brief, :has(.amber)) {
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+
+/* Before a text, as large as its letters. */
+:is(.num, .verdict, .strip-line) .ok {
+  width: 0.8125rem;
+  height: 0.8125rem;
+  margin-right: 5px;
+  vertical-align: -0.08em;
+}
+
+.strip-line .ok {
+  margin-top: 0.25em;
+}
+
+@media (min-width: 45em) {
+  .mins {
+    display: inline;
+  }
+}
+
+@media (min-width: 85em) {
+  .far {
+    display: inline;
+  }
+}
+
+/* Small phones: fewer words. */
+@media (max-width: 24.3em) {
+  .mx {
+    display: none;
+  }
+
+  .mn {
+    display: inline;
+  }
+}
+
+@media (max-width: 22em) {
+  .windless:has(+ .calm) {
+    display: none;
+  }
+
+  .calm {
+    display: inline;
+  }
+}

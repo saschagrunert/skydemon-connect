@@ -199,7 +199,7 @@ function faultsIn({ touch = false, cuts = false }) {
         if (inLabel || inSentence || !seen(element) || element.closest(".fd")) {
           return [];
         }
-        // Its frame may belong to it, see .tab in style.css.
+        // Its frame may belong to it, see .tab in style/frame.css.
         const frame = getComputedStyle(element, "::before");
         const beyond =
           frame.content === "none"

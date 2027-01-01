@@ -1,0 +1,344 @@
+/* On paper. */
+
+/* White paper with grey cards, not the other way round. */
+@media print and (prefers-color-scheme: light) {
+  :root {
+    --page: #fff;
+    --card: #f4f6f8;
+  }
+
+  .fd {
+    --fd-page: #fff;
+    --fd-key: #f4f6f8;
+  }
+}
+
+/* The figures without what is only there to press. */
+@media print {
+  html {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .bar,
+  .tiles,
+  .told.brief,
+  .told.linked,
+  .unfold::after,
+  .top .tabs,
+  .top .wide,
+  .top .way,
+  .link,
+  .outlook:not(:has(.on, [data-wind="old"])),
+  .need .or,
+  .go,
+  .slot,
+  .sends,
+  .aside,
+  .onward,
+  .log .fine,
+  .reporting,
+  .sent,
+  .now-key,
+  .map,
+  .differs,
+  .low-sky,
+  .trip .flights {
+    display: none !important;
+  }
+
+  .outlook,
+  .outlook:last-child {
+    padding-block: 5px;
+  }
+
+  .facts .only {
+    margin-bottom: 0;
+  }
+
+  .unfold {
+    min-height: 0 !important;
+    margin: 0 !important;
+  }
+
+  /* A small screen had no room for all of it, see fitDeparture. */
+  .leaves {
+    flex: 0 1 auto;
+    white-space: normal;
+  }
+
+  .leaves > .lands {
+    position: static;
+    width: auto;
+    clip-path: none;
+    white-space: normal;
+  }
+
+  .short .leaves .called,
+  .ruleless .rules,
+  .hourless .hour {
+    display: inline;
+  }
+
+  .short .leaves .off {
+    display: none;
+  }
+
+  .facts .trail {
+    flex-grow: 0;
+  }
+
+  .paper {
+    display: block;
+    flex: none;
+    color: var(--dim);
+  }
+
+  .hero,
+  .card,
+  .lane,
+  .legs tr {
+    break-inside: avoid;
+  }
+
+  .rwy > span {
+    padding: 0;
+    border: 0;
+  }
+
+  .rwy .opens {
+    display: none;
+  }
+
+  /* Decoded only, also of an open one: both have no room on one sheet. */
+  .reports {
+    margin-top: 0;
+    line-height: 1.3;
+  }
+
+  .reports summary {
+    min-height: 0;
+    padding: 2px 0 0;
+  }
+
+  .reports summary::before {
+    display: none;
+  }
+
+  .reports summary > .report:not(.sr) {
+    display: block;
+  }
+
+  .fact {
+    padding: 0;
+    background: none;
+  }
+
+  .comma {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+
+  .over,
+  .cmp h2,
+  .cmp h3 {
+    break-after: avoid;
+  }
+
+  /* Drawn for the card on the screen. */
+  .card .wb svg {
+    max-width: 100%;
+    height: auto;
+  }
+
+  main {
+    padding-bottom: 0;
+  }
+}
+
+/* A flight on one sheet: smaller than on the screen, as a browser makes a
+   page that is too wide for the paper, with the three cards beside each
+   other. */
+@media print and (min-width: 45em) {
+  body {
+    zoom: 0.6;
+  }
+
+  .plan .hero {
+    margin-top: 2px !important;
+  }
+
+  /* With its symbol and the line to the next one, and what stands below its
+     figures on the screen beside them: a line less for each point. */
+  .legs td {
+    padding: 2px 0;
+  }
+
+  .legs td:first-child {
+    white-space: normal;
+  }
+
+  .legs td:first-child > b,
+  .legs tr.clipped td:first-child > b,
+  .legs td:first-child > span:not(.sr),
+  .legs .blows > span:not(.sr) {
+    display: inline;
+    margin: 0;
+  }
+
+  .legs td:first-child > b + span:not(.sr),
+  .legs .blows > span:not(.sr) {
+    margin-left: 8px;
+  }
+
+  /* Before the altitude, for the same. */
+  .legs .at-field .alt > .field {
+    position: absolute;
+    top: 2px;
+    right: 5.5em;
+    margin: 0;
+    line-height: calc(var(--fig) * 1.25);
+  }
+
+  /* Nothing of it is cut here. */
+  .legs .clipped td > span[data-name]::before {
+    content: none;
+  }
+
+  .legs .ic {
+    top: calc(0.625em - 6px);
+  }
+
+  .legs td:first-child::after {
+    top: calc(13px + 0.625em);
+    bottom: calc(6px - 0.625em);
+  }
+
+  .card .rows li {
+    line-height: 1.35;
+  }
+
+  /* Whose weather it is goes on in the line of what isn't counted. */
+  .limits .apart {
+    display: none;
+  }
+
+  /* In one paragraph with what isn't checked, for a line less. */
+  .limits,
+  .over-ground,
+  .terrain,
+  .terrain > span {
+    display: inline;
+  }
+
+  /* The line that opens them on a small screen, and what it opens. */
+  .limits .unfold,
+  .limits .folds,
+  .limits .folds > p {
+    display: inline;
+    width: auto;
+  }
+
+  .limits br {
+    display: none;
+  }
+
+  /* Nothing stands between them in the page: a space apart, as sentences
+     are. */
+  .limits .folds::before,
+  .limits .folds > p::after {
+    content: " ";
+  }
+
+  .over-ground::before {
+    content: " ";
+  }
+
+  .terrain .dot {
+    display: inline-block;
+    margin-block: 0;
+  }
+
+  /* On the screen the bar may have moved one down. */
+  .log,
+  .side {
+    margin-top: 6px !important;
+  }
+
+  .cards {
+    grid-template-columns: none;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+  }
+
+  .card.cost {
+    grid-column: auto;
+  }
+
+  .card {
+    padding: 4px 14px;
+  }
+
+  /* Beside each other, too, and still to one scale. Never without what is
+     said below them: they rather go on another sheet with it. */
+  .runways {
+    margin-top: 6px;
+    break-inside: avoid;
+  }
+
+  .assumed {
+    margin-top: 2px;
+  }
+
+  .lanes {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    gap: 0 20px;
+    margin-top: 4px;
+  }
+
+  .lane {
+    align-content: start;
+    padding: 5px 0 3px;
+  }
+
+  /* The wind at three airfields takes the room of two lines more: a smaller
+     compass gives some of it, and all of the sheet the rest. */
+  .breeze.aired {
+    gap: 0 12px;
+    margin-top: 0;
+    line-height: 1.3;
+  }
+
+  .compass {
+    width: 3rem;
+    height: 3.2rem;
+  }
+
+  body:has(.lane:nth-child(3) .aired) {
+    zoom: 0.57;
+  }
+
+  /* And a little smaller again for METARs and TAFs. */
+  body:has(.reports) {
+    zoom: 0.55;
+  }
+
+  body:has(.lane:nth-child(3) .reports) {
+    zoom: 0.53;
+  }
+
+  /* In a line with whose figures they are. */
+  .runways .keys {
+    float: left;
+    padding: 4px 20px 0 0;
+    border-top: 0;
+  }
+
+  .runways .keys + .fine {
+    padding-top: 4px;
+  }
+}

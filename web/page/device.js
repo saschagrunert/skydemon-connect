@@ -7,7 +7,7 @@
 
 import { find, h } from "./dom.js";
 
-// The same widths as in style.css. In em, so that a reader's large text
+// The same widths as in style/base.css. In em, so that a reader's large text
 // gets the page of a smaller screen.
 const TINY = matchMedia("(max-width: 17em)");
 const NARROW = matchMedia("(max-width: 23em)");

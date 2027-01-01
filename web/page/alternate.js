@@ -137,7 +137,7 @@ export function fitAlternate(head) {
 /**
  * The alternate on the fuel's card where the way there isn't counted: seen
  * only where the line at the top had no room for all of it, see .echo in
- * style.css.
+ * style/head.css.
  *
  * @param {Plan} plan
  * @param {Route} route

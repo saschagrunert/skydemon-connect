@@ -1,7 +1,7 @@
 /**
  * The parts of the plan page that a phone and an upright tablet have folded:
  * of each what matters stands, and the rest opens at a tap. A big screen has
- * all of it open, and so has paper, see .folded in style.css.
+ * all of it open, and so has paper, see .folded in style/buttons.css.
  */
 
 /** @import { App } from "./types.d.ts" */

@@ -1,0 +1,339 @@
+/* What the sheets hold: runways to pick from, and what is typed in. */
+
+.strips .chip {
+  min-height: 44px;
+}
+
+.strips .lead .link {
+  margin: -13px 0;
+}
+
+.strips .note {
+  margin: -4px 0 8px;
+  font-size: var(--t5);
+}
+
+.unkept {
+  display: flex;
+  gap: 2px;
+  margin-top: 14px;
+  font-size: var(--t5);
+}
+
+.unkept .dot {
+  margin-top: 0.42em;
+}
+
+.all-ends {
+  display: grid;
+  gap: 8px;
+}
+
+/* Without a reason for one, see runwaysheet.js. */
+.strips > h2 + .all-ends {
+  margin-top: 14px;
+}
+
+.strip-of {
+  position: relative;
+  display: grid;
+  /* Fixed, or its words wrap anew as the figures change. */
+  grid-template-columns: 3rem 1fr 4.5rem;
+  align-items: center;
+  gap: 0 4px;
+  min-height: 56px;
+  padding: 7px 8px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: var(--seg);
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .strip-of:hover {
+    background-image: linear-gradient(var(--hover) 0 0);
+  }
+}
+
+.strip-of:active {
+  background-image: linear-gradient(var(--press) 0 0);
+}
+
+.strip-of:has(:checked) {
+  border-color: var(--sky);
+  background: var(--picked);
+  box-shadow: inset 0 0 0 0.5px var(--sky);
+}
+
+.strip-of:has(:disabled) {
+  border: 1px dashed var(--idle);
+  background: none;
+  cursor: default;
+}
+
+.strip-of:has(:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.strip-of input {
+  position: absolute;
+  opacity: 0;
+}
+
+.strip-of > b {
+  font-size: var(--t3);
+}
+
+.strip-of > b small {
+  color: var(--ink);
+  letter-spacing: 0;
+  line-height: 1.2;
+}
+
+.strip-of .made,
+.strip-of .to {
+  font-size: var(--t5);
+  line-height: 1.4;
+}
+
+.strip-of small {
+  display: block;
+  color: var(--pale);
+  font-size: var(--t6);
+}
+
+.strip-of .to {
+  text-align: right;
+}
+
+/* A large text on a phone: the figure stands below the words. */
+@media (max-width: 17em) {
+  .all-ends {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .strip-of {
+    grid-template-columns: 3rem minmax(0, 1fr);
+  }
+
+  .strip-of .to {
+    grid-column: 2;
+    text-align: left;
+  }
+}
+
+/* Why there is no figure, in a line of its own: the last column has room for
+   one only. */
+.strip-of .made:has(+ .why),
+.strip-of .why {
+  grid-column: 2 / -1;
+}
+
+.strip-of span.to b {
+  font-size: var(--t4);
+  white-space: nowrap;
+}
+
+/* On the picked one's blue the dot tells, red words would be faint. */
+.strip-of:not(:has(:checked)) .lacking * {
+  color: var(--red);
+}
+
+.strips .others {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 24px;
+}
+
+.others + h3 {
+  margin-top: 8px;
+}
+
+.tally ~ .fine,
+.two ~ .fine {
+  margin-top: 14px;
+}
+
+.tally li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 4px 0;
+  color: var(--pale);
+  font-size: var(--t5);
+  font-variant-numeric: tabular-nums;
+}
+
+.tally b {
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.tally .all {
+  color: var(--ink);
+}
+
+.tally .all b {
+  font-weight: 700;
+}
+
+.tally li:not(.all) + .all {
+  border-top: 1px solid var(--rule);
+}
+
+.panel .grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.typed label {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--pale);
+  font-size: var(--t6);
+}
+
+.meters {
+  position: relative;
+  display: block;
+}
+
+.meters input {
+  width: 100%;
+  height: 48px;
+  padding: 0 12px;
+  border: 1px solid var(--outline);
+  border-radius: 12px;
+  background: var(--page);
+  font-variant-numeric: tabular-nums;
+}
+
+.meters input::placeholder {
+  color: var(--dim);
+  opacity: 1;
+}
+
+.meters.of input {
+  padding-right: 2.25rem;
+}
+
+.meters [aria-invalid] {
+  border-color: var(--amber);
+}
+
+.meters i {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  color: var(--dim);
+  font-size: var(--t5);
+  font-style: normal;
+  transform: translateY(-50%);
+}
+
+.typed small {
+  display: block;
+  margin-top: 4px;
+  color: var(--pale);
+  font-size: var(--t6);
+}
+
+.panel .at-what {
+  margin: 12px 0 16px;
+  color: var(--pale);
+  font-size: var(--t5);
+}
+
+/* As wide as one of the two above it. */
+.crossed .meters {
+  width: calc(50% - 5px);
+}
+
+.for-all + .two {
+  margin-top: 18px;
+}
+
+.panel .chips + .two {
+  margin-top: 18px;
+}
+
+/* What the loads typed make of the flight stays in sight above the fields,
+   right below the sheet's title. */
+.loads .sums {
+  position: sticky;
+  z-index: 1;
+  top: 3rem;
+  margin: 0 -16px 8px;
+  padding: 0 16px 4px;
+  background: var(--raised);
+}
+
+.loads .sums.old > * {
+  opacity: 0.5;
+}
+
+.loads .tiles {
+  margin-top: 0;
+}
+
+.loads .tile {
+  background: var(--seg);
+}
+
+.loads .tile.red {
+  background: var(--lack);
+}
+
+.loads .tile.amber {
+  background: var(--need);
+}
+
+.tiles.three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* Its line is kept free, so that no field moves as it comes. */
+.loads .sums .fine {
+  min-height: 1.5rem;
+  margin-top: 6px;
+}
+
+.loads .fillings .chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 14px;
+}
+
+.loads .chip {
+  flex: 1 1 auto;
+  min-height: 48px;
+  font-size: var(--t5);
+}
+
+.loads .chip b {
+  display: block;
+  white-space: nowrap;
+}
+
+.loads .grid + .two {
+  margin-top: 18px;
+}
+
+/* What an hour costs, with the fuel or without, and the price of that. */
+.rate .chips,
+.rate .chips + .grid,
+.rate .grid + .two {
+  margin-top: 14px;
+}
+
+.rate .chip {
+  min-height: 48px;
+}
+
+.rate select {
+  background: var(--page);
+}
