@@ -6,8 +6,26 @@ import assert from "node:assert/strict";
 import { browserTest } from "./browsers.js";
 import { dateIs } from "./date.js";
 import { faults } from "./measures.js";
-import { EasyVFR, SOME, briefing, notam, refused } from "./notams.js";
-import { PC, PHONE, goTo, open, settled, tap, textOf } from "./pilot.js";
+import {
+  AREAS,
+  EasyVFR,
+  SOME,
+  briefing,
+  notam,
+  outline,
+  refused,
+} from "./notams.js";
+import {
+  PC,
+  PHONE,
+  becomesTrue,
+  goTo,
+  open,
+  settled,
+  tap,
+  tappable,
+  textOf,
+} from "./pilot.js";
 import { DAY, FAILED, HOUR, NOW, THERE } from "./skies.js";
 
 const part = (page) => page.locator(".notams");
@@ -82,7 +100,8 @@ notamTest(
     assert.equal(page.url(), url + "#plan");
     assert.deepEqual(easy.grants, ["authorization_code"]);
     assert.equal(easy.asked.length, 1);
-    const [{ area, time, filters }] = easy.asked;
+    const [{ area, time, filters, includeGeometry }] = easy.asked;
+    assert.equal(includeGeometry, true);
     assert.deepEqual([time, filters], [undefined, { kinds: ["notam"] }]);
     assert.equal(area.type, "route");
     assert.ok(area.waypoints.length > 2);
@@ -397,6 +416,20 @@ notamTest(
     await again(page);
     await failed(page).getByText("didn't send any").waitFor();
     await fits("a refusal");
+    const area = outline(7.9, 50, 8.5, 50.6);
+    easy.brief = () =>
+      briefing([notam(long, long, long, { code: "QRTCA", area, ...limits })]);
+    await again(page);
+    await failed(page).waitFor({ state: "detached" });
+    await tap(page, "map");
+    await tappable(page);
+    await settled(page);
+    const box = await page.locator(".big-map .fd-notam").boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await page.locator(".map-station").getByText(long).first().waitFor();
+    // It is above the map, and scrolls.
+    const isWide = (fault) => fault.includes("wide");
+    assert.deepEqual((await faults(page)).filter(isWide), []);
   },
 );
 
@@ -414,5 +447,125 @@ notamTest(
     const one = group(page, "EDFE").locator("li");
     assert.match(await textOf(one), /A6666\/26 <img src=x onerror=alert\(1\)>/);
     assert.equal(await one.locator("a, img").count(), 0);
+  },
+);
+
+/** The areas on a map, by what they look like. */
+const areasIn = (map) =>
+  map
+    .locator(".fd-notam")
+    .evaluateAll((all) =>
+      all.map(({ classList }) =>
+        ["fd-asks", "fd-about"].filter((one) => classList.contains(one)),
+      ),
+    );
+
+/** The areas of NOTAMs in the drawing. */
+const inDrawing = (page) => page.locator(".draw path.fd-notam");
+
+notamTest(
+  "areas are on the map and in the drawing, and a tap on the large map reads them",
+  PC,
+  async ({ page, easy }) => {
+    easy.brief = () => briefing([...SOME, ...AREAS]);
+    const small = page.locator(".map .fd-map");
+    assert.deepEqual(await areasIn(small), []);
+    await getAll(page);
+    // Those to look at are above, and neither what is above the flight nor a
+    // whole region.
+    await becomesTrue(async () => (await areasIn(small)).length === 3);
+    assert.deepEqual(await areasIn(small), [
+      ["fd-about"],
+      ["fd-asks"],
+      ["fd-asks", "fd-about"],
+    ]);
+    // Only the large profile has those without a triangle.
+    assert.equal(await inDrawing(page).count(), 2);
+    const asks = page.locator(".draw path.fd-notam.fd-asks");
+    assert.equal(await asks.count(), 1);
+    assert.match(
+      (
+        await page.locator(".draw .fd-in-space.fd-notam").allTextContents()
+      ).join(),
+      /^NOTAM$/,
+    );
+
+    await tap(page, "map");
+    await tappable(page);
+    await settled(page);
+    const large = page.locator(".big-map .fd-map");
+    const told = page.locator(".map-station");
+    const [restricted, circle] = await large.locator(".fd-asks").all();
+    const click = async (area, x, y) => {
+      const box = await area.boundingBox();
+      await page.mouse.click(box.x + box.width * x, box.y + box.height * y);
+    };
+    await click(restricted, 0.8, 0.1);
+    await told.getByText("Restricted area ED-R 99 active.").waitFor();
+    assert.equal(
+      await textOf(told),
+      "Restricted area active EDGG D3331/26 Restricted area ED-R 99 active. Until 2 Jul, 14:00Z · FL20 to FL80",
+    );
+    // Another one in its place, and all of a place in two.
+    await click(circle, 0.5, 0.2);
+    await told.getByText("Up to FL40").waitFor();
+    assert.equal(await told.locator("li").count(), 1);
+    await click(restricted, 0.9, 0.5);
+    await told.getByText("Parachute jumping").waitFor();
+    assert.equal(await told.locator("li").count(), 2);
+    // A tap on nothing else ends that.
+    await click(large, 0.02, 0.5);
+    await told.waitFor({ state: "hidden" });
+    await page.locator(".whose-areas").getByText("NOTAMs © EasyVFR").waitFor();
+  },
+);
+
+notamTest(
+  "the large profile names the areas, and another route has its own",
+  PC,
+  async ({ page, easy }) => {
+    easy.brief = () => briefing(AREAS);
+    await getAll(page);
+    await inDrawing(page).first().waitFor({ state: "attached" });
+    await tap(page, "profile");
+    await tappable(page);
+    await settled(page);
+    const profile = page.locator(".fd-profile");
+    const words = (await profile.locator("text").allTextContents()).join("|");
+    assert.match(words, /NOTAM D3331\/26\|FL20 – FL80/);
+    assert.match(words, /NOTAM D3332\/26\|up to FL40/);
+    assert.match(
+      await profile.getAttribute("aria-label"),
+      /through the area of a NOTAM D3331\/26 from FL20 to FL80/,
+    );
+    await page
+      .locator(".big-map .credit")
+      .getByText("NOTAMs © EasyVFR")
+      .waitFor();
+    await page.keyboard.press("Escape");
+    await page.locator("dialog[open]").waitFor({ state: "detached" });
+    easy.brief = () => briefing([]);
+    await tap(page, "change-route");
+    await page.getByRole("button", { name: "Remove 2", exact: true }).click();
+    await tap(page, "apply-route");
+    await becomesTrue(async () => (await inDrawing(page).count()) === 0);
+    await part(page).locator(".groups").waitFor();
+    assert.deepEqual(await areasIn(page.locator(".map .fd-map")), []);
+  },
+);
+
+notamTest(
+  "where the areas are too much for an answer it is asked for without them",
+  { ...PC, wrong: FAILED },
+  async ({ page, easy }) => {
+    easy.brief = ({ includeGeometry }) =>
+      includeGeometry ? refused(413, "area_too_large") : briefing(SOME);
+    await getAll(page);
+    assert.deepEqual(
+      easy.asked.map(({ includeGeometry }) => includeGeometry),
+      [true, false],
+    );
+    assert.equal(await failed(page).count(), 0);
+    assert.equal(await inDrawing(page).count(), 0);
   },
 );

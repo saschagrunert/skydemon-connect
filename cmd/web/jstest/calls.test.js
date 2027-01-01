@@ -117,7 +117,7 @@ function timed(name, run) {
 }
 
 /** What is told to a hundredth, by where it is in an answer. */
-const HUNDREDTHS = /\.cost$|^spaces\.(spaces\.\d+\.(nm|in)|gaps)\./;
+const HUNDREDTHS = /\.cost$|^(notamS|s)paces\.(spaces\.\d+\.(nm|in)|gaps)\./;
 
 /**
  * The numbers finer than a tenth, a cost and where an airspace is, for the
@@ -976,6 +976,30 @@ test("the way to ask for NOTAMs along is that of the route picked", () => {
   assert.ok(new Set(ends.map(([, , points]) => points)).size > 1);
 });
 
+test("the area of a NOTAM is where the way goes through it", () => {
+  const desk = Desk.start();
+  const { list } = desk.open(`${EXAMPLE}EDKB-EDFE.flightplan`);
+  const [flight] = list.flights;
+  const between = (west, east) => ({
+    corners: [
+      [49, west],
+      [49, east],
+      [52, east],
+      [52, west],
+    ],
+    low: { of: "level", ft: 2000 },
+    high: null,
+  });
+  const { spaces } = desk.ask("notamSpaces", {
+    ...{ flight: flight.id, picks: {}, air: null },
+    areas: [between(1, 2), between(7.8, 8.1)],
+  });
+  const [{ area, nm, low, in: within }] = spaces;
+  assert.deepEqual([spaces.length, area, low], [1, 1, [2000, 2000]]);
+  assert.deepEqual(within, [nm]);
+  assert.ok(nm[0] > 20 && nm[1] < 60);
+});
+
 test("a file of SkyDemon's that names the points of a route", () => {
   const desk = Desk.start();
   desk.airports();
@@ -1620,6 +1644,7 @@ test("every call says what is wrong with it", () => {
     ["ground", { flight: "t1", picks: {} }, undefined, "gone"],
     ["map", { flight: "t1", aspect: 2 }, undefined, "gone"],
     ["notamWay", { flight: "t1", picks: {} }, undefined, "gone"],
+    ["notamSpaces", { ...flight, areas: [] }, undefined, "gone"],
     ["drawnAir", { ...flight, minutes: 60 }, undefined, "gone"],
     ["trip", { trip: "j1", picks: {}, air: {} }, undefined, "gone"],
     ["simbriefLink", { ...flight, now }, undefined, "gone"],

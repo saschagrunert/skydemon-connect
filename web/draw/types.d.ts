@@ -8,6 +8,8 @@ import type {
   Ground,
   PartialPicks,
   Question,
+  Space,
+  SpaceKind,
   Spaces,
 } from "../planner.d.ts";
 
@@ -46,11 +48,30 @@ export interface DrawnFlight extends Omit<Flight, "questions"> {
   air(picks: DrawnPicks, minutes: number): DrawnAir;
   /** The airspace on the way of the flight picked. */
   spaces(picks: DrawnPicks): Spaces;
+  /** The areas of the NOTAMs on its way, as far as they were got for it. */
+  notams(picks: DrawnPicks): DrawnSpace[];
   /**
    * The ceilings reported at the start and the end, ft above each, null for
    * none, or for one nobody knows.
    */
   ceilings(): [number | null, number | null];
+}
+
+/**
+ * What is drawn of an airspace, or of the area of a NOTAM, whose number is its
+ * name: with it goes a word of how sure its outline is.
+ */
+export interface DrawnSpace extends Omit<Space, "kind"> {
+  kind: SpaceKind | "NOTAM";
+  /** Whether only the large profile has room for it. */
+  isQuiet?: boolean;
+  /** Whether it is but a circle around what the NOTAM is of. */
+  isAbout?: boolean;
+}
+
+/** The airspace on the way, with the areas of its NOTAMs. */
+export interface DrawnSpaces extends Omit<Spaces, "spaces"> {
+  spaces: DrawnSpace[];
 }
 
 /** What the page may want of the drawing, see mount. */
@@ -381,6 +402,21 @@ export interface WayMark {
   state: "fine" | "look" | "unknown";
   /** Whether it is an airfield of the flight, which has its own symbol. */
   isOwn: boolean;
+}
+
+/** The area of a NOTAM on a map. */
+export interface WayArea {
+  /** That of the NOTAM. */
+  id: string;
+  /**
+   * Its outlines, each with those of the holes in it behind: their corners as
+   * shares of the map.
+   */
+  polygons: { x: number; y: number }[][][];
+  /** Whether it is one to look at. */
+  isLook: boolean;
+  /** Whether it is but a circle around what the NOTAM is of. */
+  isAbout: boolean;
 }
 
 export interface Line {

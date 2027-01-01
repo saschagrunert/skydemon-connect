@@ -13,10 +13,12 @@ export const TODAY = "2026-06-20";
 
 /** One NOTAM as a record, with what it has otherwise than most. */
 export const notam = (number, locations, text, more = {}) => {
-  const { code = "QFAXX", raw, low, high, itemD, ...own } = more;
+  const { code = "QFAXX", raw, low, high, itemD, area, ...own } = more;
   return {
     _id: `EDDZ${number.replace("/", "")}`,
     ...(low && { lowerLimit: low }),
+    ...(high?.value && { upperLimit: high }),
+    ...area,
     easyvfr: {
       kind: "notam",
       format: "airport",
@@ -24,7 +26,9 @@ export const notam = (number, locations, text, more = {}) => {
       validFrom: "2026-06-18T06:00:00Z",
       validUntil: "2026-07-02T14:00:00Z",
       ...(low && { lowerLimitText: `FL${low.value}` }),
-      ...(high && { upperLimitText: high }),
+      ...(high && {
+        upperLimitText: high.value ? `FL${high.value}` : high,
+      }),
       links: { map: `https://notambriefing.com/notam/${number}` },
       ...own,
       notam: {
@@ -64,6 +68,76 @@ export const SOME = [
 /** Whose they are, as long as it is: wider than any phone. */
 const CREDIT =
   "© EasyVFR · NOTAMbriefing.com · DYNAM Data API · data from EUROCONTROL EAD and NM B2B, and from the offices of several countries";
+
+/** An outline between meridians and parallels. */
+export const outline = (west, south, east, north) => ({
+  geometrySource: "feeder",
+  geometry: {
+    type: "Polygon",
+    coordinates: [
+      [
+        [west, south],
+        [east, south],
+        [east, north],
+        [west, north],
+        [west, south],
+      ],
+    ],
+  },
+});
+
+/** A circle around a place, as high and as wide as so many degrees of latitude. */
+export const circle = (lon, lat, radius) => ({
+  geometrySource: "qline_circle",
+  geometry: {
+    type: "Polygon",
+    coordinates: [
+      Array.from({ length: 37 }, (_, i) => {
+        const turn = ((i % 36) * Math.PI) / 18;
+        return [
+          lon + (radius * Math.sin(turn)) / Math.cos((lat * Math.PI) / 180),
+          lat + radius * Math.cos(turn),
+        ];
+      }),
+    ],
+  },
+});
+
+const level = (value) => ({ value, unit: 6, referenceDatum: 2 });
+
+/**
+ * Some with an area on the example's way: an outline the flight is in, a circle
+ * it goes through, one of nothing to look at, one above it, and a whole region's.
+ */
+export const AREAS = [
+  notam("D3331/26", "EDGG", "Restricted area ED-R 99 active.", {
+    code: "QRRCA",
+    format: "area",
+    low: level(20),
+    high: level(80),
+    area: outline(7.9, 50.1, 8.2, 50.5),
+  }),
+  notam("D3332/26", "EDGG", "Temporary restricted area for a display.", {
+    code: "QRTCA",
+    high: level(40),
+    area: circle(7.5, 50.58, 0.07),
+  }),
+  notam("D3333/26", "EDGG", "Parachute jumping will take place.", {
+    code: "QWPLW",
+    high: level(100),
+    area: circle(8.2, 50.3, 0.1),
+  }),
+  notam("D3334/26", "EDGG", "Danger area ED-D 98 active.", {
+    code: "QRDCA",
+    low: level(100),
+    high: level(200),
+    area: outline(7.3, 50.4, 7.8, 50.9),
+  }),
+  notam("D3335/26", "EDGG", "Temporary restricted areas of the region.", {
+    code: "QRTCA",
+    area: circle(8, 50, 1.5),
+  }),
+];
 
 /** A briefing with these, as it would be told. */
 export const briefing = (

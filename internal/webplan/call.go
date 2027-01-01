@@ -124,6 +124,7 @@ func calls() map[string]handler {
 		"map":             plain((*Planner).mapOf),
 		"drawnAir":        plain((*Planner).drawnAir),
 		"notamWay":        plain((*Planner).notamWay),
+		"notamSpaces":     plain((*Planner).notamSpaces),
 		"aircraft":        plain(large((*Planner).aircraft)),
 		"starter":         writes((*Planner).starter),
 	}

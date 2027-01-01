@@ -6,6 +6,7 @@
 
 /** @import { Flight } from "../planner.d.ts" */
 /** @import { Around } from "../draw/profile.js" */
+/** @import { Child } from "./dom.js" */
 /** @import { App } from "./types.d.ts" */
 
 import { textScale } from "../draw/frame.js";
@@ -14,9 +15,10 @@ import { watchSize } from "../draw/sizes.js";
 import { KINDS } from "../draw/spaces.js";
 import { setAttributes } from "../draw/svg.js";
 import { WHOLE, moved, zoomed } from "../draw/view.js";
-import { h } from "./dom.js";
+import { fill, h } from "./dom.js";
 import { Looking, MIDDLE } from "./looking.js";
 import { boxesIn, unlessGone, zoomButtons } from "./mapwords.js";
+import { notamsCredit } from "./notams.js";
 import { away, nb } from "./parts.js";
 
 /** Whose airspace it is, and the licence they give it under. */
@@ -111,7 +113,7 @@ export class BigProfile {
     setAttributes(drawn, { width, height });
     picture.replaceChildren(drawn);
     picture.setAttribute("aria-label", this.#label(around));
-    this.credit.replaceChildren(...creditOf(around));
+    fill(this.credit, creditOf(around));
   }
 
   /**
@@ -122,9 +124,14 @@ export class BigProfile {
   #label({ spaces: { spaces } }) {
     const all = spaces
       .filter((space) => space.in.length > 0)
-      .map(
-        ({ kind, name, floor, ceiling }) =>
-          `${[KINDS[kind], name].filter(Boolean).join(" ")} from ${floor} to ${ceiling}`,
+      .map(({ kind, name, floor, ceiling }) =>
+        [
+          ...[KINDS[kind], name],
+          floor && `from ${floor}`,
+          ceiling && `${floor ? "to" : "up to"} ${ceiling}`,
+        ]
+          .filter(Boolean)
+          .join(" "),
       );
     const through = all.length > 0 ? `, through ${all.join(", ")}` : "";
     return `Profile of ${this.flight.title}${through}`;
@@ -161,20 +168,23 @@ export class BigProfile {
 }
 
 /**
- * Whose the airspace is, and what it isn't for.
+ * Whose the airspace is, and what it isn't for, and whose the NOTAMs are.
  *
  * @param {Around} around
- * @returns {(Node | string)[]}
+ * @returns {Child[]}
  */
 function creditOf({ spaces: { known, gaps, spaces } }) {
-  if (!known || (spaces.length === 0 && gaps.length > 0)) {
-    return ["No airspace data here."];
+  const notams = spaces.filter(({ kind }) => kind === "NOTAM").length;
+  const credit = notams > 0 && [" ", notamsCredit(), "."];
+  if (!known || (spaces.length === notams && gaps.length > 0)) {
+    return ["No airspace data here.", credit];
   }
   return [
     "Airspace © ",
     away(OPENAIP, "openAIP"),
     ", ",
     away(LICENCE, "CC BY-NC 4.0"),
-    ". A hint: not when it is active, and no NOTAM. Not to navigate by.",
+    `. A hint: not when it is active${notams > 0 ? "" : ", and no NOTAM"}. Not to navigate by.`,
+    credit,
   ];
 }

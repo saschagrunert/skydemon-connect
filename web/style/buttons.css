@@ -178,7 +178,7 @@ button:enabled {
 .slot a,
 .windy a,
 .runways a,
-.notams a,
+:is(.notams, .notams-here, .whose-areas) a,
 .sending .fine a,
 .credit a,
 .on-way + .fine a,

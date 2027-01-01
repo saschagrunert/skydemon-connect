@@ -1,8 +1,8 @@
 // All the words but those of the choices: in the sky each only where it
 // touches nothing, the ones with the fewest places first.
 
-/** @import { DrawnAir, Ground, Spaces } from "../planner.d.ts" */
-/** @import { DrawnFlight, DrawnPicks, Frame, Line, PointName, Scene, Shape, Words } from "./types.d.ts" */
+/** @import { DrawnAir, Ground } from "../planner.d.ts" */
+/** @import { DrawnFlight, DrawnPicks, DrawnSpaces, Frame, Line, PointName, Scene, Shape, Words } from "./types.d.ts" */
 /** @import { Gap } from "./altitudes.js" */
 
 import { setAltitudes, setTop } from "./altitudes.js";
@@ -44,7 +44,7 @@ import { fittingLines, text, widthOf } from "./svg.js";
  *   gaps: Gap[],
  *   ground: Ground,
  *   air: DrawnAir,
- *   spaces: Spaces,
+ *   spaces: DrawnSpaces,
  *   ceilings: (number | null)[],
  *   adds: boolean,
  * }} Surroundings

@@ -972,21 +972,31 @@ NOTAMs:
     `2200-0345`. With any other, at the alternate, for a flight that is over or
     of a time nobody knows, and with today's NOTAMs for another day, it keeps
     the triangle.
+29. An area is drawn of those EasyVFR has one for as a graphical NOTAM or one of
+    an airspace, and of the Q-codes `QR` and `QW`, but for those that end or
+    cancel one, and those for IFR only as in 26. Where EasyVFR has but the
+    circle of the Q-line, it is dashed, and none at all with a radius over 30
+    NM. The map has none that is apart, see 26.
+30. In the drawing an area goes from limit to limit as an airspace does, or from
+    the ground, or without an end, where that limit isn't given. It is amber
+    where the flight is in it and the NOTAM has the triangle, not the ring.
+    Without that only the large profile has it. Holes in an area count as part
+    of it there.
 
 The airspace:
 
-29. It is openAIP's, below FL195: prohibited, restricted and danger areas,
+31. It is openAIP's, below FL195: prohibited, restricted and danger areas,
     classes A to D, control zones, RMZ, TMZ and areas reserved at times. Class
     E to G, sectors, gliders' or parachutists' own areas and limits to flying
     over nature reserves are left out. One only by NOTAM is in it, and says
     so.
-30. A limit above the ground is above the highest place of the cell below the
+32. A limit above the ground is above the highest place of the cell below the
     way, see 17, and one as a flight level is that altitude at 1013 hPa. At a
     limit the flight isn't in it, and less than 100 m of the way don't count.
-31. There is a letter for what the flight is in on its way, climb and descent
+33. There is a letter for what the flight is in on its way, climb and descent
     included, but for what reaches down to the ground around its own
     airfields. A flight by IFR gets none.
-32. A place has data where openAIP has any airspace within a degree of it. A
+34. A place has data where openAIP has any airspace within a degree of it. A
     way longer than 12,000 NM has none.
 
 ## When the cockpit is set up

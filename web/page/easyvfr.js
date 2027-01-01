@@ -310,8 +310,9 @@ async function access(refused = "") {
  */
 
 /**
- * The briefing of an area: its NOTAMs, without the lists of their numbers. It
- * throws a NotamFailure, or what stop was aborted with.
+ * The briefing of an area: its NOTAMs, without the lists of their numbers, and
+ * where each is, but for an answer that gets too long with that. It throws a
+ * NotamFailure, or what stop was aborted with.
  *
  * @param {Area} area
  * @param {AbortController} stop
@@ -322,12 +323,17 @@ export async function briefingOf(area, stop) {
     throw new NotamFailure("limit", "", waits);
   }
   let token = await access();
+  let includeGeometry = true;
   for (let tries = 0; ; tries++) {
     stop.signal.throwIfAborted();
     const answer = await answerOf(BRIEFINGS, stop, {
       redirect: "error",
       post: {
-        body: JSON.stringify({ ...area, filters: { kinds: ["notam"] } }),
+        body: JSON.stringify({
+          ...area,
+          filters: { kinds: ["notam"] },
+          includeGeometry,
+        }),
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
@@ -337,6 +343,10 @@ export async function briefingOf(area, stop) {
     const said = jsonOf(answer);
     if (answer.status === 200) {
       return said;
+    }
+    if (said.code === "area_too_large" && includeGeometry) {
+      includeGeometry = false;
+      continue;
     }
     if (said.code !== "invalid_token" || tries > 0) {
       throw refusalOf(answer.status, said);

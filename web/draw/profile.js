@@ -7,18 +7,16 @@
  *   Choice,
  *   DrawnAir,
  *   Ground,
- *   Space,
- *   Spaces,
  * } from "../planner.d.ts"
  */
-/** @import { Box, Line, Sky } from "./types.d.ts" */
+/** @import { Box, DrawnSpace, DrawnSpaces, Line, Sky } from "./types.d.ts" */
 /** @import { View } from "./view.js" */
 
 import { bandElements, zeroRows } from "./clouds.js";
 import { crosses, grown, meets } from "./geometry.js";
 import { hillElements } from "./hills.js";
 import { linesThrough } from "./labels.js";
-import { QUIET, outlineOf, spaceClass } from "./spaces.js";
+import { outlineOf, shapeClass, spaceClass } from "./spaces.js";
 import { cut, svg, text, through, widthOf } from "./svg.js";
 import { number, pointText } from "./words.js";
 
@@ -47,7 +45,7 @@ const LEAST_NM = 4;
  *   pick: Choice,
  *   ground: Ground,
  *   air: DrawnAir,
- *   spaces: Spaces,
+ *   spaces: DrawnSpaces,
  * }} Around
  */
 
@@ -291,16 +289,27 @@ function gridElements(frame, words) {
  * An airspace, as far as it is in sight.
  *
  * @param {ReturnType<typeof frameOf>} frame
- * @param {Space} space
+ * @param {DrawnSpace} space
  */
 function spaceElement(frame, space) {
   const outline = outlineOf(frame, frame.x, space);
   return svg("path", {
-    class:
-      `fd-space ${QUIET.has(space.kind) ? "fd-at-times" : spaceClass(space)}`.trim(),
+    class: shapeClass(space),
     d: outline.length > 0 ? through(outline) + "Z" : "",
   });
 }
+
+/**
+ * Between which limits an airspace is: of a NOTAM one of them may be missing.
+ *
+ * @param {DrawnSpace} space
+ */
+const limitsOf = ({ floor, ceiling }) =>
+  floor && ceiling
+    ? `${floor} – ${ceiling}`
+    : floor
+      ? `from ${floor}`
+      : ceiling && `up to ${ceiling}`;
 
 /**
  * The names of the airspaces and their limits, each within its own, what the
@@ -308,7 +317,7 @@ function spaceElement(frame, space) {
  * above the hills.
  *
  * @param {ReturnType<typeof frameOf>} frame
- * @param {Space[]} spaces
+ * @param {DrawnSpace[]} spaces
  * @param {Words} words
  * @param {Line[]} hills
  */
@@ -341,7 +350,7 @@ function spaceNames(frame, spaces, words, hills) {
     .flatMap((box) => {
       const { space } = box;
       const room = box.right - box.left;
-      const limits = `${space.floor} – ${space.ceiling}`;
+      const limits = limitsOf(space);
       const [kind, name] = [space.kind, ` ${space.name}`];
       const rest = room - widthOf(kind, SIZE, true);
       // As much of its name as says something.
@@ -397,7 +406,7 @@ function spaceNames(frame, spaces, words, hills) {
  * Where nobody knows of any airspace: hatched, so that it isn't taken for none.
  *
  * @param {ReturnType<typeof frameOf>} frame
- * @param {Spaces} spaces
+ * @param {DrawnSpaces} spaces
  * @param {Words} words
  */
 function gapElements({ x, height, width }, { known, gaps }, words) {

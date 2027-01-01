@@ -4,7 +4,8 @@
  */
 
 /** @import { Flight, Plan, RouteMap } from "../planner.d.ts" */
-/** @import { WayMark } from "../draw/types.d.ts" */
+/** @import { WayArea, WayMark } from "../draw/types.d.ts" */
+/** @import { Item } from "./notamwords.js" */
 /** @import { App } from "./types.d.ts" */
 
 import { textScale } from "../draw/frame.js";
@@ -23,8 +24,10 @@ import {
   unlessGone,
   zoomButtons,
 } from "./mapwords.js";
-import { nb } from "./parts.js";
+import { areasAt, areasOn } from "./notamareas.js";
+import { notamsCredit, notamsOnMap, notamsRead } from "./notams.js";
 import { stationPart } from "./onway.js";
+import { nb } from "./parts.js";
 import { routeOf } from "./picks.js";
 import { marksOn } from "./waymarks.js";
 
@@ -40,6 +43,10 @@ export class BigMap {
   #leaving = new AbortController();
   /** The airport whose weather is read, "" for none. */
   #read = "";
+  /** The NOTAMs' areas on it. */
+  #areas = /** @type {WayArea[]} */ ([]);
+  /** The place whose NOTAMs are read, as shares of the map, null for none. */
+  #place = /** @type {{ x: number, y: number } | null} */ (null);
 
   /**
    * Opens it, all of the map in sight.
@@ -64,9 +71,8 @@ export class BigMap {
       isTaken: isOnRoute,
     });
     this.map.addEventListener("click", (event) => {
-      if (this.#read && !this.looking.hasMoved && !isOnRoute(event)) {
-        this.#read = "";
-        this.#drawSoon();
+      if (!this.looking.hasMoved && !isOnRoute(event)) {
+        this.#tap(event);
       }
     });
     addEventListener(
@@ -91,6 +97,7 @@ export class BigMap {
       hidden: true,
     });
     this.credit = creditPart();
+    this.whose = h("p", { class: "fine whose-areas" });
     this.element = h(
       "div",
       { class: "panel big-map" },
@@ -104,6 +111,7 @@ export class BigMap {
         this.station,
       ),
       this.credit,
+      this.whose,
     );
     app.sheet(
       "Map",
@@ -167,12 +175,16 @@ export class BigMap {
     // The map stays as large as it is without that.
     this.credit.classList.toggle("unseen", !charted);
     const marks = marksOn(map, plan);
-    this.#tellStation(marks);
+    const notams = notamsOnMap(app, flight, plan);
+    this.#areas = areasOn(map, notams);
+    this.#tellRead(marks, notams);
+    refill(this.whose, this.#areas.length > 0 && notamsCredit());
     this.view.show(
       map,
       this.#look,
       {
         ...{ width, height, scale: textScale(width), charted, picked, marks },
+        areas: this.#areas,
         nameOf: (route) => names.get(route) ?? "",
         pick: (route) => {
           // Not by the click of a finger that moved the map.
@@ -184,6 +196,7 @@ export class BigMap {
         read: (station) => {
           if (!this.looking.hasMoved) {
             this.#read = station === this.#read ? "" : station;
+            this.#place = null;
             this.#draw();
           }
         },
@@ -194,19 +207,51 @@ export class BigMap {
   }
 
   /**
-   * Shows the weather of the airport tapped, in the half of the map it isn't in.
+   * Reads the NOTAMs whose areas are at the place tapped: none where it has
+   * none, or those that are read already.
+   *
+   * @param {MouseEvent} event
+   */
+  #tap({ clientX, clientY }) {
+    const { left, top, width, height } = this.map.getBoundingClientRect();
+    const { x, y, share } = this.#look;
+    const place = {
+      x: x + ((clientX - left) / width) * share,
+      y: y + ((clientY - top) / height) * share,
+    };
+    const read = this.#place ? this.#idsAt(this.#place) : [];
+    this.#read = "";
+    this.#place = this.#idsAt(place).join() === read.join() ? null : place;
+    this.#drawSoon();
+  }
+
+  /** @param {{ x: number, y: number }} place */
+  #idsAt(place) {
+    return areasAt(this.#areas, place).map(({ id }) => id);
+  }
+
+  /**
+   * Shows the weather of the airport tapped, or the NOTAMs of the place, in the
+   * half of the map that isn't in.
    *
    * @param {WayMark[]} marks
+   * @param {Item[]} notams
    */
-  #tellStation(marks) {
+  #tellRead(marks, notams) {
     const report = this.plan.onWay?.reports.find(
       ({ metar }) => metar.station === this.#read,
     );
     const mark = marks.find(({ id, isOwn }) => id === this.#read && !isOwn);
-    this.station.hidden = !report || !mark;
-    if (report && mark) {
-      refill(this.station, stationPart(report));
-      const isLow = seenAt(mark, this.#look).y > 0.5;
+    const ids = this.#place ? this.#idsAt(this.#place) : [];
+    const place = mark ?? (ids.length > 0 ? this.#place : null);
+    const parts =
+      report && mark
+        ? stationPart(report)
+        : ids.length > 0 && notamsRead(notams, ids);
+    this.station.hidden = !place || !parts;
+    if (place && parts) {
+      refill(this.station, parts);
+      const isLow = seenAt(place, this.#look).y > 0.5;
       this.station.classList.toggle("on-top", isLow);
     }
   }

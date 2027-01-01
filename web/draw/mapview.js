@@ -2,7 +2,7 @@
 // that where it is wanted and there, and the lines and the names above both.
 
 /** @import { RouteMap } from "../planner.d.ts" */
-/** @import { Box, WayMark } from "./types.d.ts" */
+/** @import { Box, WayArea, WayMark } from "./types.d.ts" */
 /** @import { View } from "./view.js" */
 
 import { Chart } from "./chart.js";
@@ -23,6 +23,7 @@ import { seen, seenAt } from "./view.js";
  *   nameOf: (route: string) => string,
  *   pick: (route: string) => void,
  *   marks: WayMark[],
+ *   areas: WayArea[],
  *   read?: (station: string) => void,
  *   taken: () => Box[],
  * }} How
@@ -81,6 +82,12 @@ export class MapView {
         width: width / scale,
         height: height / scale,
         marks: how.marks.map((mark) => seenAt(mark, view)),
+        areas: how.areas.map((area) => ({
+          ...area,
+          polygons: area.polygons.map((rings) =>
+            rings.map((ring) => ring.map((corner) => seenAt(corner, view))),
+          ),
+        })),
         taken: how.taken().map(({ left, top, right, bottom }) => ({
           left: left / scale,
           top: top / scale,

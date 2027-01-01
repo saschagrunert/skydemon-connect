@@ -31,6 +31,7 @@
  *   Drawing,
  *   DrawnFlight,
  *   DrawnPicks,
+ *   DrawnSpaces,
  *   Frame,
  *   Options,
  *   Place,
@@ -101,7 +102,7 @@ const NO_AIR = /** @type {DrawnAir} */ ({
 });
 
 /** As long as nobody knows of any airspace. */
-const NO_SPACES = /** @type {Spaces} */ ({
+const NO_SPACES = /** @type {DrawnSpaces} */ ({
   files: [],
   known: false,
   gaps: [],
@@ -555,7 +556,11 @@ class View {
     this.#ceilings = flight
       .ceilings()
       .map((ft, i) => (ft === null ? null : ft + pick.elev[i]));
-    this.#spaces = flight.spaces(picks);
+    const spaces = flight.spaces(picks);
+    this.#spaces = {
+      ...spaces,
+      spaces: [...spaces.spaces, ...flight.notams(picks)],
+    };
     /** @type {(choice: Choice) => DrawnPicks} */
     const picksOf = ({ id }) => ({ ...this.picks, [scene.question]: id });
     markAround(
