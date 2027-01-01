@@ -164,7 +164,9 @@ function openOne(app, ids) {
   const crafts = {};
   for (const flight of flights) {
     if (all[flight.id]) {
-      did[flight.id] = all[flight.id];
+      did[flight.id] = { ...all[flight.id] };
+      // Only until checkAir has looked at it, once all is open.
+      delete did[flight.id].isMoved;
     }
     const picked = did[flight.id]?.picks.aircraft ?? "";
     const craft = aircraftOf(list, picked) ?? before?.crafts[picked];

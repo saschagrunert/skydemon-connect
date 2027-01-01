@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { count, keep } from "./coverage.js";
 import { TODAY, dateFrom } from "./date.js";
 import { CLEAR, asksForTile } from "./charts.js";
+import { keepFailed, watch } from "./failed.js";
 import { answered } from "./pilot.js";
 import { serve } from "./serve.js";
 import { asksForReport } from "./weather.js";
@@ -76,20 +77,25 @@ const counts = (type, settings) =>
   type === chromium &&
   settings.javaScriptEnabled !== false;
 
-/** How long a page has to follow what a test did to it, ms. */
-const FOLLOWS = 500;
+/**
+ * How long a page has to follow what a test did to it, ms: on a busy PC it
+ * takes up to two seconds at times, and a test that went on before would
+ * fail for it, each time another one.
+ */
+const FOLLOWS = 15_000;
 
 /**
  * Done once a page has followed what a test did to it: a pick is drawn at
  * once, but the rest of the page only once that is painted, see
  * App.drawSoon, and of the browsers only Chromium answers a click that late.
- * The page's own timer of that frame is older than this one. Not for
- * longer than FOLLOWS, as a page may be gone by now, or its time stand
- * still.
+ * The page's own timer of that frame is older than this one. A page that
+ * is gone by now has nothing to follow with. One whose time stands still, by
+ * the test, would be waited for in vain: it fails after FOLLOWS, which says
+ * so.
  */
 async function followed(page) {
   let timer;
-  await Promise.race([
+  const isLate = await Promise.race([
     page
       .evaluate(
         () =>
@@ -99,10 +105,11 @@ async function followed(page) {
       )
       .catch(() => {}),
     new Promise((done) => {
-      timer = setTimeout(done, FOLLOWS);
+      timer = setTimeout(done, FOLLOWS, true);
     }),
   ]);
   clearTimeout(timer);
+  assert.ok(!isLate, `${page.url()} drew nothing for ${FOLLOWS / 1000} s`);
 }
 
 /** What a test does to a page by an element of it, or by its keys. */
@@ -125,6 +132,50 @@ function waitAfter(doer, pageOf) {
   }
 }
 
+/**
+ * fn as Playwright sends it to the page, to say null there of an element that
+ * isn't in the page any more, else what fn says of it, in an array.
+ *
+ * @param {(element: Element, given: any) => unknown} fn
+ */
+const ifThere = (fn) =>
+  Object.assign(() => {}, {
+    toString: () => `(element, given) => {
+      if (!element.isConnected) {
+        return null;
+      }
+      const said = (${fn})(element, given);
+      return said instanceof Promise ? said.then((one) => [one]) : [said];
+    }`,
+  });
+
+/**
+ * Has boundingBox and evaluate ask again where the page drew the element anew
+ * between the two steps they take, to find it and to look at it: the old one
+ * has no box then, or its measures are all wrong.
+ *
+ * @param {object} doer a Locator's prototype
+ */
+function askAgain(doer) {
+  const { boundingBox, evaluate } = doer;
+  doer.boundingBox = async function (...given) {
+    for (;;) {
+      const box = await boundingBox.apply(this, given);
+      if (box || !(await this.isVisible())) {
+        return box;
+      }
+    }
+  };
+  doer.evaluate = async function (fn, ...given) {
+    for (;;) {
+      const said = await evaluate.call(this, ifThere(fn), ...given);
+      if (said) {
+        return said[0];
+      }
+    }
+  };
+}
+
 /** Whether Playwright's elements wait so by now: they are of one kind. */
 let waits = false;
 
@@ -132,7 +183,9 @@ let waits = false;
 function patient(page) {
   if (!waits) {
     waits = true;
-    waitAfter(Object.getPrototypeOf(page.locator("html")), (one) => one.page());
+    const locator = Object.getPrototypeOf(page.locator("html"));
+    waitAfter(locator, (one) => one.page());
+    askAgain(locator);
   }
   waitAfter(page.keyboard, () => page);
 }
@@ -142,7 +195,8 @@ function patient(page) {
  * context of the options, those of Playwright's newContext, not opened
  * yet, and url, the page's address. After it, the test fails for all that
  * went wrong meanwhile: an error in the page or in its console, e.g. what
- * the page's policy refused, and a file that didn't come.
+ * the page's policy refused, and a file that didn't come. What there is of a
+ * test that failed is kept, see failed.js.
  *
  * No request leaves the PC, so that no test asks SimBrief: one to another
  * host is answered by options.answer, given Playwright's request, with
@@ -179,6 +233,7 @@ export function browserTest(name, options, fn) {
       await dateFrom(context, TODAY);
       const problems = [];
       context.on("page", patient);
+      await watch(context);
       const page = await context.newPage();
       await context.route(
         (to) => !to.href.startsWith(url),
@@ -221,16 +276,22 @@ export function browserTest(name, options, fn) {
         if (counts(type, settings) && !page.isClosed()) {
           count(await page.coverage.stopJSCoverage(), url);
         }
+        assert.deepEqual(others(), []);
       } catch (error) {
         // What it waited for in vain says less than what the page threw.
         const [first] = others();
-        throw first ? new Error(others().join("\n"), { cause: error }) : error;
+        const why = first
+          ? new Error(others().join("\n"), { cause: error })
+          : error;
+        await keepFailed(`${name}, in ${type.name()}`, context, why);
+        throw why;
       } finally {
         await context.close();
         if (from) {
           server.stop();
         }
       }
+      // And what went wrong as it was closed.
       assert.deepEqual(others(), []);
     });
   }
