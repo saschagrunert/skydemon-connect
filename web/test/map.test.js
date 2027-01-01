@@ -160,6 +160,69 @@ test("no name and no scale stands on the ring of another airfield", (t) => {
   assert.match(scaleOf(crowded), /^M259 183v/);
 });
 
+test("the weather is marked where it is, and named, with room for the names", (t) => {
+  withPage(t);
+  const others = [field("EDCC", 0.5, 0.2), field("EDDD", 0.3, 0.8)];
+  const map = { files: [], nm: 80, routes, fields, others, ground: null };
+  const marks = [
+    { id: "EDCC", x: 0.5, y: 0.2, state: "fine", isOwn: false },
+    { id: "EDEE", x: 0.6, y: 0.7, state: "look", isOwn: false },
+    { id: "EDBB", x: 0.75, y: 0.5, state: "look", isOwn: true },
+  ];
+  const classes = (made, name) =>
+    made.children.filter(({ attributes }) =>
+      attributes.class?.split(" ").includes(name),
+    );
+  const made = mapElement(map, { ...how, marks });
+  assert.deepEqual(
+    classes(made, "fd-weather").map(({ attributes }) => attributes),
+    [
+      { class: "fd-weather fd-fine", transform: "translate(200 40)" },
+      { class: "fd-weather fd-look", transform: "translate(240 140)" },
+      // Beside the airfield's own symbol.
+      { class: "fd-weather fd-look", transform: "translate(310 91)" },
+    ],
+  );
+  // That of another airfield is in place of its ring.
+  assert.equal(classes(made, "fd-far").length, 1);
+  const boxes = boxesOf(made);
+  const names = boxes.map(({ name }) => name);
+  for (const name of ["EDAA", "EDBB", "EDCC", "EDDD", "EDEE"]) {
+    assert.equal(names.filter((one) => one === name).length, 1, name);
+  }
+  for (const box of boxes) {
+    assert.ok(!isOn(box, { x: 310 / width, y: 91 / height }), box.name);
+  }
+  // Only the large one tells of them at a tap.
+  const hits = (one) => classes(one, "fd-map-hit").length;
+  assert.equal(hits(made), 0);
+  assert.equal(hits(mapElement(map, { ...how, marks, read: () => {} })), 2);
+});
+
+test("an airport that is a point of the route has one name, and its mark beside", (t) => {
+  withPage(t);
+  const [first] = routes;
+  const [from, to] = [first.points[0], first.points.at(-1)];
+  const turn = { ...from, x: 0.5, y: 0.2, id: "EDCC", coded: true };
+  const own = { ...first, points: [from, turn, to] };
+  const map = {
+    files: [],
+    nm: 80,
+    routes: [own],
+    fields,
+    others: [],
+    ground: null,
+  };
+  const marks = [{ id: "EDCC", x: 0.501, y: 0.2, state: "look", isOwn: false }];
+  const made = mapElement(map, { ...how, marks });
+  const names = boxesOf(made).map(({ name }) => name);
+  assert.equal(names.filter((name) => name === "EDCC").length, 1);
+  const mark = made.children.find(({ attributes }) =>
+    attributes.class?.startsWith("fd-weather"),
+  );
+  assert.equal(mark.attributes.transform, "translate(210.4 31)");
+});
+
 test("a flight to the north on a narrow map has a shorter scale beside it", (t) => {
   withPage(t);
   // The longest scale under a quarter, 10 NM, is 70 px long with its words:

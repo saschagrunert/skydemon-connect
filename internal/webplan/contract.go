@@ -901,6 +901,7 @@ type Plan struct {
 	Balance    *Balance        `json:"balance"`
 	Fields     []PlanField     `json:"fields"`
 	Nearby     []Nearby        `json:"nearby"`
+	OnWay      *WayWeather     `json:"onWay"`
 	Asks       []ReportAsk     `json:"asks"`
 	Known      distances.Known `json:"known"`
 	// CrossLimitKt is OwnOf.CrossLimitKt of the aircraft.
@@ -1030,6 +1031,26 @@ type ReportAsk struct {
 	Kind    ReportKind `json:"kind"`
 	Station string     `json:"station"`
 	URL     string     `json:"url"`
+	// Way is that it is of Plan.OnWay alone.
+	Way bool `json:"way"`
+}
+
+// WayWeather is the weather on the way: Reports are from the start on.
+type WayWeather struct {
+	Reports []WayReport `json:"reports"`
+}
+
+// WayReport is the METAR of an airport near the way: where that is as in
+// MapWorld, and Off NM from the way, NM from the start, where the flight is at
+// At, in ms.
+type WayReport struct {
+	X     float64     `json:"x"`
+	Y     float64     `json:"y"`
+	NM    int         `json:"nm"`
+	Off   int         `json:"off"`
+	At    int64       `json:"at"`
+	METAR FieldReport `json:"metar"`
+	Sky   FieldSky    `json:"sky"`
 }
 
 // ReportArg is report's argument.

@@ -27,7 +27,7 @@ const (
 	// mostReport is the largest answer read: the real ones have a few KB.
 	mostReport = 128 << 10
 	// mostReports is how many reports are kept.
-	mostReports = 48
+	mostReports = 96
 
 	// metarAhead and tafAhead are how long before a flight its METARs, and
 	// before it is at an airfield that one's TAF, are of use, and reportsAfter
@@ -265,9 +265,7 @@ func (r *reporter) at(field *Airfield, lat, lon float64, when *time.Time) fieldR
 	soon := !r.off.After(r.now.Add(metarAhead))
 
 	if soon {
-		out.METAR = r.first(KindMETAR, all, func(one *report) bool {
-			return one.METAR != nil && r.now.Sub(one.METAR.Observed).Abs() <= metarOld
-		})
+		out.METAR = r.first(KindMETAR, all, r.isNew)
 	}
 
 	if !when.After(r.now.Add(tafAhead)) {
@@ -283,6 +281,11 @@ func (r *reporter) at(field *Airfield, lat, lon float64, when *time.Time) fieldR
 	}
 
 	return out
+}
+
+// isNew reports whether one has a METAR that isn't too old.
+func (r *reporter) isNew(one *report) bool {
+	return one.METAR != nil && r.now.Sub(one.METAR.Observed).Abs() <= metarOld
 }
 
 // withTAF are those of stations to try for a TAF: a small airfield that has no
@@ -346,8 +349,8 @@ func (r *reporter) ask(kind ReportKind, code string) {
 		host = tafsHost
 	}
 
-	one := ReportAsk{Kind: kind, Station: code, URL: host + code}
-	if !slices.Contains(r.Asks, one) {
+	one := ReportAsk{Kind: kind, Station: code, URL: host + code, Way: false}
+	if !slices.ContainsFunc(r.Asks, func(other ReportAsk) bool { return other.URL == one.URL }) {
 		r.Asks = append(r.Asks, one)
 	}
 }

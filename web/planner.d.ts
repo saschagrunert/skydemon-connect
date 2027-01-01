@@ -1507,6 +1507,11 @@ export interface Plan {
    */
   nearby: Nearby[];
   /**
+   * The weather on the way, null in still air, for a flight too far ahead or
+   * past, and where no airport near it is likely to have any.
+   */
+  onWay: WayWeather | null;
+  /**
    * The METARs and TAFs to ask metars.eu for now, each once: with what came,
    * plan may name more of them, as an airfield without gets those of the next
    * one near it. Empty in still air, and for a flight too far ahead.
@@ -1886,6 +1891,35 @@ export interface ReportAsk {
   station: string;
   /** Where to GET it. */
   url: string;
+  /** Whether only Plan.onWay is to have it. */
+  way: boolean;
+}
+
+/**
+ * The METARs of airports within 20 NM of the way, but not within 15 NM of the
+ * flight's own airfields: of each stretch of 30 NM or more the one nearest to
+ * the way, where the flight passes that within 3 hours. Those of none, and those
+ * that are still to come, see Plan.asks, aren't there.
+ */
+export interface WayWeather {
+  /** From the start on. */
+  reports: WayReport[];
+}
+
+/** The METAR of an airport near the way. */
+export interface WayReport {
+  /** Where the airport is on Mercator's map of the world, see MapWorld. */
+  x: number;
+  y: number;
+  /** How far from the start the way is the nearest to it, NM. */
+  nm: number;
+  /** How far from the way it is there, NM, at least 1. */
+  off: number;
+  /** When the flight is there, ms since 1970. */
+  at: number;
+  metar: FieldReport;
+  /** As at an airfield, but of a METAR of now, whenever the flight is there. */
+  sky: FieldSky;
 }
 
 /** What came of a ReportAsk. */

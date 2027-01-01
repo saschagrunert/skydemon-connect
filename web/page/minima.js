@@ -14,18 +14,27 @@ import { dot, nb } from "./parts.js";
 
 /**
  * The worst of a flight's airfields in a few words: "open" where nobody knows
- * of one of them, and nothing is marked at the others.
+ * of one of them, and nothing is marked at the others, nor on the way.
  *
- * @param {Pick<Plan, "fields">} plan
- * @returns {{ mark: "ok" | "amber" | "open", words: string }}
+ * @param {Pick<Plan, "fields" | "onWay">} plan
+ * @returns {{ mark: "ok" | "amber" | "open", words: string, isOnWay?: boolean }}
  */
-export function skyOf({ fields }) {
+export function skyOf({ fields, onWay }) {
   const [first] = fields.filter(({ sky }) => sky.state === "look");
   if (first) {
     const { airfield, sky } = first;
     return {
       mark: "amber",
       words: `${alternateName(airfield)} ${sky.marks[0].words}`,
+    };
+  }
+  const passed = onWay?.reports.find(({ sky }) => sky.state === "look");
+  if (passed) {
+    const { metar, sky } = passed;
+    return {
+      mark: "amber",
+      words: `${metar.station} on the way ${sky.marks[0].words}`,
+      isOnWay: true,
     };
   }
   return fields.some(({ sky }) => sky.state === "unknown")

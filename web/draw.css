@@ -440,6 +440,7 @@ path.fd-was {
   --fd-dim: #3a4350;
   --fd-was: #3a4350;
   --fd-sky: #0e6cb0;
+  --fd-warning: #a66000;
 }
 .fd-charted .fd-scale path {
   stroke: var(--fd-text);
@@ -473,6 +474,27 @@ path.fd-was {
   fill: none;
   stroke: var(--fd-dim);
   stroke-width: 1;
+}
+/* The weather at an airport: a shape for each, clear of what is behind it. */
+.fd-weather circle,
+.fd-weather path {
+  fill: var(--fd-text);
+  stroke: var(--fd-page);
+  stroke-width: 1.5;
+  paint-order: stroke;
+}
+.fd-weather.fd-unknown circle {
+  fill: var(--fd-page);
+  stroke: var(--fd-text);
+}
+.fd-weather.fd-look path {
+  fill: var(--fd-warning);
+  stroke-width: 3;
+  stroke-linejoin: round;
+}
+.fd-weather.fd-look .fd-cut {
+  stroke: var(--fd-page);
+  stroke-width: 1.5;
 }
 .fd-scale path {
   fill: none;

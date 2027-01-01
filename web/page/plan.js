@@ -469,6 +469,9 @@ class PlanPage {
       "waits",
       isComing(flight.id) && this.did.air === null,
     );
+    // Before what says that they are on their way: the map's line, and the
+    // runways' part.
+    askReports(app, flight, plan);
     this.#writeTerrain();
     fill(
       this.legs,
@@ -488,8 +491,6 @@ class PlanPage {
       lacksNames(app, flight, plan) && namesPart(app, flight, plan),
     );
     fill(this.side, this.#sideParts());
-    // Before what says that they are on their way.
-    askReports(app, flight, plan);
     fill(this.runways, runwaysPart(app, flight, plan));
   }
 

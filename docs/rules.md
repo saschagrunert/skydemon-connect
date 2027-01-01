@@ -885,7 +885,11 @@ The forecast:
 14. A METAR counts within 90 minutes of the takeoff or landing. One of another
     airport, and its TAF, count within 15 NM and 500 ft of the airfield's
     elevation. A wind from any side counts as none, and gusts are told from 5
-    kt above the wind on.
+    kt above the wind on. On the way, for an aircraft that is known, the METAR
+    counts as it is now, where you pass within 3 hours: that of the airport
+    nearest to the route on each 30 NM of it, or a tenth of a longer one,
+    within 20 NM of the route and beyond 15 NM of the flight's airfields. Where
+    that has none the next one is asked.
 15. A ceiling is the lowest broken or overcast layer, or the vertical
     visibility, above the station: where the airfield lies higher, that much
     lower. A report has to name only the clouds below 5,000 ft: a minimum

@@ -512,8 +512,25 @@ Type them in under **Your own figures** of a runway, as **Lowest ceiling** and
 flight has 1,500 ft and 5 km, what a control zone takes, and one by IFR has
 none.
 
-**It never says that you can go**: the station may be some miles away, the
-simulator may have other weather, and none is marked on the way.
+**It never says that you can go**: the station may be some miles away, and the
+simulator may have other weather.
+
+### Weather on the way
+
+With a forecast, for the next 3 hours of a flight, [the map](#the-map) has the
+METARs of airports near your route:
+
+- **An amber triangle** is one below [your minima](#weather-minima), or with a
+  thunderstorm. An airfield of the flight has one beside it, too.
+- **A dot** is one with nothing below them, **a ring** one that doesn't say.
+
+The line below the map names the first to look at, e.g.
+`EDDS on the way: ceiling 900 ft`. Tap it for all of them, or tap one on the
+large map.
+
+**It is a hint, not a check**: between two airports it may be worse, and a
+ceiling is above the ground there, not above you. Which airports are asked:
+[the rules](rules.md#the-web-planner).
 
 ### Crosswind limit
 
@@ -678,7 +695,9 @@ What it sends, and to whom:
 - **The METARs and TAFs**, with a forecast, for a flight within the next 30
   hours, are [metars.eu](https://metars.eu/)'s. It gets the **codes of your
   airfields and alternates**, and of airports near them, three stations for
-  each at most, and nothing else of the flight. It sees your IP address, and
+  each at most, and, within 3 hours of it, **of airports near your route**, 20
+  at most, so it can tell about where the flight goes. It gets nothing else of
+  the flight. It sees your IP address, and
   says that it keeps such requests in its logs, with the browser and the time.
 - **The chart** comes from the server of
   [open flightmaps](https://www.openflightmaps.org/)
@@ -713,7 +732,8 @@ exact rules are in [The web planner](rules.md#the-web-planner).
 - **The wind** on the way is that of the American GFS model. At an airfield
   the finest model there counts, and the page names it. SkyDemon, SimBrief and
   MSFS have winds of their own.
-- **Airspace isn't looked at**, nor weather on the way other than the wind.
+- **Airspace isn't looked at**, and of the weather on the way no figure counts
+  more than the wind.
   That an altitude is in the list doesn't say it is allowed or safe.
 
 Waypoints are called as in the files and SimBrief plans you

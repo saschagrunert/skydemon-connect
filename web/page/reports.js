@@ -7,6 +7,8 @@
  * What comes makes the runways' part higher and may change its figures, so it
  * isn't counted, nor shown, while that is in sight, but once it isn't, or at a
  * tap: until then all figures are the ones before, then all are the new ones.
+ * What is of the way alone, see onway.js, changes no figure and moves nothing,
+ * so it is shown as it comes.
  */
 
 /** @import { Flight, Plan, ReportAsk } from "../planner.d.ts" */
@@ -42,12 +44,19 @@ const LARGEST = 128 * 1024;
  * @typedef {{ ask: ReportAsk, answer: Answer, got: number }} Came
  */
 
-/** The addresses asked. */
-const coming = /** @type {Set<string>} */ (new Set());
+/**
+ * What is asked for, by its address, and whether an older one of the same is on
+ * the page, see isShown. An airfield may come to lack what was asked for the
+ * way alone: it is the airfield's from then on.
+ */
+const coming =
+  /** @type {Map<string, { ask: ReportAsk, isNewer: boolean }>} */ (new Map());
 /** What came and isn't counted yet. */
 let held = /** @type {Came[]} */ ([]);
 /** Until when nothing is asked for, after a failure. */
 let restsUntil = 0;
+/** And until when nothing for the way, which many are asked for at once. */
+let wayRestsUntil = 0;
 /** Whether the line is there, see reportsLine. */
 let hasLine = false;
 
@@ -104,6 +113,23 @@ export function leaveReports(app) {
   hasLine = false;
 }
 
+/**
+ * Whether any is on its way.
+ *
+ * @param {boolean} isOfWay those of the way alone, or those of the airfields
+ */
+export const isAsking = (isOfWay) =>
+  [...coming.values()].some(({ ask }) => ask.way === isOfWay);
+
+/**
+ * Whether those of the way were asked for, where none is on its way: else the
+ * page didn't ask, as offline, and can't tell whether there are any.
+ *
+ * @param {Pick<Plan, "asks">} plan
+ */
+export const wayCame = ({ asks }) =>
+  Date.now() < wayRestsUntil || !asks.some(({ way }) => way);
+
 /** Whether a change of the runways' part would move what is in sight. */
 const isSeen = () =>
   !document.hidden &&
@@ -123,13 +149,20 @@ export function askReports(app, flight, plan) {
   if (now < restsUntil || !isWanted(app, flight.id, now)) {
     return;
   }
-  for (const ask of plan.asks) {
-    const isNewer = isShown(plan, ask);
+  const isResting = now < wayRestsUntil;
+  for (const ask of plan.asks.filter(({ way }) => !way || !isResting)) {
+    const isNewer = !ask.way && isShown(plan, ask);
     const waits = held.find((one) => one.ask.url === ask.url);
     // Where each airfield has one, it is only whether a nearer station has.
-    hasLine ||= !isNewer && plan.fields.some((field) => !field[ask.kind]);
-    if (!coming.has(ask.url) && (!waits || now - waits.got > REST)) {
-      void get(app, ask, isNewer);
+    hasLine ||=
+      !ask.way && !isNewer && plan.fields.some((field) => !field[ask.kind]);
+    if (coming.has(ask.url)) {
+      if (!ask.way) {
+        coming.set(ask.url, { ask, isNewer });
+      }
+    } else if (!waits || now - waits.got > REST) {
+      coming.set(ask.url, { ask, isNewer });
+      void get(app, ask);
     }
   }
 }
@@ -163,31 +196,36 @@ const isShown = ({ fields }, { kind, station }) =>
 
 /**
  * @param {App} app
- * @param {ReportAsk} ask
- * @param {boolean} isNewer see isShown
+ * @param {ReportAsk} asked
  */
-async function get(app, ask, isNewer) {
-  coming.add(ask.url);
+async function get(app, asked) {
+  const { url } = asked;
+  const now = () => coming.get(url) ?? { ask: asked, isNewer: false };
+  /** @type {boolean} */
+  let isOfWay;
   try {
-    const answer = await answerOf(ask.url, new AbortController(), {
+    const answer = await answerOf(url, new AbortController(), {
       patience: PATIENCE,
       // Its answers are where they are asked for.
       redirect: "error",
     });
+    const { ask, isNewer } = now();
+    isOfWay = ask.way;
     const what = whatOf(answer, ask);
     const came = { ask, answer, got: Date.now() };
     if (what === "wrong") {
-      rest();
-    } else if (what === "none" && !isNewer) {
-      // It changes nothing to be seen, and the next station may have one.
+      rest(ask);
+    } else if (ask.way || (what === "none" && !isNewer)) {
+      // None changes nothing to be seen, and the next station may have one.
       app.readReport(came.ask, came.answer, came.got);
     } else {
       held = [...held.filter((one) => one.ask.url !== ask.url), came];
     }
   } catch {
-    rest();
+    isOfWay = now().ask.way;
+    rest(now().ask);
   } finally {
-    coming.delete(ask.url);
+    coming.delete(url);
   }
   const { page, list, flight: id } = app.state;
   const flight = page === "plan" ? flightOf(list, id) : null;
@@ -196,7 +234,10 @@ async function get(app, ask, isNewer) {
     return;
   }
   askReports(app, flight, planOf(app, flight, null));
-  if (coming.size === 0) {
+  if (asked.way) {
+    showWay(app);
+  }
+  if (!isOfWay && !isAsking(false)) {
     show(app);
     if (held.length > 0) {
       lookAgain();
@@ -204,9 +245,28 @@ async function get(app, ask, isNewer) {
   }
 }
 
-/** Has nothing be asked for: what is wrong once is so for all of them. */
-function rest() {
-  restsUntil = Date.now() + REST;
+/**
+ * Draws the page once all there is of the way is here, or didn't come.
+ *
+ * @param {App} app
+ */
+function showWay(app) {
+  if (!isAsking(true)) {
+    unpressed(() => section !== null && app.draw());
+  }
+}
+
+/**
+ * Has nothing be asked for: what is wrong once is so for all of them. But what
+ * is wrong with one of the way doesn't keep the airfields from theirs.
+ *
+ * @param {ReportAsk} ask the one that failed
+ */
+function rest({ way }) {
+  wayRestsUntil = Date.now() + REST;
+  if (!way) {
+    restsUntil = wayRestsUntil;
+  }
 }
 
 /**
@@ -250,7 +310,7 @@ function count(app) {
       if (!(error instanceof CallError)) {
         throw error;
       }
-      rest();
+      rest(ask);
     }
   }
 }
@@ -300,7 +360,7 @@ export function reportsLine(app, { fields }) {
   return h(
     "p",
     { class: "reporting" },
-    coming.size > 0
+    isAsking(false)
       ? "Getting METAR and TAF"
       : held.length > 0
         ? goes("reports", "Show METAR and TAF", () => {

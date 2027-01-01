@@ -14,7 +14,7 @@ import { watchSize } from "../draw/sizes.js";
 import { WHOLE } from "../draw/view.js";
 import { BigMap } from "./bigmap.js";
 import { WHOSE, chartSwitch, isCharted, tellChart } from "./charted.js";
-import { h } from "./dom.js";
+import { h, refill } from "./dom.js";
 import {
   arrange,
   boxesIn,
@@ -25,7 +25,9 @@ import {
   sign,
   unlessGone,
 } from "./mapwords.js";
+import { wayLine } from "./onway.js";
 import { routeOf } from "./picks.js";
+import { marksOn } from "./waymarks.js";
 
 /** How much wider or narrower it gets before Go frames it anew. */
 const ASPECT_STEP = 0.1;
@@ -71,8 +73,13 @@ export class MapPart {
       ),
     );
     this.note = h("p", { class: "chart-note", hidden: true });
-    this.element = h("section", { class: "map" }, this.frame);
-    this.element.append(this.tools, this.note);
+    this.way = h("p", { class: "way-line" });
+    this.element = h(
+      "section",
+      { class: "map" },
+      h("div", { class: "map-frame" }, this.frame, this.tools, this.note),
+      this.way,
+    );
   }
 
   /** Draws it once it has a size, and whenever that changes. */
@@ -100,6 +107,7 @@ export class MapPart {
   show(flight, plan) {
     this.#flight = flight;
     this.#plan = plan;
+    refill(this.way, wayLine(this.app, plan));
     this.#draw();
     this.#large?.show(flight, plan);
   }
@@ -131,8 +139,9 @@ export class MapPart {
     // As many times larger as the reader's text is, as the drawing above.
     const scale = textScale(width);
     const charted = isCharted();
+    const marks = marksOn(map, plan);
     const key = JSON.stringify([
-      ...[width, height, scale, picked, charted],
+      ...[width, height, scale, picked, charted, marks],
       ...names,
     ]);
     if (map === this.#map && key === this.#drawn) {
@@ -147,7 +156,7 @@ export class MapPart {
       map,
       WHOLE,
       {
-        ...{ width, height, scale, charted, picked },
+        ...{ width, height, scale, charted, picked, marks },
         nameOf: (route) => names.get(route) ?? "",
         pick: (route) => {
           this.app.pick("route", route);

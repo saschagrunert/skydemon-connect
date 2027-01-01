@@ -345,6 +345,18 @@ export interface WordBox extends Box {
   names?: boolean;
 }
 
+/** The weather at an airport on a map, as FieldSky has its state. */
+export interface WayMark {
+  /** As shares of the map. */
+  x: number;
+  y: number;
+  /** The airport's code. */
+  id: string;
+  state: "fine" | "look" | "unknown";
+  /** Whether it is an airfield of the flight, which has its own symbol. */
+  isOwn: boolean;
+}
+
 export interface Line {
   x1: number;
   y1: number;

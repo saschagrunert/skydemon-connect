@@ -176,6 +176,7 @@ button:enabled {
 .windy a,
 .runways a,
 .credit a,
+.on-way + .fine a,
 .limits a {
   color: inherit;
   text-underline-offset: 3px;

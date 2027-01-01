@@ -1733,6 +1733,11 @@ figures. How they are made is in
   Allow `metars.eu` in an ad blocker, and tap **Forecast** and then **Get the
   newest** after 10 minutes.
 
+- `No METAR on the way came`
+
+  The airports near your route have none now, or metars.eu can't be reached:
+  as above.
+
 - `The forecast doesn't cover all of this flight now. The figures are in still air.`
 
   A route opened later goes elsewhere. Tap **Add forecast** again.
