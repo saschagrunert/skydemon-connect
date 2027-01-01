@@ -2350,7 +2350,30 @@ export interface PlanPoint {
   min: number | null;
   /** The usable fuel left there: at the start that at the takeoff. */
   left: number | null;
+  /**
+   * The frequencies of the start and the end, in the order they are of use in:
+   * empty where none is known, and for the points between them.
+   */
+  radio: Radio[];
 }
+
+/** What an airfield is called on, or what of it is heard, in MHz, "118.605". */
+export interface Radio {
+  kind: RadioKind;
+  /** More than one of a large airport. */
+  mhz: string[];
+}
+
+export type RadioKind =
+  | "ATIS"
+  | "Weather"
+  | "Ground"
+  | "Tower"
+  | "Information"
+  | "Radio"
+  | "CTAF"
+  | "Unicom"
+  | "Multicom";
 
 /** A SID or a STAR of SimBrief's whose way is counted, see PlanPoint. */
 export interface PlanProcedure {
@@ -2390,6 +2413,22 @@ export interface Leg {
    * minutes is, and for one that takes no time.
    */
   wind: LegWind | null;
+  /**
+   * The stations of the flight information service to call on it, where the one
+   * before isn't it any more: of a VFR flight, and none where no sector of it
+   * is known all the way.
+   */
+  fis: LegFIS[];
+}
+
+/** A station of a flight information service. */
+export interface LegFIS {
+  /** E.g. "Langen Information", "" for where none is known. */
+  name: string;
+  /** Its frequency, e.g. "125.100", or both of a sector that has two. */
+  mhz: string[];
+  /** How far along the leg it begins, NM, 0 for at its start. */
+  after: number;
 }
 
 /** The wind on a leg, on average by time. */

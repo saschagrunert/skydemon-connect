@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -39,8 +40,9 @@ type openaipItem struct {
 	// Airports are the IDs of those a reporting point is for.
 	Airports []string `json:"airports"`
 	// ICAO and Other are an airport's codes, "" for none.
-	ICAO  string `json:"icaoCode"`
-	Other string `json:"altIdentifier"`
+	ICAO        string           `json:"icaoCode"`
+	Other       string           `json:"altIdentifier"`
+	Frequencies []jsontext.Value `json:"frequencies"`
 	// Ident and Type are a radio aid's, see vorsOf.
 	Ident    string `json:"identifier"`
 	Type     int    `json:"type"`
@@ -60,29 +62,80 @@ func (i *openaipItem) at() (float64, float64, bool) {
 	return where[1], where[0], true
 }
 
-// pointsOf are openAIP's reporting points in folder, and how many were left out.
-// Without the folder there are none.
-func pointsOf(folder string) ([]place, int, error) {
-	points, err := itemsOf(filepath.Join(folder, "reporting-points.json"))
+// code is an airport's, "" for none.
+func (i *openaipItem) code() string {
+	if code := cmp.Or(i.ICAO, i.Other); codeRE.MatchString(code) {
+		return code
+	}
+
+	return ""
+}
+
+// openaip is what there is of openAIP's for the file.
+type openaip struct {
+	Points   []place
+	Airports []openaipItem
+	VORs     []place
+	// Sectors are the lines of the FIS.
+	Sectors []string
+	// Left is how many points and sectors were left out.
+	Left int
+}
+
+// told is what to tell of o, of which so many airfields got frequencies.
+func (o *openaip) told(radios int) string {
+	return fmt.Sprintf("%d reporting points, %d airfields with frequencies and %d sectors of "+
+		"the FIS, %d left out", len(o.Points), radios, len(o.Sectors), o.Left)
+}
+
+// openaipOf is what fetchopenaip wrote into folder, nothing where it didn't.
+func openaipOf(folder string) (*openaip, error) {
+	points, left, err := itemsOf[openaipItem](filepath.Join(folder, "reporting-points.json"))
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, 0, nil
+		return &openaip{Points: nil, Airports: nil, VORs: nil, Sectors: nil, Left: 0}, nil
 	}
 
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 
-	airports, err := itemsOf(filepath.Join(folder, "airports.json"))
+	airports, _, err := itemsOf[openaipItem](filepath.Join(folder, "airports.json"))
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 
+	kept, others, err := pointsOf(points, airports)
+	if err != nil {
+		return nil, err
+	}
+
+	vors, err := vorsOf(folder)
+	if err != nil {
+		return nil, err
+	}
+
+	sectors, without, err := sectorsOf(folder)
+	if err != nil {
+		return nil, err
+	}
+
+	return &openaip{
+		Points:   kept,
+		Airports: airports,
+		VORs:     vors,
+		Sectors:  sectors,
+		Left:     left + others + without,
+	}, nil
+}
+
+// pointsOf are openAIP's reporting points as places, and how many were left out.
+func pointsOf(points, airports []openaipItem) ([]place, int, error) {
 	// By their IDs, and by themselves.
 	codes := make(map[string]string, len(airports))
 
 	for i := range airports {
 		one := &airports[i]
-		if code := cmp.Or(one.ICAO, one.Other); codeRE.MatchString(code) {
+		if code := one.code(); code != "" {
 			codes[one.ID], codes[code] = code, code
 		}
 	}
@@ -104,23 +157,41 @@ func pointsOf(folder string) ([]place, int, error) {
 	return kept, len(points) - len(kept), nil
 }
 
-// itemsOf are the items of a list that fetchopenaip wrote.
-func itemsOf(path string) ([]openaipItem, error) {
+// itemsOf are the items of a list that fetchopenaip wrote, and how many were left
+// out: one that isn't as the others is no reason to go without them, but it is an
+// error if all are.
+func itemsOf[T openaipItem | sector](path string) ([]T, int, error) {
 	data, err := fileio.ReadFileAtMost(path, maxJSON)
 	if err != nil {
-		return nil, fmt.Errorf("read: %w", err)
+		return nil, 0, fmt.Errorf("read: %w", err)
 	}
 
 	var list struct {
-		Items []openaipItem `json:"items"`
+		Items []jsontext.Value `json:"items"`
 	}
 
 	err = json.Unmarshal(data, &list)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, 0, fmt.Errorf("%s: %w", path, err)
 	}
 
-	return list.Items, nil
+	out := make([]T, 0, len(list.Items))
+
+	for _, raw := range list.Items {
+		var one T
+
+		err = json.Unmarshal(raw, &one)
+		if err == nil {
+			out = append(out, one)
+		}
+	}
+
+	left := len(list.Items) - len(out)
+	if left > 0 && len(out) == 0 {
+		return nil, 0, fmt.Errorf("%s: %w", path, err)
+	}
+
+	return out, left, nil
 }
 
 // inBrackets matches an airfield's code at the end of a point's name, e.g. that
@@ -178,8 +249,16 @@ func pointOf(raw *openaipItem, codes map[string]string) (place, bool) {
 	slices.Sort(fields)
 
 	return place{
-		kind: kindReporting, code: code, name: name, lat: lat, lon: lon,
-		elevation: "", ident: "", runways: cmp.Or(strings.Join(fields, " "), beside), rank: 0,
+		kind:      kindReporting,
+		code:      code,
+		name:      name,
+		lat:       lat,
+		lon:       lon,
+		elevation: "",
+		ident:     "",
+		radio:     "",
+		runways:   cmp.Or(strings.Join(fields, " "), beside),
+		rank:      0,
 	}, strings.Trim(code, "0123456789 .") != ""
 }
 

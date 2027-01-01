@@ -1245,6 +1245,29 @@ type PlanPoint struct {
 	Ft        *int      `json:"ft"`
 	Min       *int      `json:"min"`
 	Left      *float64  `json:"left"`
+	Radio     []Radio   `json:"radio"`
+}
+
+// RadioKind is what a frequency of an airfield is for.
+type RadioKind string
+
+// What an airfield's frequencies are for.
+const (
+	RadioATIS        RadioKind = "ATIS"
+	RadioWeather     RadioKind = "Weather"
+	RadioGround      RadioKind = "Ground"
+	RadioTower       RadioKind = "Tower"
+	RadioInformation RadioKind = "Information"
+	RadioRadio       RadioKind = "Radio"
+	RadioCTAF        RadioKind = "CTAF"
+	RadioUnicom      RadioKind = "Unicom"
+	RadioMulticom    RadioKind = "Multicom"
+)
+
+// Radio is what an airfield is called on, or heard.
+type Radio struct {
+	Kind RadioKind `json:"kind"`
+	MHz  []string  `json:"mhz"`
 }
 
 // PlanProcedure is a SID or a STAR of SimBrief's whose points a plan has.
@@ -1265,6 +1288,14 @@ type Leg struct {
 	LeastFt     *int     `json:"leastFt"`
 	Minutes     *int     `json:"minutes"`
 	Wind        *LegWind `json:"wind"`
+	FIS         []LegFIS `json:"fis"`
+}
+
+// LegFIS is a station of a flight information service to call on a leg.
+type LegFIS struct {
+	Name  string   `json:"name"`
+	MHz   []string `json:"mhz"`
+	After int      `json:"after"`
 }
 
 // LegWind is the wind on a leg, on average.

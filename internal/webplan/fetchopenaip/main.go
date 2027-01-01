@@ -3,9 +3,9 @@
 //
 //	OPENAIP_API_KEY=... fetchopenaip <folder>
 //
-// It writes reporting-points.json, airports.json, navaids.json and
-// airspaces.json, each with the day and the items as openAIP's Core API has
-// them, see
+// It writes reporting-points.json, airports.json, navaids.json, airspaces.json
+// and fis.json, the airspaces of flight information services, each with the day
+// and the items as openAIP's Core API has them, see
 // https://api.core.openaip.net/api/schemas/response/airport/airport-schema.json
 // and the like, cut to the fields of lists. A list that isn't whole, e.g. as
 // openAIP's data was edited meanwhile, is fetched anew, and if it never is,
@@ -44,25 +44,45 @@ var errNoKey = errors.New("no " + keyName)
 
 // list is one of openAIP's.
 type list struct {
-	// Name is as in its address, and its file's, and Fields are those of an item
-	// that are asked for, with a comma between them.
-	Name, Fields string
+	// Name is as in its address, File its file's without .json, and Fields are
+	// those of an item that are asked for, with a comma between them.
+	Name, File, Fields string
+	// Type is the one of the items asked for, 0 for all.
+	Type int
 	// PerPage is how many items a request asks for, at most 1000.
 	PerPage int
 }
 
 // lists are those the page needs.
 func lists() []list {
-	const most = 1000
+	const (
+		most      = 1000
+		airspaces = "airspaces"
+		// fis is the type of the airspace of a flight information service.
+		fis = 33
+	)
 
 	return []list{
-		{Name: "reporting-points", PerPage: most, Fields: "_id,name,airports,geometry"},
-		{Name: "airports", PerPage: most, Fields: "_id,icaoCode,altIdentifier"},
-		{Name: "navaids", PerPage: most, Fields: "_id,name,identifier,type,geometry"},
-		// Over half a gigabyte, as its outlines are fine: see genairspace.
 		{
-			Name: "airspaces", PerPage: most,
+			Name: "reporting-points", File: "reporting-points", Type: 0, PerPage: most,
+			Fields: "_id,name,airports,geometry",
+		},
+		{
+			Name: "airports", File: "airports", Type: 0, PerPage: most,
+			Fields: "_id,icaoCode,altIdentifier,geometry,frequencies",
+		},
+		{
+			Name: "navaids", File: "navaids", Type: 0, PerPage: most,
+			Fields: "_id,name,identifier,type,geometry",
+		},
+		{
+			// Over half a gigabyte, as its outlines are fine: see genairspace.
+			Name: airspaces, File: airspaces, Type: 0, PerPage: most,
 			Fields: "_id,name,type,icaoClass,byNotam,activeUntil,lowerLimit,upperLimit,geometry",
+		},
+		{
+			Name: airspaces, File: "fis", Type: fis, PerPage: most,
+			Fields: "_id,name,frequencies,lowerLimit,upperLimit,geometry",
 		},
 	}
 }
@@ -106,10 +126,10 @@ func run(ctx context.Context, c *client, folder string, day time.Time) error {
 			return fmt.Errorf("%s: %w", one.Name, err)
 		}
 
-		files[one.Name] = data
+		files[one.File] = data
 
 		_, _ = fmt.Fprintf(os.Stdout, "fetchopenaip: %d %s, %d bytes\n", len(items),
-			strings.ReplaceAll(one.Name, "-", " "), len(data))
+			strings.ReplaceAll(one.File, "-", " "), len(data))
 	}
 
 	for name, data := range files {

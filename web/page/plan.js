@@ -60,6 +60,7 @@ import { hoursOf, leaveAt } from "./hours.js";
 import { keepAircraft } from "./keep.js";
 import {
   fitNames,
+  hasRadio,
   legAt,
   legsTable,
   markLeg,
@@ -563,6 +564,13 @@ class PlanPage {
         this.#drawing?.probe(nm);
         this.map.point(nm);
       }),
+      hasRadio(plan) &&
+        h(
+          "p",
+          { class: "fine radio-by" },
+          away("https://www.openaip.net", "Frequencies © openAIP"),
+          ", not for navigation. On VATSIM the stations online differ.",
+        ),
       lacksNames(app, flight, plan) && namesPart(app, flight, plan),
     );
     fill(this.side, this.#sideParts());

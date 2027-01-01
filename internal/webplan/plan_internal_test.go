@@ -244,12 +244,12 @@ func TestPlanPoints(t *testing.T) {
 		t.Errorf("points %s", text)
 	}
 
-	want := Leg{NM: 24, Track: 128, LevelFt: 4500}
+	want := Leg{NM: 24, Track: 128, LevelFt: 4500, FIS: []LegFIS{}}
 	sgb := got[2]
 	leg := *sgb.Leg
 	leg.Minutes = nil
 
-	if leg != want || sgb.Kind != PointRadioAid || !sgb.Coded || *sgb.Ft != 4500 {
+	if !reflect.DeepEqual(leg, want) || sgb.Kind != PointRadioAid || !sgb.Coded || *sgb.Ft != 4500 {
 		t.Errorf("SGB %+v, leg %+v", sgb, leg)
 	}
 

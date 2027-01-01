@@ -200,6 +200,9 @@ type place struct {
 	// Fields are the codes of the airfields a reporting point is for, with a
 	// space between them, e.g. "EDSB", "" for none.
 	Fields string
+	// Radio are an airfield's frequencies as in the file, "" for none, which
+	// radioOf reads.
+	Radio string
 }
 
 // flightOf is the flight of the ID.

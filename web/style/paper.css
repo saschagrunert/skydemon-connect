@@ -36,7 +36,7 @@
   .sends,
   .aside,
   .onward,
-  .log .fine,
+  .log .fine:not(.radio-by),
   .reporting,
   .sent,
   .now-key,

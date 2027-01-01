@@ -88,6 +88,7 @@ export function legsTable(app, flight, plan, inHours, probe) {
         );
         return [
           begins && procedureLine(begins, columns, isLeft(points, i)),
+          fisLines(point, columns, isLeft(points, i)),
           h(
             "tr",
             {
@@ -100,6 +101,7 @@ export function legsTable(app, flight, plan, inHours, probe) {
             },
             cells(point, flight, { levels, isWindy, before, inHours }),
           ),
+          fieldLine(point, columns, isLeft(points, i + 1)),
         ];
       }),
     ),
@@ -166,6 +168,84 @@ const procedureLine = ({ kind, name, ends, runway }, columns, dashed) =>
       runway && `, runway\u00a0${runway}`,
     ),
   );
+
+/**
+ * The stations of the FIS on the leg to a point, above its line, e.g. "Langen
+ * Information 125.100 after 12 NM".
+ *
+ * @param {PlanPoint} point
+ * @param {number} columns
+ * @param {boolean} dashed
+ */
+const fisLines = ({ leg }, columns, dashed) =>
+  leg?.fis.map(({ name, mhz, after }) =>
+    radioLine(
+      [
+        name ? [`${name} `, tuned(mhz)] : "No FIS known",
+        after > 0 && ` after\u00a0${miles(after)}\u00a0NM`,
+      ],
+      columns,
+      dashed && "dashed",
+    ),
+  );
+
+/**
+ * The frequencies of an airfield, below its line.
+ *
+ * @param {PlanPoint} point
+ * @param {number} columns
+ * @param {boolean} dashed
+ */
+const fieldLine = ({ leg, radio }, columns, dashed) =>
+  radio.length > 0 &&
+  radioLine(
+    radio.map(({ kind, mhz }) => [`${kind} `, tuned(mhz), " "]),
+    columns,
+    // The last point's: only the first has no leg to it.
+    leg ? "end" : dashed && "dashed",
+  );
+
+/**
+ * @param {Child} words
+ * @param {number} columns
+ * @param {string | false} way what its part of the line from symbol to symbol is
+ */
+const radioLine = (words, columns, way) =>
+  h(
+    "tr",
+    { class: classes("by radio", way) },
+    h(
+      "th",
+      { colspan: columns, role: "cell" },
+      s(
+        "svg",
+        {
+          class: "waves",
+          width: 12,
+          height: 12,
+          viewBox: "0 0 12 12",
+          "aria-hidden": "true",
+        },
+        s("path", {
+          d: "M3.6 8.4a3.4 3.4 0 0 1 0-4.8M8.4 3.6a3.4 3.4 0 0 1 0 4.8",
+        }),
+        s("path", { d: "M1.8 10.2a6 6 0 0 1 0-8.4M10.2 1.8a6 6 0 0 1 0 8.4" }),
+        s("circle", { cx: 6, cy: 6, r: 1 }),
+      ),
+      words,
+    ),
+  );
+
+/** @param {string[]} mhz */
+const tuned = (mhz) => h("b", null, mhz.join(" / "));
+
+/**
+ * Whether a plan has any frequency, and so what its legs say of them.
+ *
+ * @param {Plan} plan
+ */
+export const hasRadio = ({ points }) =>
+  points.some(({ leg, radio }) => radio.length > 0 || leg?.fis.length);
 
 /**
  * Whether a column has a figure of three digits.

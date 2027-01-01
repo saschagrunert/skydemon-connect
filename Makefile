@@ -144,7 +144,7 @@ WEB_AIRSPACE := $(BUILD_DIR)/airspace
 WEB_FONTS = internal/plugin/screenshots/fonts
 WEB_EXAMPLE = internal/webplan/testdata/example
 
-# openAIP's reporting points, airports, radio aids and airspace of the whole
+# openAIP's reporting points, frequencies, radio aids and airspace of the whole
 # world, for the planner's page: make web takes what is in OPENAIP_DIR, and makes
 # the page without it where there is none, as in CI and for whoever has no key.
 # pages.yml fetches it before, with the repository's secret OPENAIP_API_KEY: in a

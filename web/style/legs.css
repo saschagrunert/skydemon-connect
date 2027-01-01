@@ -254,6 +254,41 @@
   content: "";
 }
 
+/* Whom to call, as quiet as what stands below a point. */
+.legs .radio th {
+  padding: 0 0 7px 28px;
+  line-height: 1.5;
+  cursor: auto;
+}
+
+.legs .radio b {
+  margin-right: 6px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.legs .radio .waves {
+  margin-right: 6px;
+  vertical-align: -0.1em;
+  fill: none;
+  stroke: var(--dim);
+  stroke-width: 1.2;
+  stroke-linecap: round;
+}
+
+.legs .radio th::after {
+  top: 0;
+  bottom: calc(3px - 0.625rem);
+}
+
+.legs .radio:not(.dashed) th::after {
+  background: var(--idle);
+}
+
+.legs .radio.end th::after {
+  display: none;
+}
+
 .legs td::before {
   position: absolute;
   top: 0;

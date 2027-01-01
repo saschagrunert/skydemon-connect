@@ -87,12 +87,14 @@ func (p *Planner) asPlanned(picked *pick) (*Totals, error) {
 func (p *Planner) planPoints(s *sums, ground []int) []PlanPoint {
 	names := p.pointsOf(s.Pick.Route)
 	out := make([]PlanPoint, len(names))
+	fis := p.fisOf(s)
 
 	for i, name := range names {
 		one := PlanPoint{
 			ID: name.ID, Coded: name.Coded, Kind: name.Kind, Name: name.Name, Near: "",
 			Nameless: false, Procedure: s.procedureAt(i), Extra: s.Way[i].Extra,
 			Leg: nil, FieldFt: nil, Ft: nil, Min: nil, Left: nil,
+			Radio: []Radio{},
 		}
 
 		if !name.Coded {
@@ -102,6 +104,8 @@ func (p *Planner) planPoints(s *sums, ground []int) []PlanPoint {
 
 		if i > 0 {
 			one.Leg = s.legTo(i)
+			one.Leg.FIS = append(one.Leg.FIS, fis[i]...)
+
 			if ground != nil {
 				one.Leg.LeastFt = new(leastAbove(ground[i-1]))
 			}
@@ -119,8 +123,12 @@ func (p *Planner) planPoints(s *sums, ground []int) []PlanPoint {
 		out[i] = one
 	}
 
+	last := len(out) - 1
+	out[0].Radio = p.radioOf(&s.Way[0], &names[0], false)
+	out[last].Radio = p.radioOf(&s.Way[last], &names[last], true)
+
 	head := &s.Pick.Flight.Head
-	out[0].FieldFt, out[len(out)-1].FieldFt = head.From.ElevationFt, head.To.ElevationFt
+	out[0].FieldFt, out[last].FieldFt = head.From.ElevationFt, head.To.ElevationFt
 
 	return out
 }
@@ -147,6 +155,7 @@ func (s *sums) legTo(i int) *Leg {
 		LeastFt:    nil,
 		Minutes:    nil,
 		Wind:       nil,
+		FIS:        []LegFIS{},
 	}
 
 	if s.Flown != nil {

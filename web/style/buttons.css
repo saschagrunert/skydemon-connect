@@ -182,6 +182,7 @@ button:enabled {
 .sending .fine a,
 .credit a,
 .on-way + .fine a,
+.radio-by a,
 .limits a {
   color: inherit;
   text-underline-offset: 3px;

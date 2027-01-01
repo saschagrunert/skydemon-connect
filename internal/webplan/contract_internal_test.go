@@ -77,6 +77,7 @@ func contractTypes() map[string]reflect.Type {
 		reflect.TypeFor[DescentStart](), reflect.TypeFor[Burns](), reflect.TypeFor[Plan](),
 		reflect.TypeFor[Nearby](), reflect.TypeFor[PlanTerrain](), reflect.TypeFor[TerrainLeg](),
 		reflect.TypeFor[Totals](), reflect.TypeFor[PlanPoint](), reflect.TypeFor[PlanProcedure](), reflect.TypeFor[Leg](),
+		reflect.TypeFor[LegFIS](), reflect.TypeFor[Radio](),
 		reflect.TypeFor[Fuel](), reflect.TypeFor[Empty](), reflect.TypeFor[Weight](),
 		reflect.TypeFor[Load](), reflect.TypeFor[Note](), reflect.TypeFor[TripTotals](),
 		reflect.TypeFor[TripFlight](), reflect.TypeFor[SkyDemonFile](),
@@ -233,7 +234,7 @@ func kindIn(text string) string {
 	case strings.Contains(text, `"`), slices.Contains(
 		[]string{
 			"Question", "PointKind", "FuelUnit", "BalanceState", "BalanceLimit", "Whose",
-			"RunwaySurface", "ReportKind", "SpaceKind",
+			"RunwaySurface", "ReportKind", "SpaceKind", "RadioKind",
 		}, text):
 		return "string"
 	}
@@ -277,6 +278,7 @@ func TestContractCodes(t *testing.T) {
 		"Limit":        {`(?s)export interface Choice \{.*?limit:([^;]*);`},
 		"Uncounted":    {`(?s)export interface Choice \{.*?uncounted:([^;]*);`},
 		"NeededPart":   {`(?s)export interface Needed \{.*?short:([^;]*);`},
+		"RadioKind":    {`(?s)export type RadioKind =([^;]*);`},
 		"PointKind":    {`(?s)export type PointKind =([^;]*);`},
 		"Phase":        {`(?s)export type PathPoint = ([^;]*);`},
 		"FuelFrom":     {`(?s)export interface Fuel \{.*?from:([^;]*);`},

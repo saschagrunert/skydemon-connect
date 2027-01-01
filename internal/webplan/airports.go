@@ -16,15 +16,17 @@ import (
 // its latitude and longitude in degrees, and its elevation in feet, empty
 // where not known. Of an airfield its runways follow, with a comma between
 // them, see runwaysOf, and the country it is in, by its ISO 3166-1 alpha-2
-// code: neither in a file of a page before, which a browser may have kept. Of a
+// code: not in a file of a page before, which a browser may have kept. Of a
 // reporting point the codes of the airfields it is for follow, with a space
-// between them. It is ordered by latitude, the southernmost first, by which a
-// place is found.
+// between them. An airfield's line ends with its frequencies in MHz, with a
+// space between them and each behind the letter of what it is for, see
+// radioKind. The places are ordered by latitude, the southernmost first, by which
+// one is found. The sectors of the FIS follow, see sectorHead.
 const (
 	placesHead  = "airports"
 	headFields  = 2
 	leastFields = 6
-	mostFields  = 8
+	mostFields  = 9
 	placeKindAt = 0
 	placeCodeAt = 1
 	placeNameAt = 2
@@ -33,6 +35,7 @@ const (
 	placeElevAt = 5
 	placeMoreAt = 6
 	placeLandAt = 7
+	placeCallAt = 8
 	degreesBits = 64
 )
 
@@ -84,6 +87,8 @@ type places struct {
 	// Example is that they are the example's own, which has a waypoint, too, see
 	// placeKind: what it names, no other page knows.
 	Example bool
+	// FIS are the sectors of the flight information services.
+	FIS []fisSector
 }
 
 // readPlaces reads a file of airports. An error is a problemError.
@@ -101,21 +106,20 @@ func readPlaces(data []byte) (*places, error) {
 		return nil, problem(ProblemDamaged, err.Error())
 	}
 
-	out := &places{All: make([]place, 0, strings.Count(rest, "\n"))}
+	out := &places{All: make([]place, 0, strings.Count(rest, "\n")), Example: false, FIS: nil}
 
 	for line := range strings.Lines(rest) {
 		line = strings.TrimRight(line, "\r\n")
 
-		one, ok := placeOf(line)
-		if !ok {
+		if !out.add(line) {
 			return nil, problem(ProblemDamaged, "line "+strconv.Quote(line))
 		}
-
-		out.All = append(out.All, one)
 	}
 
-	if !slices.IsSortedFunc(out.All, byLat) {
-		return nil, problem(ProblemDamaged, "airports not by latitude")
+	for i := range len(out.All) - 1 {
+		if out.All[i].Lat > out.All[i+1].Lat {
+			return nil, problem(ProblemDamaged, "airports not by latitude")
+		}
 	}
 
 	out.Example = slices.ContainsFunc(out.All, func(one place) bool {
@@ -125,10 +129,22 @@ func readPlaces(data []byte) (*places, error) {
 	return out, nil
 }
 
-// byLat orders places by their latitude.
-func byLat(a, b place) int { return cmp.Compare(a.Lat, b.Lat) }
+// add reads a line of a file of airports, and reports whether it is one.
+func (a *places) add(line string) bool {
+	if strings.HasPrefix(line, sectorHead) {
+		sector, ok := sectorOf(line)
+		a.FIS = append(a.FIS, sector)
 
-// placeOf reads a line of a file of airports, and reports whether it is one.
+		return ok
+	}
+
+	one, ok := placeOf(line)
+	a.All = append(a.All, one)
+
+	return ok
+}
+
+// placeOf reads the line of a place, and reports whether it is one.
 func placeOf(line string) (place, bool) {
 	fields := strings.Split(line, "\t")
 	if len(fields) < leastFields || len(fields) > mostFields {
@@ -156,11 +172,12 @@ func placeOf(line string) (place, bool) {
 		Runways:     "",
 		Country:     "",
 		Fields:      "",
+		Radio:       "",
 	}
 
 	// Those a line goes without.
-	fields = append(fields, "", "")
-	out.Country = fields[placeLandAt]
+	fields = append(fields, "", "", "")
+	out.Country, out.Radio = fields[placeLandAt], fields[placeCallAt]
 	out.withMore(fields[placeMoreAt])
 
 	if elev := fields[placeElevAt]; elev != "" {
