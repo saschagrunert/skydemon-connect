@@ -441,18 +441,35 @@ jobs:
           GH_REPO: ${{ github.repository }}
           KEEP: ${{ steps.head.outputs.keep || steps.publish.outputs.tag }}
         run: |
+          # Tried three times, as GitHub may answer with an error for a moment,
+          # also of what it did delete: so what is gone by then is deleted.
+          delete() {
+            local wait said
+            for wait in 0 10 30; do
+              sleep "$wait"
+              if said=$(gh api -X DELETE "repos/$GH_REPO/$1" --silent 2>&1); then
+                return
+              fi
+              echo "$said"
+              if [[ "$said" == *"HTTP 404"* || "$said" == *"Reference does not exist"* ]]; then
+                return
+              fi
+            done
+            echo "::error::$1 couldn't be deleted"
+            return 1
+          }
           old=$(gh api "repos/$GH_REPO/releases" --paginate --jq '.[]
             | select((.tag_name == "unstable" or (.tag_name | startswith("unstable-"))) and .tag_name != env.KEEP)
             | "\(.id) \(.tag_name)"')
           while read -r id tag; do
             [[ -n "$id" ]] || continue
             echo "Deleting the release of $tag"
-            gh api -X DELETE "repos/$GH_REPO/releases/$id" --silent
+            delete "releases/$id"
           done <<<"$old"
           refs=$(gh api "repos/$GH_REPO/git/matching-refs/tags/unstable" --paginate --jq '.[].ref
             | select((. == "refs/tags/unstable" or startswith("refs/tags/unstable-")) and . != "refs/tags/" + env.KEEP)')
           while read -r ref; do
             [[ -n "$ref" ]] || continue
             echo "Deleting $ref"
-            gh api -X DELETE "repos/$GH_REPO/git/$ref" --silent
+            delete "git/$ref"
           done <<<"$refs"
