@@ -298,7 +298,7 @@ browserTest(
     );
     await fly(page, url, THERE, RHINE, { ...other, name: "Other.flightplan" });
     const over = page.locator(".over").filter({ has: link(page) });
-    assert.equal(await over.locator("button").count(), 3);
+    assert.equal(await over.locator("button").count(), 4);
     // The narrowest twice more, with text of twice the size: see ways.
     for (const width of [320, 375, 195]) {
       await page.setViewportSize({ width, height: 640 });

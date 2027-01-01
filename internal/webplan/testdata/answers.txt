@@ -65,6 +65,7 @@ list.flights[0].planned {"aircraft":"a#2","altitude":"planned","loads":null,"pow
 list.flights[0].questions ["altitude","power","route","aircraft"]
 list.flights[0].routes[0].aircraft {"from":"route","id":"a#2","name":"Diamond DA40D","registration":"D-EXXX"}
 list.flights[0].routes[0].alternate null
+list.flights[0].routes[0].changed false
 list.flights[0].routes[0].direct false
 list.flights[0].routes[0].file "f#1"
 list.flights[0].routes[0].id "f#1.1"
@@ -79,6 +80,7 @@ list.flights[0].routes[0].via "SGB"
 list.flights[0].routes[0].wayBack false
 list.flights[0].routes[1].aircraft {"from":"route","id":"a#2","name":"Diamond DA40D","registration":"D-EXXX"}
 list.flights[0].routes[1].alternate null
+list.flights[0].routes[1].changed false
 list.flights[0].routes[1].direct false
 list.flights[0].routes[1].file "f#5"
 list.flights[0].routes[1].id "f#5.1"
@@ -93,6 +95,7 @@ list.flights[0].routes[1].via "KOBLN"
 list.flights[0].routes[1].wayBack false
 list.flights[0].routes[2].aircraft {"from":"route","id":"a#2","name":"Diamond DA40D","registration":"D-EXXX"}
 list.flights[0].routes[2].alternate null
+list.flights[0].routes[2].changed false
 list.flights[0].routes[2].direct false
 list.flights[0].routes[2].file "f#6"
 list.flights[0].routes[2].id "f#6.1"
@@ -120,6 +123,7 @@ list.flights[1].planned {"aircraft":"a#2","altitude":"planned","loads":null,"pow
 list.flights[1].questions ["altitude","power","aircraft"]
 list.flights[1].routes[0].aircraft {"from":"route","id":"a#2","name":"Diamond DA40D","registration":"D-EXXX"}
 list.flights[1].routes[0].alternate null
+list.flights[1].routes[0].changed false
 list.flights[1].routes[0].direct false
 list.flights[1].routes[0].file "f#7"
 list.flights[1].routes[0].id "f#7.1"
@@ -147,6 +151,7 @@ list.flights[2].planned {"aircraft":"a#2","altitude":"planned","loads":null,"pow
 list.flights[2].questions ["altitude","power","aircraft"]
 list.flights[2].routes[0].aircraft {"from":"file","id":"a#2","name":"Diamond DA40D","registration":"D-EXXX"}
 list.flights[2].routes[0].alternate {"coded":true,"id":"EDFM","name":"","near":""}
+list.flights[2].routes[0].changed false
 list.flights[2].routes[0].direct false
 list.flights[2].routes[0].file "s#8"
 list.flights[2].routes[0].id "s#8.1"
@@ -174,6 +179,7 @@ list.flights[3].planned {"aircraft":"","altitude":"planned","loads":null,"power"
 list.flights[3].questions ["altitude","aircraft"]
 list.flights[3].routes[0].aircraft {"from":null,"id":null,"name":"","registration":"N123AB"}
 list.flights[3].routes[0].alternate {"coded":true,"id":"KCCC","name":"","near":""}
+list.flights[3].routes[0].changed false
 list.flights[3].routes[0].direct false
 list.flights[3].routes[0].file "s#9"
 list.flights[3].routes[0].id "s#9.1"

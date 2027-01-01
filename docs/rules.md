@@ -907,6 +907,15 @@ The ground:
     them, but begins 1,000 ft above the airfields, amber there only for what
     is higher than half of your height above the airfield.
 
+A point to put into a route:
+
+19. It is found by its code first, then by its whole name, the start of its
+    code, the start of its name, and that of a later word in it. Of those alike
+    airfields without runways come last, then what the route has, then the
+    longer way.
+20. Five are offered, none of which makes the way over 500 NM longer. It goes
+    in where the way gets least longer, at the altitude of the leg there.
+
 ## When the cockpit is set up
 
 <!-- shared/cockpit.js, power.js, set-again.js, setup-routes.js;

@@ -43,48 +43,62 @@ const (
 	markSTAR      = "star"
 	markAlternate = "alternate"
 	markDirect    = "direct"
+	markChanged   = "changed"
 )
 
-// markRE is what tells a way back or a direct line this page made, behind the
-// root's end: SkyDemon never gets it, see unmarked.
+// markRE is what tells a way back, a direct line or a changed route this page
+// made, behind the root's end: SkyDemon never gets it, see unmarked.
 var markRE = regexp.MustCompile(
-	`^\s*<!-- SkyDemonConnect: (?:way back((?: [a-z]+)*)|direct line) -->`)
+	`^\s*<!-- SkyDemonConnect: (?:way back((?: [a-z]+)*)|(direct line)|changed route) -->`)
 
 // back is what is told of a way back the page made, nil for any other route.
 type back struct{ Words []string }
 
 func (b *back) has(word string) bool { return b != nil && slices.Contains(b.Words, word) }
 
-// readMark reads d's mark: what is told of a way back, nil for any other route,
-// whether it is a direct line, see quick, also the way back of one, and where
-// the mark ends.
-func (d *document) readMark() (*back, bool, int) {
-	mark := markRE.FindSubmatch(d.text[d.root.To:])
-	if mark == nil {
-		return nil, false, d.root.To
-	}
-
-	end := d.root.To + len(mark[0])
-	if mark[1] == nil {
-		return nil, true, end
-	}
-
-	words := strings.Fields(string(mark[1]))
-
-	return &back{Words: words}, slices.Contains(words, markDirect), end
+// mark is what the page notes of a file it made, the zero one for any other.
+type mark struct {
+	// Back is what is told of a way back, nil for any other route.
+	Back *back
+	// Direct is whether it is a direct line, see quick, and Changed whether it is
+	// a route changed here, see reroute: also the way back of one.
+	Direct, Changed bool
 }
 
-// unmarked is data without its mark.
-func unmarked(data []byte) ([]byte, error) {
+// readMark reads d's mark, and where it ends.
+func (d *document) readMark() (mark, int) {
+	found := markRE.FindSubmatch(d.text[d.root.To:])
+	if found == nil {
+		return mark{}, d.root.To
+	}
+
+	end := d.root.To + len(found[0])
+	if found[1] == nil {
+		isDirect := found[2] != nil
+
+		return mark{Back: nil, Direct: isDirect, Changed: !isDirect}, end
+	}
+
+	b := &back{Words: strings.Fields(string(found[1]))}
+
+	return mark{Back: b, Direct: b.has(markDirect), Changed: b.has(markChanged)}, end
+}
+
+// marked is data, a .flightplan, with text as its mark, in the place of one it
+// has.
+func marked(data []byte, text string) ([]byte, error) {
 	d, err := readDocument(data)
 	if err != nil {
 		return nil, err
 	}
 
-	_, _, end := d.readMark()
+	_, end := d.readMark()
 
-	return d.with([]edit{{From: d.root.To, To: end, Text: ""}})
+	return d.with([]edit{{From: d.root.To, To: end, Text: text}})
 }
+
+// unmarked is data without its mark.
+func unmarked(data []byte) ([]byte, error) { return marked(data, "") }
 
 // wayBack answers wayBack: the route as picked the other way around.
 func (p *Planner) wayBack(arg WayBackArg) (WayBackFile, []byte, error) {
@@ -127,7 +141,9 @@ func (k *pick) leavesBack(departure *int64) (time.Time, error) {
 
 // backName is what the file of the way back is called.
 func (k *pick) backName() string {
-	last := k.Route.File.directName()
+	title := k.Route.title(&k.Flight.Head)
+
+	last := k.Route.File.madeName(title)
 	if k.Route.simulatorOnly() {
 		last += " " + simOnly
 	}
@@ -137,7 +153,7 @@ func (k *pick) backName() string {
 		return fileName(head.To.ID+"-"+head.From.ID, last, routeExt)
 	}
 
-	return fileName(k.Route.title(head)+" back", last, routeExt)
+	return fileName(title+" back", last, routeExt)
 }
 
 // turning is k's route as picked, with the file's own aircraft and what goes
@@ -182,7 +198,7 @@ func (k *pick) reversed(off time.Time, lineFt int) ([]byte, error) {
 	c.remove(alternates)
 	c.leave(off)
 
-	_, _, end := doc.readMark()
+	_, end := doc.readMark()
 	c.edits = append(c.edits, edit{
 		From: doc.root.To, To: end,
 		Text: "\n<!-- SkyDemonConnect: way back" + k.markOf(moved, len(alternates) > 0) + " -->",
@@ -193,7 +209,9 @@ func (k *pick) reversed(off time.Time, lineFt int) ([]byte, error) {
 		return nil, err
 	}
 
-	return out, r.turnedAs(out, want, off)
+	want.Departure = off
+
+	return out, r.readsAs(out, want)
 }
 
 // markOf are the words of the mark.
@@ -202,6 +220,10 @@ func (k *pick) markOf(moved string, hasAlternate bool) string {
 
 	if k.Route.File.Direct {
 		words = append(words, markDirect)
+	}
+
+	if k.Route.File.Changed {
+		words = append(words, markChanged)
 	}
 
 	if moved != "" {
@@ -432,21 +454,16 @@ func (c *change) leave(off time.Time) {
 	c.set(c.route, timeAttr, flightplan.TimeAttr(off), "Rules")
 }
 
-var errNotTurned = errors.New("it isn't the way back")
-
-// turnedAs is an error where out, made of r's file, isn't want when it is
-// read again.
-func (r *planned) turnedAs(out []byte, want *flightplan.Route, off time.Time) error {
+// readsAs is an error where out, made of r's file with its route alone in it,
+// isn't want when it is read again.
+func (r *planned) readsAs(out []byte, want *flightplan.Route) error {
 	routes, skipped, err := flightplan.ParseRoutes(bytes.NewReader(out), r.folder())
 	if err != nil || len(skipped) > 0 || len(routes) != 1 {
-		return fmt.Errorf("read again: %w", errors.Join(append(skipped, err, errNotTurned)...))
+		return fmt.Errorf("read again: %w", errors.Join(append(skipped, err, errNotAsAsked)...))
 	}
 
-	asked := *want
-	asked.Departure = off
-
-	if !reflect.DeepEqual(pickedOf(&routes[0]), pickedOf(&asked)) {
-		return errNotTurned
+	if !reflect.DeepEqual(pickedOf(&routes[0]), pickedOf(want)) {
+		return errNotAsAsked
 	}
 
 	return nil

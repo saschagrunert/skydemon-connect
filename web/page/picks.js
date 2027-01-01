@@ -15,6 +15,7 @@
  *   Plan,
  *   PlanField,
  *   Question,
+ *   Route,
  *   Trip,
  *   TripTotals,
  * } from "../planner.d.ts"
@@ -351,6 +352,14 @@ export function craftOf(app, flight, plan) {
  */
 export const routeOf = (flight, plan) =>
   flight.routes.find(({ id }) => id === plan.picks.route) ?? flight.routes[0];
+
+/**
+ * Whether the page made a route: then SkyDemon hasn't got it.
+ *
+ * @param {Route} route
+ */
+export const isMade = ({ wayBack, direct, changed }) =>
+  wayBack || direct || changed;
 
 /**
  * When a flight leaves: as its wind is for, else by the route picked, null

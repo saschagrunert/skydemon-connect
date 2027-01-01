@@ -33,6 +33,7 @@ import {
   craftOf,
   departureOf,
   isCounted,
+  isMade,
   pickedName,
   picksOf,
   routeOf,
@@ -81,16 +82,14 @@ const newInFile = ({ changed }) =>
   changed.filter((question) => question !== "route");
 
 /**
- * Whether a file for SkyDemon would be a new one: the pilot has none of a way
- * back or a direct line the page made either.
+ * Whether a file for SkyDemon would be a new one: the pilot has none of a route
+ * the page made either.
  *
  * @param {Flight} flight
  * @param {Plan} plan
  */
-export const isNewFile = (flight, plan) => {
-  const { wayBack, direct } = routeOf(flight, plan);
-  return wayBack || direct || newInFile(plan).length > 0;
-};
+export const isNewFile = (flight, plan) =>
+  isMade(routeOf(flight, plan)) || newInFile(plan).length > 0;
 
 /** The steps of the Shortcut that has SkyDemon in an iPhone's share sheet. */
 const STEPS =

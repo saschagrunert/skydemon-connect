@@ -75,6 +75,7 @@ func FuzzSkyDemon(f *testing.F) {
 				testFuzzPick(t, p, flight.pick(one), one)
 				testFuzzShift(t, flight.pick(one))
 				testFuzzBack(t, p, flight, one)
+				testFuzzReroute(t, p, flight, one)
 			}
 
 			testFuzzPage(t, p, &AircraftPageArg{Flight: flight.Head.ID, Power: power})
@@ -102,6 +103,44 @@ func testFuzzBack(t *testing.T, p *Planner, f *flight, want Picks) {
 	back := testOpen(t, New("dev"), made.Name, out)
 	if len(back.Routes) != 1 || back.Back == nil {
 		t.Errorf("%+v: %d routes, made here: %t", want, len(back.Routes), back.Back != nil)
+	}
+}
+
+// testFuzzReroute has f as want picks changed: one point left out, one put in,
+// and each leg but the first at an altitude of its own. It opens that.
+func testFuzzReroute(t *testing.T, p *Planner, f *flight, want Picks) {
+	t.Helper()
+
+	arg := RerouteArg{Flight: f.Head.ID, Picks: want}
+
+	was, err := p.sketch(arg)
+	if err != nil {
+		notInternal(t, err)
+
+		return
+	}
+
+	arg.Points = slices.Clone(was.Points)
+	if len(arg.Points) > minPoints {
+		arg.Points = slices.Delete(arg.Points, 1, 2)
+	}
+
+	arg.Points = slices.Insert(arg.Points, 1, RoutePoint{
+		Lat: 50.45089, Lon: 7.80507, Kind: PointRadioAid, LevelFt: 3500,
+	})
+	arg.Points[2].LevelFt, arg.Points[2].FlightLevel = 6500, true
+
+	made, out, err := p.reroute(arg)
+	if err != nil {
+		notInternal(t, err)
+
+		return
+	}
+
+	got := testOpen(t, New("dev"), made.Name, out)
+	if len(got.Routes) != 1 || !got.Changed ||
+		len(got.Routes[0].Route.Points) != len(arg.Points) {
+		t.Errorf("%+v: %d routes, changed here: %t", want, len(got.Routes), got.Changed)
 	}
 }
 

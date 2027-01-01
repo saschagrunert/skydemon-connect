@@ -26,7 +26,15 @@ const AIRCRAFT = [
 ];
 
 /** The calls that make a file. */
-const MAKERS = ["keep", "quick", "send", "skydemon", "starter", "wayBack"];
+const MAKERS = [
+  "keep",
+  "quick",
+  "reroute",
+  "send",
+  "skydemon",
+  "starter",
+  "wayBack",
+];
 
 /** The ends of a quick flight. */
 const LINE = { from: "edkb", to: "EDFE" };
@@ -1507,6 +1515,8 @@ test("every call says what is wrong with it", () => {
       "gone",
     ],
     ["quick", { ...LINE, aircraft: "a1" }, undefined, "gone"],
+    ["sketch", { flight: "t1", picks: {}, points: [] }, undefined, "gone"],
+    ["reroute", { flight: "t1", picks: {}, points: [] }, undefined, "gone"],
     ["plan", { ...flight, now }, undefined, "gone"],
     ["choices", { ...flight, question: "power" }, undefined, "gone"],
     ["ground", { flight: "t1", picks: {} }, undefined, "gone"],
@@ -1584,6 +1594,36 @@ test("a quick flight is the direct line between two airfields", () => {
   ]) {
     assert.equal(desk.problem("quick", { ...ends, aircraft: id }), code);
   }
+});
+
+test("a changed route is another one of its flight", () => {
+  const desk = Desk.start();
+  desk.airports();
+  const { list } = desk.open(ROUTES[0]);
+  const [flight] = list.flights;
+  const arg = { flight: flight.id, picks: {} };
+  const own = desk.ask("sketch", { ...arg, points: [] });
+  assert.equal(own.same, true);
+
+  const text = "503338N0071029E";
+  const { found } = desk.ask("find", { text, points: own.points });
+  const [{ point, at, moreNm }] = found;
+  const points = own.points.toSpliced(at, 0, point);
+  const sketch = desk.ask("sketch", { ...arg, points });
+  assert.equal(sketch.same, false);
+  near(sketch.nm, own.nm + moreNm, "its way");
+
+  const { answer: made, bytes } = desk.call("reroute", { ...arg, points });
+  assert.match(made.name, / changed\.flightplan$/);
+  const { file, list: both } = desk.open(made.name, bytes);
+  assert.equal(both.flights.length, list.flights.length);
+  const { id: route, changed } = both.flights[0].routes.find(
+    (one) => one.file === file.id,
+  );
+  assert.equal(changed, true);
+  const { flown } = planOf(desk, both.flights[0], { route });
+  near(flown.dist, sketch.nm, "its way once opened");
+  assert.equal(flown.points.length, points.length);
 });
 
 // What is read by calls as deep would throw, as the stack of a browser is

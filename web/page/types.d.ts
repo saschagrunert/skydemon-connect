@@ -200,6 +200,8 @@ export interface LastPart {
     wayBack?: boolean;
     /** The same of Route.direct. */
     direct?: boolean;
+    /** And of Route.changed. */
+    changed?: boolean;
     /** The aircraft's. */
     name: string;
     registration: string;

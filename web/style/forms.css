@@ -261,8 +261,9 @@
 }
 
 /* What the loads typed make of the flight stays in sight above the fields,
-   right below the sheet's title. */
-.loads .sums {
+   right below the sheet's title, as what the route takes as changed. */
+.loads .sums,
+.route-form .sums {
   position: sticky;
   z-index: 1;
   top: 3rem;
@@ -271,7 +272,7 @@
   background: var(--raised);
 }
 
-.loads .sums.old > * {
+.sums.old > * {
   opacity: 0.5;
 }
 
@@ -336,4 +337,178 @@
 
 .rate select {
   background: var(--page);
+}
+
+/* The route as changed: how long it is, and how much that is more or less. */
+.route-form .sums {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--rule);
+  font-variant-numeric: tabular-nums;
+}
+
+.route-form .sums p {
+  flex: 1;
+}
+
+.route-form .sums span {
+  display: block;
+  color: var(--pale);
+  font-size: var(--t6);
+}
+
+.route-form .sums b {
+  display: block;
+  font-size: var(--t3);
+  white-space: nowrap;
+}
+
+@media (min-width: 64em) {
+  .route-form .sums {
+    margin: 0 -24px 8px;
+    padding-inline: 24px;
+  }
+}
+
+/* What is found of a point typed: each a button with room for a finger. */
+.findings button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 4px 12px;
+  border-radius: 12px;
+  color: inherit;
+  text-align: left;
+}
+
+.findings button:disabled {
+  color: var(--dim);
+  opacity: 1;
+}
+
+.findings button:active {
+  background: var(--press);
+}
+
+.findings .more {
+  flex: none;
+  color: var(--sky);
+  font-size: var(--t5);
+}
+
+.findings :disabled .more {
+  color: inherit;
+}
+
+.route-form .ic {
+  flex: none;
+}
+
+.route-form .called {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.route-form .called b {
+  overflow-wrap: anywhere;
+}
+
+.route-form .called small {
+  color: var(--pale);
+  font-size: var(--t6);
+}
+
+/* The points from the first to the last, and between them the legs on a line:
+   their altitudes stay there as a point is moved. */
+.stops {
+  margin: 14px 0 18px;
+  padding: 0;
+  list-style: none;
+}
+
+.stop {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  border-radius: 12px;
+}
+
+.stop:focus {
+  outline: 0;
+  background: var(--picked);
+}
+
+.stop .acts {
+  display: flex;
+  flex: none;
+}
+
+.stop button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  color: var(--sky);
+}
+
+.stop button:active {
+  background: var(--press);
+}
+
+.stop button[aria-disabled="true"] {
+  color: var(--idle);
+}
+
+.stop button svg {
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.leg-of {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-left: 8px;
+  padding: 2px 0 2px 19px;
+  border-left: 2px solid var(--way);
+  color: var(--pale);
+  font-size: var(--t5);
+  font-variant-numeric: tabular-nums;
+}
+
+.leg-of .meters {
+  width: 7rem;
+}
+
+.leg-of .meters input {
+  height: 44px;
+  font-size: var(--t4);
+}
+
+.leg-of input:placeholder-shown + i {
+  display: none;
+}
+
+.leg-of small {
+  flex-basis: 100%;
+  color: var(--ink);
+  font-size: var(--t6);
+}
+
+@media (hover: hover) {
+  .findings button:enabled:hover,
+  .stop button:not([aria-disabled="true"]):hover {
+    background: var(--hover);
+  }
 }
