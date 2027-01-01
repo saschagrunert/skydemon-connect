@@ -195,6 +195,11 @@
       this.shut = "";
       /** @type {number | null} */
       this.openField = null;
+      // looking is the number of the earlier flight a tap looks back at, null
+      // for none, and lookingAt the turns then, see FlightsFlown: see lookedAt.
+      /** @type {number | null} */
+      this.looking = null;
+      this.lookingAt = 0;
       // shownPage is the page shown, "" until first arranged, phase the
       // flight's, whose page shows unless the pilot picked one, picked, in
       // this phase, "" for none, nor since left, see PageState; pressedAt
@@ -616,7 +621,8 @@
     }
 
     /**
-     * The Flight page: while taxiing in the frequencies there, then the
+     * The Flight page: while taxiing in the frequencies there, the earlier
+     * flights to look back at, see lookedAt, without what is of now, then the
      * landing and the next route, the next point, what the aircraft does now,
      * the frequencies as it arrives and the approach, then the pilot log, the
      * nearest METAR and the block times: elsewhere in two columns, see PLACES.
@@ -627,10 +633,11 @@
         "flightPage",
         "",
         div("taxiIn", "sdc-taxi-in"),
+        div("flights", "sdc-buttons"),
         this.columns(
           "flight",
           [
-            div("nextRouteCard", "sdc-card"),
+            div("nextRouteCard", "sdc-card sdc-now"),
             div(
               "landedCard",
               "sdc-card",
@@ -640,21 +647,21 @@
             ),
             div(
               "nextCard",
-              "sdc-card sdc-flown-to",
+              "sdc-card sdc-flown-to sdc-now",
               div("nextHead", "sdc-next"),
               div("nextRow", "sdc-row"),
               div("nextTrip", "sdc-side"),
               div("nextEnd", "sdc-last"),
             ),
-            div("live", "sdc-plain"),
-            div("calls", "sdc-calls"),
-            div("approachCard", "sdc-card"),
-            div("fieldNow", "sdc-card"),
+            div("live", "sdc-plain sdc-now"),
+            div("calls", "sdc-calls sdc-now"),
+            div("approachCard", "sdc-card sdc-now"),
+            div("fieldNow", "sdc-card sdc-now"),
           ],
           [
             div("logBox", "sdc-log", div("log", "")),
-            div("metarCard", "sdc-card"),
-            div("times", "sdc-plain"),
+            div("metarCard", "sdc-card sdc-now"),
+            div("times", "sdc-plain sdc-now"),
           ],
         ),
       );
@@ -690,6 +697,7 @@
         }
       });
       tap("use", () => sender.useFileRoute());
+      r.flights.instance.addEventListener("click", (e) => this.tapFlights(e));
       tap("create", () => sender.createAircraft());
       tap("import", () => sender.importSimBrief());
       tap("replace", () => sender.answerSimBrief(true));
@@ -801,6 +809,7 @@
           sender.called,
           sender.approach,
           sender.taxiIn,
+          sender.flightsShown,
         ],
         () => this.showLive(),
       );
@@ -812,6 +821,7 @@
           sender.fileRoutes,
           sender.filePicked,
           sender.canUse,
+          sender.flightsShown,
           sender.importStatus,
           sender.importQuestion,
           sender.canOpen,
@@ -957,6 +967,11 @@
     pick(name, part = "") {
       this.picked = name;
       this.pickedPart = part;
+      if (part !== "" && this.looking !== null) {
+        // What it is a tap for is of now.
+        this.looking = null;
+        this.showLive();
+      }
       this.arrange();
       this.showPart();
     }
@@ -999,10 +1014,14 @@
      */
     place() {
       for (const [page, places] of Object.entries(PLACES)) {
-        const by = places.by.some(
-          (name) => this.refs[name].instance.style.display !== "none",
-        );
-        const alone = places.over && this.sender.logRepeats();
+        const back = page === "flight" ? this.lookedAt() : null;
+        const by =
+          !back &&
+          places.by.some(
+            (name) => this.refs[name].instance.style.display !== "none",
+          );
+        const alone =
+          places.over && (back ? back.repeats : this.sender.logRepeats());
         const to = !this.shownWide
           ? "one"
           : by
@@ -2076,7 +2095,13 @@
       this.part("fileLine", filed && markedHtml(s.fileMark.get(), filed));
       this.html(
         "fileRoutes",
-        fileRoutesHtml(routes, picked, used, s.sent.get()),
+        fileRoutesHtml(
+          routes,
+          picked,
+          used,
+          s.sent.get(),
+          s.flightsShown.get().routes,
+        ),
       );
       this.shown("buttons", can);
       this.shown("fileRoutes", can && routes.length > 0);
@@ -2141,6 +2166,10 @@
      * @param {any} e
      */
     tapLog(e) {
+      // Nothing opens in an earlier flight's: its frequencies would tune now.
+      if (this.lookedAt()) {
+        return;
+      }
       const point = tappedNumber(e && e.target, POINT_ATTR, 0);
       const passed = tappedNumber(e && e.target, PASSED_ATTR, 0);
       if (point !== null) {
@@ -2178,6 +2207,11 @@
      */
     showDetails(live) {
       if (this.hidden) {
+        return;
+      }
+      const back = this.lookedAt();
+      if (back) {
+        this.showLogFlown(back);
         return;
       }
       const d = this.logShown();
@@ -2260,6 +2294,59 @@
       this.part(
         "calls",
         d ? callsHtml(d, called, live && live.fis, tuned) : "",
+      );
+    }
+
+    /**
+     * Shows the pilot log of back, an earlier flight, whole, as it was flown,
+     * with nothing to open: none where the flight summed up has it all. That
+     * of now is made anew after it.
+     * @param {EarlierFlight} back
+     */
+    showLogFlown({ log, repeats }) {
+      if (this.pressing()) {
+        this.logHeld = true;
+        return;
+      }
+      this.detailsShown = [];
+      const shown = repeats ? null : log;
+      this.shown("logBox", !!shown);
+      this.html("log", shown ? routeHtml(shown.d, shown.live) : "");
+    }
+
+    /**
+     * Takes the click e on the row of the flights, see flightsHtml.
+     * @param {any} e
+     */
+    tapFlights(e) {
+      const number = tappedNumber(e && e.target, FLIGHT_ATTR, 1);
+      if (number !== null) {
+        this.lookAt(number);
+      }
+    }
+
+    /**
+     * Looks back at the earlier flight of that number, or, of another number,
+     * at the one now: only the page Flight of this view shows it.
+     * @param {number} number
+     */
+    lookAt(number) {
+      this.looking = number;
+      this.lookingAt = this.sender.flightsShown.get().turns;
+      this.showLive();
+    }
+
+    /**
+     * The earlier flight the page looks back at, see lookAt, null for none:
+     * until the next one begins, or the aircraft takes off or lands.
+     * @returns {EarlierFlight | null}
+     */
+    lookedAt() {
+      const { earlier, turns } = this.sender.flightsShown.get();
+      return (
+        (this.lookingAt === turns &&
+          earlier.find((f) => f.number === this.looking)) ||
+        null
       );
     }
 
@@ -2428,18 +2515,33 @@
      * times then, in their place, with the points of the route flown to
      * unfold, see pointsHtml, and the next route, see nextRouteHtml. Also
      * each second, see showLive: the airport it landed at is looked up, and
-     * what the pilot does for the next route changes.
+     * what the pilot does for the next route changes. Above it the earlier
+     * flights, and one of them in its place while the page looks back.
      */
     showTimes() {
       const s = this.sender;
-      const times = s.times.get();
-      const flown = s.flown.get();
-      const landed = landedHtml(times, s.landedAt(), flown, this.room);
+      const back = this.lookedAt();
+      const now = s.times.get();
+      const flights = flightsHtml(s.flightsShown.get(), now.landing, back);
+      if (this.written.flights !== flights && this.pressing()) {
+        this.logHeld = true;
+      } else {
+        this.part("flights", flights);
+      }
+      this.refs.flightPage.instance.classList.toggle("sdc-back", !!back);
+      const times = back ? back.times : now;
+      const flown = back ? back.flown : s.flown.get();
+      const at = back ? back.at : s.landedAt();
+      const landed = landedHtml(times, at, flown, this.room);
       this.part("landed", landed);
       const { line, more } = pointsHtml(times.takeoff, landed ? flown : null);
       this.fold("points", line, more);
       // Else the pilot log has them.
-      const d = this.sender.logRepeats() ? this.logShown() : null;
+      const d = back
+        ? back.repeats && back.log && back.log.d
+        : s.logRepeats()
+          ? this.logShown()
+          : null;
       this.part("landedCredits", d ? creditsHtml(d.route.points) : "");
       this.shown("landedCard", landed !== "");
       const next = this.nextRoute();
@@ -2450,7 +2552,7 @@
         this.showStatus();
       }
       this.showNext();
-      this.part("times", this.landedShown() ? "" : timesHtml(times));
+      this.part("times", this.landedShown() ? "" : timesHtml(now));
       this.showAlert();
     }
 

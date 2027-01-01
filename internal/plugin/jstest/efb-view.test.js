@@ -1878,6 +1878,87 @@ test("view: the METAR is with its field's runway while that shows, else in its o
   assert.deepEqual(card(), [own, false]);
 });
 
+test("view: looking back at an earlier flight hides what is of now, not during a tap, until the flight goes on", () => {
+  const { sender, view, r, scope } = viewed();
+  const t = Object.assign(scope.noTimes(), { takeoff: 60, landing: 3600 });
+  const flight = (number, name) => ({
+    number,
+    name,
+    times: t,
+    at: { name: "EDBB", full: "", info: "" },
+    flown: FLOWN,
+    log: null,
+    repeats: false,
+  });
+  const flights = (earlier, turns = 1) =>
+    sender.flightsShown.set({ earlier, name: "", routes: [], turns });
+  const el = r.flights.instance;
+  const tap = (number) =>
+    el.listeners.click({
+      target: { getAttribute: (a) => (a === "data-flight" ? number : null) },
+    });
+  const back = () => r.flightPage.instance.classes.has("sdc-back");
+  assert.equal(el.style.display, "none");
+
+  // A change during a tap, which may be of a button, waits for its end.
+  r.root.instance.listeners.mousedown();
+  flights([flight(3, "EDAA-<EDBB>")]);
+  assert.equal(el.style.display, "none");
+  r.root.instance.listeners.mouseup();
+  flights([flight(3, "EDAA-<EDBB>"), flight(4, "EDBB-EDBB")]);
+  assert.equal(
+    el.innerHTML.replace(/<[^>]*>/g, "|").replace(/\|+/g, "|"),
+    "|3 EDAA-&lt;EDBB&gt;|Landed 01:00Z|4 EDBB-EDBB|Landed 01:00Z|This flight|Now|",
+  );
+  assert.ok(!back());
+
+  tap("3");
+  assert.ok(back());
+  assert.equal(view.lookedAt().number, 3);
+  assert.match(r.landed.instance.innerHTML, /Landed at EDBB/);
+  // Without a route there is no pilot log.
+  assert.equal(r.logBox.instance.style.display, "none");
+  tap("5");
+  assert.ok(!back());
+  assert.equal(r.landedCard.instance.style.display, "none");
+  assert.equal(r.logBox.instance.style.display, "");
+
+  tap("4");
+  sender.times.set(Object.assign(scope.noTimes(), { engineStart: 4000 }));
+  assert.ok(back());
+  flights(sender.flightsShown.get().earlier, 9);
+  assert.ok(!back());
+
+  // So does a tap on the status line, for a part of the page.
+  tap("4");
+  assert.ok(back());
+  view.pick("flight");
+  assert.ok(back());
+  for (const name of ["live", "main"]) {
+    r[name].instance.getBoundingClientRect = () => ({ top: 0 });
+  }
+  view.pick("flight", "live");
+  assert.ok(!back());
+
+  // What the page has of now goes by its style.
+  assert.match(
+    scope.STYLE.replace(/\s+/g, " "),
+    /\.sdc-back \.sdc-now \{ display: none !important; \}/,
+  );
+  for (const name of [
+    "nextRouteCard",
+    "nextCard",
+    "live",
+    "calls",
+    "approachCard",
+    "fieldNow",
+    "metarCard",
+    "times",
+  ]) {
+    assert.match(r[name].instance.props.class, / sdc-now$/, name);
+  }
+});
+
 test("landedHtml: where and when the aircraft landed, and the flight summed up once it is, beside its plan", () => {
   const { landedHtml, noTimes } = app();
   const text = (t, at, flown) => landedLines(landedHtml(t, at, flown));
@@ -2824,8 +2905,20 @@ test("view: of a file of several, a row of its routes above File on VATSIM and P
   sender.details.set(routeDetails(scope, ROUTE));
   assert.equal(sender.shows(ROUTE), true);
   assert.equal(names(), "1 EDMK-EDNV: Not in use\nRoute 3: Not in use");
+  // By its number and name: another file's first isn't flown.
+  const flown = (name) =>
+    sender.flightsShown.set(
+      Object.assign({}, sender.flightsShown.get(), {
+        routes: [{ number: 1, name }],
+      }),
+    );
+  flown("EDMK-EDMA");
+  assert.equal(names(), "1 EDMK-EDNV: Not in use\nRoute 3: Not in use");
+  flown("EDMK-EDNV");
+  assert.equal(names(), "1 EDMK-EDNV: Flown\nRoute 3: Not in use");
   sender.keptFlown = sender.elsewhere = null;
   sender.details.set(routeDetails(scope, ROUTE));
+  // Flown, and in use again.
   assert.equal(names(), "1 EDMK-EDNV: For this flight\nRoute 3: Not in use");
   const use = view.refs.useButtons.instance;
   assert.equal(use.style.display, "none");

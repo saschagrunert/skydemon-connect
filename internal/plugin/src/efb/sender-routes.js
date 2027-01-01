@@ -403,6 +403,7 @@
       this.taxiing.end();
       this.planTold = { text: "", procedures: "", approach: "", at: 0 };
       this.planLog.way = new PlannedWay();
+      this.flightsFlown.forget();
       this.withdraw();
       // Nor does a route wait for its start or the aircraft's position:
       // the next flight's offer takes it anew, and whether it counts.
@@ -512,6 +513,7 @@
       } else {
         this.tracker.blocks.forgetLegs();
       }
+      this.flightsFlown.forget();
       this.taxiChecked = false;
       this.taxiOf = null;
       this.begins = newBegins();

@@ -724,6 +724,70 @@ module.exports = {
     assert.deepEqual(tells(), [false, false]);
   },
 
+  // The Plan page tells which routes of the file were flown, also once it is
+  // saved again, and the Flight page looks back at the first flight, on the
+  // tablet and in the browser each by itself: a tap there is none of the app's.
+  "three routes, looked back at": async (world) => {
+    const { pilot, skyDemon, skyDemonConnect, avionics: g1000, efb } = world;
+    const page = efb.open();
+    const browser = browserOf(world);
+    const routes = () =>
+      [...page.html("fileRoutes").matchAll(/sdc-hint">([^<]*)</g)].map(
+        (m) => m[1],
+      );
+    await flyFirst(world);
+    assert.deepEqual(routes(), ["Flown", "In the avionics", "Not in use"]);
+    await pilot.depart(EDAA);
+    browser.open();
+    await pilot.stand(5);
+    browser.shows(page);
+    browser.page.tapIn("flights", "data-flight", "1");
+    assert.match(browser.page.said("landed"), /^Landed at EDBB/);
+    assert.equal(page.said("landed"), "");
+    assert.deepEqual(browser.page.sent, []);
+    await pilot.stand(3);
+    assert.match(browser.page.said("landed"), /^Landed at EDBB/);
+    page.tapIn("flights", "data-flight", "1");
+    await pilot.stand(3);
+    browser.shows(page);
+
+    // The third starts where the second ends.
+    skyDemon.save(TOUR, { file: "Tour" });
+    await pilot.arrive(EDAA);
+    assert.match(browser.page.said("landed"), /^Landed at EDAA/);
+    await pilot.shutDown();
+    skyDemonConnect.log.told(NEXT(3));
+    assert.equal(g1000.loads, 3);
+    assert.deepEqual(routes(), ["Flown", "Flown", "In the avionics"]);
+    await pilot.stand(3);
+    browser.shows(page);
+  },
+
+  // A round trip turned back from early ends where it ends as planned, and
+  // isn't flown all the same; the whole of it is.
+  "two routes, the first a round trip": async (world) => {
+    const { pilot, skyDemon, skyDemonConnect, efb } = world;
+    const page = efb.open();
+    const first = () => /sdc-hint">([^<]*)</.exec(page.html("fileRoutes"))[1];
+    const plan = [route(EDAA, EDAA), route(EDAA, EDBB)];
+    skyDemon.save(plan, { file: "Round", ago: 3600 });
+    await pilot.prepare();
+    for (const [to, says] of [
+      [along(EDAA, 45, 3), "Not in use"],
+      [along(EDAA, 45, 6.5), "Flown"],
+    ]) {
+      await pilot.depart(to);
+      await pilot.flyTo(to);
+      await pilot.arrive(EDAA);
+      await pilot.shutDown();
+      skyDemonConnect.pick(2);
+      await pilot.stand(20);
+      assert.equal(first(), says);
+      skyDemonConnect.pick(1);
+      await pilot.stand(20);
+    }
+  },
+
   // The plan saved in SkyDemon with its last route selected: the routes
   // are flown in the plan's order all the same, also saved so in flight.
   "three routes, the last selected in SkyDemon": async (world) => {

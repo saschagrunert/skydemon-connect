@@ -603,6 +603,12 @@ Guide: [The flight summed up](efb.md#the-flight-summed-up).
     roll begins at the last 10 kt or less, or where it turned onto the runway;
     the centre line counts from 30 kt. It rotates where the nose is 2° above its
     lowest in the roll, flaps set or up as it lifts off.
+14. New block times make the flight summed up an earlier one: the latest 5
+    stay, with the pilot log as of the landing, until MSFS's flight ends or
+    restarts. Looking back ends with new block times, a takeoff or a landing.
+15. A file's route is `Flown` once you landed at its
+    [end](#words-used-on-this-page) following it and slowed down to taxi,
+    also as the file is saved again with the same route in its place.
 
 ### The stars
 

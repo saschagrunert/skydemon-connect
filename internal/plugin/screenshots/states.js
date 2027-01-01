@@ -539,6 +539,7 @@
         d && d.legs,
       );
       sender.measured.tick(sender.tracker, d);
+      sender.flightsFlown.look(d, t.log, t.live);
     }
     if (next) {
       withRoute(app, next.route, next.facs);
@@ -549,6 +550,7 @@
     sender.procedures.set(sender.planHeard().procedures);
     sender.log.set(t.log);
     sender.times.set(Object.assign({}, t.times));
+    sender.flightsFlown.look(d, t.log, t.live);
     sender.taxiing.look();
     withMetar(app, t.live);
     sender.live.set(t.live);
@@ -1835,6 +1837,27 @@
         );
         sender.refreshPage();
         view.toggle("points");
+      },
+    },
+    // At the stop, the engine started for the way back: a tap looks back at
+    // the flight there, whose pilot log has no more than its summary.
+    "looked-back": {
+      widths: TABLET,
+      simVars: AIRCRAFT,
+      async setup(app) {
+        const { sender, view } = app;
+        await sentAtStart(app);
+        landed(app, toEDFE(116, 8).concat({ off: true }), {
+          route: BACK,
+          facs: [FACILITIES[4], FACILITIES[2], FACILITIES[0]],
+        });
+        track(app, [
+          { "E:ZULU TIME": zulu(16, 30), "ENG COMBUSTION:1": 1 },
+          { "E:ZULU TIME": zulu(16, 30) + 1 },
+        ]);
+        sender.refreshPage();
+        view.pick("flight");
+        view.lookAt(1);
       },
     },
     // After four circuits without a route.
