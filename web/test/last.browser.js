@@ -146,7 +146,9 @@ browserTest(
   async ({ page, url }) => {
     await page.goto(url);
     await awake(page);
-    assert.match(await textOf(page.locator(".fine-print")), /last five/);
+    // Folded for everyone, from the first visit on.
+    const fine = page.locator(".who-sees");
+    assert.equal(await textOf(fine), "Files stay on this device What is sent");
     const file = { ...(await exampleFile(THERE)), saved: TODAY - 6 * DAY };
     await drop(page, file, CESSNA);
     await facts(page).waitFor();
@@ -166,9 +168,10 @@ browserTest(
     assert.equal(await headline(page).textContent(), "Your flights");
     assert.equal(await page.locator(".start .lead").count(), 0);
     assert.equal(await act(page, "example").count(), 0);
-    // Folded, for one who has read it.
-    const fine = page.locator(".fine-print");
-    assert.equal(await textOf(fine), "Files stay on this device What is sent");
+    assert.equal(
+      await textOf(page.locator(".fine-print")),
+      "Files stay on this device What is sent",
+    );
     await fine.locator("summary").getByText("What is sent").click();
     await fine.getByText("until you forget them").waitFor();
     await fine.locator("summary").getByText("What is sent").click();

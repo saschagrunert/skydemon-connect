@@ -304,38 +304,63 @@
               aircraft can be shared by itself, too.
             </p>
           </details>
-          <!-- Open for a pilot who is here for the first time, and closed by
-               page/start.js for one who was here before. -->
-          <details class="who-sees" open>
+          <!-- By who gets it and since when. docs/web.md has it in full. -->
+          <details class="who-sees">
             <summary>
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M6 11h12v9H6ZM8.5 11V7.5a3.5 3.5 0 0 1 7 0V11" /></svg
               ><span>Files stay on this device</span>
               <span class="what">What is sent</span>
             </summary>
-            <p>
+            <h2>
               Only when you <span class="by-mouse">click</span
-              ><span class="by-finger">tap</span>, SimBrief gets your user name,
-              or the flight with its aircraft, load and time, VATSIM the flight
-              plan, not who is aboard, and Navigraph Charts the route. For the
-              forecast, Open-Meteo gets your airfields and alternates, places
-              near the route, the altitudes and the time: first when you
-              <span class="by-mouse">click</span
-              ><span class="by-finger">tap</span>, from then on for each flight
-              you open, until you turn that off. With it, for a flight within 30
-              hours, metars.eu gets the codes of your airfields and alternates,
-              and of airports near them and your route. The chart on the map
-              comes from open flightmaps, by itself for each flight you open, so
-              that one can tell about where the flight goes. For NOTAMs, EasyVFR
-              gets the route and the day once you sign in there, from then on
-              for each flight you open, until you sign out, and knows you by
-              your account.
-            </p>
-            <p>
-              Your last five flights stay in this browser, as whole files, also
-              with names and weights of people, until you forget them. A link
-              you send holds the flight's file, with those names and weights.
-            </p>
+              ><span class="by-finger">tap</span>
+            </h2>
+            <dl>
+              <dt>SimBrief</dt>
+              <dd>
+                your user name, or the flight with its aircraft, load and time
+              </dd>
+              <dt>VATSIM</dt>
+              <dd>the flight plan, not who is aboard</dd>
+              <dt>Navigraph Charts</dt>
+              <dd>the route</dd>
+            </dl>
+            <h2>For each flight you open</h2>
+            <dl>
+              <dt>open flightmaps</dt>
+              <dd>
+                by itself, for the chart: the part you see, so about where the
+                flight goes
+              </dd>
+              <dt>Open-Meteo</dt>
+              <dd>
+                for the forecast, from the first you add until you turn that
+                off: your airfields and alternates, places near the route, the
+                altitudes and the time
+              </dd>
+              <dt>metars.eu</dt>
+              <dd>
+                with the forecast, for a flight within 30 hours: the codes of
+                your airfields and alternates, and of airports near them and
+                your route
+              </dd>
+              <dt>EasyVFR</dt>
+              <dd>
+                for NOTAMs, from your sign-in there until you sign out: the
+                route, the alternate and the day, with your account
+              </dd>
+            </dl>
+            <h2>Kept and shared</h2>
+            <dl>
+              <dt>This browser</dt>
+              <dd>
+                your last five flights, as whole files with names and weights of
+                people, until you forget them
+              </dd>
+              <dt>A link you send</dt>
+              <dd>the flight's file, with those names and weights</dd>
+            </dl>
           </details>
         </div>
         <p class="about">

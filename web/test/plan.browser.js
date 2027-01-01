@@ -1994,14 +1994,38 @@ browserTest(
         .join(" ")
         .replace(/\s+/g, " ");
     assert.match(await words(), /drop your files, from Documents, SkyDemon /);
-    assert.match(
-      await words(),
-      /Only when you click, SimBrief gets .* its aircraft, load and time, VATSIM the flight plan, not who is aboard, and Navigraph Charts the route\. For the forecast, Open-Meteo gets your airfields and alternates, places near the route, the altitudes and the time: first when you click, from then on for each flight you open, until you turn that off\. With it, for a flight within 30 hours, metars\.eu gets the codes of your airfields and alternates, and of airports near them and your route\. The chart on the map comes from open flightmaps, by itself for each flight you open, so that one can tell about where the flight goes\./,
-    );
-    assert.match(
-      await words(),
-      /A link you send holds the flight's file, with those names and weights\./,
-    );
+    // Folded, until it is asked for.
+    const sent = page.locator(".who-sees");
+    assert.equal(await textOf(sent), "Files stay on this device What is sent");
+    await sent.getByText("What is sent").click();
+    const gets = await sent
+      .locator("h2, dt, dd")
+      .evaluateAll((all) =>
+        all.map((one) => one.innerText.replace(/\s+/g, " ").trim()),
+      );
+    assert.deepEqual(gets, [
+      "Only when you click",
+      "SimBrief",
+      "your user name, or the flight with its aircraft, load and time",
+      "VATSIM",
+      "the flight plan, not who is aboard",
+      "Navigraph Charts",
+      "the route",
+      "For each flight you open",
+      "open flightmaps",
+      "by itself, for the chart: the part you see, so about where the flight goes",
+      "Open-Meteo",
+      "for the forecast, from the first you add until you turn that off: your airfields and alternates, places near the route, the altitudes and the time",
+      "metars.eu",
+      "with the forecast, for a flight within 30 hours: the codes of your airfields and alternates, and of airports near them and your route",
+      "EasyVFR",
+      "for NOTAMs, from your sign-in there until you sign out: the route, the alternate and the day, with your account",
+      "Kept and shared",
+      "This browser",
+      "your last five flights, as whole files with names and weights of people, until you forget them",
+      "A link you send",
+      "the flight's file, with those names and weights",
+    ]);
     assert.doesNotMatch(await words(), /Share/);
     assert.equal(
       await page
