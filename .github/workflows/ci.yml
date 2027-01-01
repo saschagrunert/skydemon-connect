@@ -128,7 +128,7 @@ jobs:
       # Codecov outage mustn't fail the weekly run. Nor for a release, see
       # workflow_call.
       - if: github.event_name != 'schedule' && !inputs.release
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           files: build/js-lcov.info
           flags: js
@@ -199,7 +199,7 @@ jobs:
           key: go-test-${{ runner.os }}-${{ hashFiles('go.mod') }}-${{ github.sha }}
       # Not weekly, nor for a release, as in js.
       - if: github.event_name != 'schedule' && !inputs.release
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           files: build/coverage.out
           flags: ${{ runner.os }}
