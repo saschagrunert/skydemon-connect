@@ -123,8 +123,18 @@ browserTest(
       await textOf(pane(page)),
       /0 to 154\.0 L, please\..*A weight in kg, please\./,
     );
+    await field(page, "Fuel in all tanks").fill("20 quarts");
+    await field(page, "Pilot").fill("180 stone");
+    await tap(page, "apply-loads");
+    assert.match(
+      await textOf(pane(page)),
+      /0 to 154\.0 L, please\..*A weight in kg, please\./,
+    );
+    // 75.7 L.
+    await field(page, "Fuel in all tanks").fill("20 gal");
+    await field(page, "Pilot").fill("176 lb");
+    assert.match(await tile(page, "Fuel"), /32\.6\sL above/);
     await field(page, "Fuel in all tanks").fill("95,5 L");
-    await field(page, "Pilot").fill("80");
     assert.match(await tile(page, "Fuel"), /52\.4\sL above/);
     await page.keyboard.press("Escape");
     await pane(page).waitFor({ state: "hidden" });

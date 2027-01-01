@@ -15,8 +15,7 @@ test("a figure is read as pilots type it", () => {
     95.5: 95.5,
     "95,5": 95.5,
     " 95 L ": 95,
-    "80kg": 80,
-    "12 gal.": 12,
+    "95 Liter": 95,
     "1,200": 1200,
     0: 0,
     ".5": 0.5,
@@ -27,8 +26,43 @@ test("a figure is read as pilots type it", () => {
     "1.2.3": null,
     9999: null,
   })) {
-    assert.equal(figureOf(text, 5000), want, text);
+    assert.equal(figureOf(text, 5000, "L"), want, text);
   }
+});
+
+test("a figure in another unit is made the field's, or refused", () => {
+  /** @type {[string, string, number | null][]} */
+  const all = [
+    ["40 L", "USG", 10.6],
+    ["12 gal.", "USG", 12],
+    ["12 gal", "L", 45.4],
+    ["12 US gal", "IG", 10],
+    ["12 U.S. gallons", "IG", 10],
+    ["12 Imp. gal", "L", 54.6],
+    ["12 imperial gallon", "L", 54.6],
+    ["12 gal", "IG", 12],
+    ["100 lbs", "L", 63],
+    ["36 kg", "L", 50],
+    ["180 lb", "kg", 81.6],
+    ["80kg", "kg", 80],
+    ["80 kilograms", "kg", 80],
+    // Nobody knows what a litre weighs there.
+    ["40 L", "kg", null],
+    ["40 quarts", "L", null],
+    ["40 galleys", "L", null],
+    ["gal", "L", null],
+  ];
+  for (const [text, unit, want] of all) {
+    const each = unit === "L" ? 0.72 : 0;
+    assert.equal(figureOf(text, 5000, unit, each), want, `${text}, ${unit}`);
+  }
+  assert.equal(figureOf("36 kg", 5000, "L", 0), null);
+  // 24.494 kg, rounded once.
+  assert.equal(figureOf("54 lb", 9999, "kg", 1, Math.round), 24);
+  // 40.7 gal are 154.1 L.
+  assert.equal(figureOf("40.7 gal", 154, "L"), 154);
+  assert.equal(figureOf("40.8 gal", 154, "L"), null);
+  assert.equal(figureOf("154.1", 154, "L"), null);
 });
 
 test("too much weight says what has to go", () => {
