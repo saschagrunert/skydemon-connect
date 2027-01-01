@@ -1,16 +1,18 @@
 /**
  * The sheet a flight leaves the page by, but to SimBrief and SkyDemon: as a
- * link to this page, which holds all of it, and as a flight plan for VATSIM
- * or any other network.
+ * link to this page, which holds all of it and of its trip, and as a flight
+ * plan for VATSIM or any other network.
  */
 
 /**
  * @import {
  *   Flight,
  *   FlightPlan,
+ *   PartialPicks,
  *   Plan,
  *   Problem,
  *   SentFlight,
+ *   Trip,
  * } from "../planner.d.ts"
  */
 /** @import { App } from "./types.d.ts" */
@@ -19,11 +21,12 @@
 import { toClipboard } from "./copy.js";
 import { h } from "./dom.js";
 import { shownOf } from "./lengthform.js";
+import { titleOf } from "./lastwords.js";
 import { linkOf } from "./link.js";
 import { button, dot, nb, tick } from "./parts.js";
-import { picksOf } from "./picks.js";
+import { flightOf, picksOf, tripOf } from "./picks.js";
 import { CallError } from "./planner.js";
-import { clock, listed, weight, zulu, zuluOfDay } from "./text.js";
+import { clock, counted, listed, weight, zulu, zuluOfDay } from "./text.js";
 
 const LABEL = "Send or file";
 
@@ -153,27 +156,44 @@ function copyWords(what, before, after) {
 
 // ---- As a link
 
+/** The most characters of a link: Safari on an iPhone cuts one pasted there. */
+const LONGEST = 8192;
+
 /**
- * The flight as a link, below who and what is in it: anybody who has it sees
- * that.
+ * A flight, or all of its trip, as a link, null where it can't be one.
+ *
+ * @param {App} app
+ * @param {string} flight Flight.id
+ * @param {Trip | null} trip
+ * @param {Record<string, PartialPicks>} picks by Flight.id
+ */
+function linkTo({ planner }, flight, trip, picks) {
+  const made = answerOr(
+    () => planner?.make("send", { flight, trip: trip?.id ?? "", picks }),
+    "changed",
+  );
+  return made ? { sent: made.answer, url: linkOf(made.bytes) } : null;
+}
+
+/**
+ * The flight as a link, with the others of its trip where they fit in, below
+ * who and what is in it: anybody who has it sees that.
  *
  * @param {App} app
  * @param {Flight} flight
  * @param {Plan} plan
  */
 function linkPart(app, flight, plan) {
-  const made = answerOr(
-    () =>
-      app.planner?.make("send", {
-        flight: flight.id,
-        picks: picksOf(plan),
-        fields: null,
-        goingOnKg: null,
-        air: null,
-        now: Date.now(),
-      }),
-    "changed",
+  const { list } = app.state;
+  const trip = tripOf(list, flight.id);
+  const ids = trip?.flights ?? [flight.id];
+  const picks = Object.fromEntries(
+    ids.map((id) => [id, app.flightState(id).picks]),
   );
+  picks[flight.id] = picksOf(plan);
+  const all = trip && linkTo(app, flight.id, trip, picks);
+  const isAll = all !== null && all.url.length <= LONGEST;
+  const made = isAll ? all : linkTo(app, flight.id, null, picks);
   if (!made) {
     return h(
       "p",
@@ -182,27 +202,43 @@ function linkPart(app, flight, plan) {
       "This flight can't be sent as a link.",
     );
   }
-  const url = linkOf(made.bytes);
+  const { sent, url } = made;
+  const title = isAll
+    ? titleOf({
+        flights: ids
+          .flatMap((id) => flightOf(list, id) ?? [])
+          .map(({ title, from, to }) => ({ title, from: from.id, to: to.id })),
+      })
+    : flight.title;
+  const small = isAll ? counted(sent.flights, "flight") : "";
   const { touch } = app.room;
   const canShare = touch && "share" in navigator;
   return h(
     "section",
     null,
-    seenPart(made.answer),
+    seenPart(sent),
+    trip &&
+      !isAll &&
+      h(
+        "p",
+        { class: "fine look" },
+        dot(),
+        `Only ${flight.title}: the ${ids.length} flights can't go in one link.`,
+      ),
     canShare &&
       button(
         "share-link",
         "Send as a link",
-        () => void share(app, flight.title, url),
-        { main: true },
+        () => void share(app, title, url),
+        { main: true, small },
       ),
     button(
       "copy-link",
       copyWords("link", "Copy the link", "Link copied"),
       () => void copy(app, "link", url, "Link copied"),
-      { main: !canShare },
+      { main: !canShare, small: canShare ? "" : small },
     ),
-    !made.answer.wholeAircraft &&
+    !sent.wholeAircraft &&
       h("p", { class: "fine" }, "It goes without the aircraft's figures."),
   );
 }
@@ -233,10 +269,16 @@ async function share(app, title, url) {
  *
  * @param {SentFlight} sent
  */
-function seenPart({ aboard, registration }) {
-  if (aboard.length === 0 && registration === "") {
+function seenPart({ flights, aboard, registrations }) {
+  if (aboard.length === 0 && registrations.length === 0) {
     return null;
   }
+  const what =
+    flights === 1
+      ? "the flight"
+      : flights === 2
+        ? "both flights"
+        : `all ${flights} flights`;
   return h(
     "div",
     { class: "seen" },
@@ -244,12 +286,12 @@ function seenPart({ aboard, registration }) {
       "p",
       null,
       dot(),
-      h("span", null, "Whoever has the link sees the flight, with:"),
+      h("span", null, `Whoever has the link sees ${what}, with:`),
     ),
     h(
       "ul",
       null,
-      registration && h("li", null, nb(registration)),
+      registrations.map((name) => h("li", null, nb(name))),
       aboard.map(({ name, kg }) =>
         h("li", null, h("bdi", null, name), " ", h("b", null, weight(kg))),
       ),
@@ -279,11 +321,19 @@ function planPart(app, flight, plan) {
       "no-callsign",
     );
   const made = ask();
+  // Above it may be all of a trip.
+  const heading = h(
+    "h3",
+    null,
+    tripOf(app.state.list, flight.id)
+      ? ["Flight plan of ", nb(flight.title)]
+      : "Flight plan",
+  );
   if (!made) {
     return h(
       "section",
       null,
-      h("h3", null, "Flight plan"),
+      heading,
       h(
         "p",
         { class: "fine look" },
@@ -295,7 +345,7 @@ function planPart(app, flight, plan) {
   return h(
     "section",
     null,
-    h("h3", null, "Flight plan"),
+    heading,
     made.vatsim === null
       ? h(
           "p",

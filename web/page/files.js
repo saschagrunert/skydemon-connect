@@ -191,6 +191,8 @@ export function watchDrops(app) {
  *   takes them back
  * @property {boolean} [isLinked] whether they came by a link: what they take
  *   the place of is told as the tab is kept
+ * @property {number} [shown] which of their flights to show, from 1, 0 or
+ *   missing where that isn't said
  */
 
 /**
@@ -296,11 +298,15 @@ export function showOpened(app, opening, asked = {}) {
   const versions = isTold ? newVersions(app, older) : null;
 
   // As they are with all of them open: a file's flight may be another's.
-  const now = opened.flatMap(
-    ({ file }) => state.list.files.find(({ id }) => id === file.id) ?? [],
+  const now = openOf(
+    app,
+    opened.map(({ file }) => file.id),
   );
   const flights = now.flatMap((file) => file.flights);
-  const flight = flights.find((id) => id === state.flight) ?? flights[0];
+  const flight =
+    flights[(asked.shown ?? 0) - 1] ??
+    flights.find((id) => id === state.flight) ??
+    flights[0];
   const aircraft = now.find((file) => file.aircraft !== null)?.aircraft ?? "";
   const isStaying =
     !asked.forAircraft &&
@@ -329,6 +335,15 @@ export function showOpened(app, opening, asked = {}) {
     app.go("aircraft", { aircraft, notice });
   }
 }
+
+/**
+ * The open ones of some files, as the page lists them now.
+ *
+ * @param {App} app
+ * @param {string[]} files OpenFile.id of each
+ */
+export const openOf = ({ state: { list } }, files) =>
+  files.flatMap((file) => list.files.find(({ id }) => id === file) ?? []);
 
 /**
  * Whether the page stays with the flight shown, as what was opened is for

@@ -502,22 +502,25 @@ From then on: **Save file** here, then your shortcut.
 **Send as a link**, or **Copy the link**, makes a link that holds the flight
 as you picked it: open it on your PC, or give it to another pilot. It opens in
 the planner of whoever has it, with the names of the waypoints and with the
-aircraft, where you have that open or kept. Nothing of it is kept there
-[until they tap **Keep**](#from-the-share-sheet). The forecast and the
-aircraft's checklists aren't in it. An iPhone or iPad opens such a link from
-iOS or iPadOS 16.4 on.
+aircraft, where you have that open or kept. Of a trip it holds all flights, and
+opens on the one you sent it from; other flights never go along. Nothing of it
+is kept there [until they tap **Keep**](#from-the-share-sheet). The forecast
+and the aircraft's checklists aren't in it. An iPhone or iPad opens such a link
+from iOS or iPadOS 16.4 on.
 
 **Whoever has the link sees who is aboard:** the names and the weights in the
 route, and the aircraft's registration. The page lists them above the button.
 To send a flight without them, change them first, [here](#change-the-loading)
 or in SkyDemon. Nothing is uploaded, so a link can't be taken back either. It
 is long, some 2,000 characters for the example: an app that cuts it breaks it,
-and the page then says so.
+and the page then says so. Of a trip too long for one link, over 8,192
+characters, only the flight shown is sent: the page says that above the button.
 
 ### File it
 
 - **File on VATSIM** opens VATSIM's form, filled in with the flight as you
-  picked it, also with a way back. Log in there, check it, and press File.
+  picked it, also with a way back: of a trip the one shown. Log in there, check
+  it, and press File.
 - **Copy the ICAO flight plan** copies the same as an ICAO message, for
   [IVAO and other networks](flight-plans.md#filing-on-ivao-and-other-networks).
   Type in the endurance and the people aboard there: the button names them

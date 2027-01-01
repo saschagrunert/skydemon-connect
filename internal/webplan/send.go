@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"compress/flate"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -25,53 +26,336 @@ const checklistsMark = "<!-- SkyDemonConnect: checklists -->"
 
 // send answers send: a zip of the route as picked, whole and alone, so that it
 // opens where neither its aircraft nor its file's other routes are, and of a
-// .gpx with the names of its points that another device can't know.
-func (p *Planner) send(arg FlightArg) (SentFlight, []byte, error) {
-	file, data, err := p.skydemon(arg)
+// .gpx with the names of its points that another device can't know. Of a trip
+// it is all its flights, which open there as that trip, see onTheirOwn and
+// together.
+func (p *Planner) send(arg SendArg) (SentFlight, []byte, error) {
+	picks, err := p.picksToSend(&arg)
 	if err != nil {
 		return SentFlight{}, nil, err
 	}
 
-	// The same in any air, as in skydemon.
-	picked, err := p.pickOf(arg.Flight, arg.Picks, nil)
+	files, whole, err := onTheirOwn(picks)
 	if err != nil {
 		return SentFlight{}, nil, err
 	}
 
-	r := picked.Route
+	note := ""
+
+	if len(picks) > 1 {
+		files, err = together(picks, files)
+		if err != nil {
+			return SentFlight{}, nil, err
+		}
+
+		note = shownNote(picks, arg.Flight)
+	}
+
+	if names := p.namesToSend(picks); len(names) > 0 {
+		files = append(files, zipped{
+			Name: strings.TrimSuffix(files[0].Name, routeExt) + namesExt, Data: gpxOf(names),
+		})
+	}
+
+	out := SentFlight{
+		Flights: len(picks), Aboard: nil, Registrations: nil, WholeAircraft: whole,
+	}
+	for _, one := range picks {
+		out.add(one)
+	}
+
+	data, err := zipOf(files, note)
+
+	return out, data, err
+}
+
+// picksToSend are the flights to send as picked: that of arg, or those of its
+// trip in the order flown, one that is there twice as often.
+func (p *Planner) picksToSend(arg *SendArg) ([]*pick, error) {
+	if arg.Trip == "" {
+		// The same in any air, as in skydemon.
+		one, err := p.pickOf(arg.Flight, arg.Picks[arg.Flight], nil)
+
+		return []*pick{one}, err
+	}
+
+	i := slices.IndexFunc(p.trips, func(j journey) bool {
+		return j.Head.ID == arg.Trip && slices.Contains(j.Head.Flights, arg.Flight)
+	})
+	if i < 0 {
+		return nil, problem(ProblemGone, "trip "+arg.Trip)
+	}
+
+	stops := p.trips[i].Stops
+
+	out := make([]*pick, 0, len(stops))
+	for _, one := range stops {
+		out = append(out, one.pick(arg.Picks[one.Flight.Head.ID]))
+	}
+
+	return out, nil
+}
+
+// onTheirOwn are the files of picks, one of each, and whether all have their
+// aircraft whole.
+func onTheirOwn(picks []*pick) ([]zipped, bool, error) {
+	files, whole := make([]zipped, 0, len(picks)), true
+
+	for _, one := range picks {
+		file, data, err := one.toSend()
+		if err != nil {
+			return nil, false, err
+		}
+
+		files = append(files, zipped{Name: file.Name, Data: data})
+		whole = whole && file.WholeAircraft
+	}
+
+	return files, whole, nil
+}
+
+// toSend is the file of k with its route alone.
+func (k *pick) toSend() (SkyDemonFile, []byte, error) {
+	file, data, err := k.skydemon()
+	if err != nil {
+		return SkyDemonFile{}, nil, err
+	}
+
+	r := k.Route
 	switch {
 	case file.Same && (!file.WholeAircraft || r.File.Head.Routes > 1):
-		data, file.WholeAircraft, err = picked.alone()
+		data, file.WholeAircraft, err = k.alone()
 	case r.File.Direct:
 		// Who gets it has to know, too, that nobody looked at its airspace.
 		data, err = asDirectLine(data)
 	}
 
 	if err != nil {
-		return SentFlight{}, nil, err
-	}
-
-	out := SentFlight{
-		Aboard:        picked.aboard(),
-		Registration:  picked.asRoute().Aircraft.Registration,
-		WholeAircraft: file.WholeAircraft,
+		return SkyDemonFile{}, nil, err
 	}
 
 	data, err = withoutChecklists(data)
+
+	return file, data, err
+}
+
+// together are the files of a trip of picks, each of one of them: one file of
+// them all where they have the same aircraft, as that is most of each. It is an
+// error where they wouldn't open as this trip.
+func together(picks []*pick, files []zipped) ([]zipped, error) {
+	one, err := inOneFile(picks, files)
 	if err != nil {
-		return SentFlight{}, nil, err
+		return nil, err
 	}
 
-	files := []zipped{{Name: file.Name, Data: data}}
-	if names := p.namesToSend(r); len(names) > 0 {
-		files = append(files, zipped{
-			Name: strings.TrimSuffix(file.Name, routeExt) + namesExt, Data: gpxOf(names),
+	if one != nil {
+		files = []zipped{*one}
+	} else {
+		files = namedApart(files)
+	}
+
+	if !opensAs(files, picks) {
+		return nil, problem(ProblemChanged, errNoTrip.Error())
+	}
+
+	return files, nil
+}
+
+// inOneFile is one file of the files of picks, nil where they have to be files
+// of their own.
+func inOneFile(picks []*pick, files []zipped) (*zipped, error) {
+	if areTheirFile(picks) {
+		file := picks[0].Route.File
+		data, err := withoutChecklists(file.Data)
+
+		return &zipped{Name: fileName(baseName(file.Head.Name), "", routeExt), Data: data}, err
+	}
+
+	name := tripName(picks)
+	if name == "" || !areAlike(files) {
+		return nil, nil //nolint:nilnil // see above
+	}
+
+	last := ""
+	if strings.Contains(files[0].Name, simOnly) {
+		last = simOnly
+	}
+
+	data, err := joined(files)
+
+	return &zipped{Name: fileName(name, last, routeExt), Data: data}, err
+}
+
+var errNoTrip = errors.New("its flights don't open as a trip")
+
+// areTheirFile reports whether picks are all the routes of their file, whole
+// and with nothing picked otherwise: sent as it is, it is the same file where
+// it is open or kept.
+func areTheirFile(picks []*pick) bool {
+	file := picks[0].Route.File
+	if file.Craft == nil || file.Head.Routes != len(picks) {
+		return false
+	}
+
+	for i, one := range picks {
+		if one.Route.File != file || one.Route.Route.Number != i+1 || !one.asOpened(one.wanted()) {
+			return false
+		}
+	}
+
+	return true
+}
+
+// areAlike reports whether files, each of one route, are the same but for that.
+func areAlike(files []zipped) bool {
+	var first string
+
+	for i, file := range files {
+		doc, err := readDocument(file.Data)
+		if err != nil || len(doc.routes()) != 1 {
+			return false
+		}
+
+		if i == 0 {
+			first = doc.aroundRoutes()
+		} else if doc.aroundRoutes() != first {
+			return false
+		}
+	}
+
+	return true
+}
+
+// joined is a file with the route of each of files, which are alike, in their
+// order, as SkyDemon saves several. It opens the first of them.
+func joined(files []zipped) ([]byte, error) {
+	first, err := readDocument(files[0].Data)
+	if err != nil {
+		return nil, err
+	}
+
+	own := first.routes()[0]
+
+	var edits []edit
+
+	for _, file := range files[1:] {
+		doc, err := readDocument(file.Data)
+		if err != nil {
+			return nil, err
+		}
+
+		one := doc.routes()[0]
+		text := string(doc.cut(one))
+
+		if one.Name == primaryElement {
+			end := strings.LastIndex(text, primaryElement)
+			text = text[:end] + routeElement + text[end+len(primaryElement):]
+			text = strings.Replace(text, primaryElement, routeElement, 1)
+		}
+
+		edits = append(edits, edit{From: own.To, To: own.To, Text: first.before(own) + text})
+	}
+
+	return first.with(edits)
+}
+
+// aroundRoutes is what all routes of d share: their aircraft, and whether they
+// are direct lines.
+func (d *document) aroundRoutes() string {
+	var b strings.Builder
+	for _, e := range d.root.all(aircraftElement, referenceElement) {
+		b.Write(d.cut(e))
+	}
+
+	if _, direct, _ := d.readMark(); direct {
+		b.WriteString(markDirectLine)
+	}
+
+	return b.String()
+}
+
+// tripName is what to call a file of all flights of picks: by their airfields,
+// e.g. "EDKB-EDFE-EDKB", else as the file they are of. It is "" for those of
+// several without codes, whose files name them.
+func tripName(picks []*pick) string {
+	file := picks[0].Route.File
+	fields := append(make([]string, 0, 1+len(picks)), picks[0].Flight.Head.From.ID)
+	areCoded, areOfOne := true, true
+
+	for _, one := range picks {
+		head := &one.Flight.Head
+		fields = append(fields, head.To.ID)
+		areCoded = areCoded && head.From.Coded && head.To.Coded
+		areOfOne = areOfOne && one.Route.File == file
+	}
+
+	switch {
+	case areCoded:
+		return strings.Join(fields, "-")
+	case areOfOne:
+		return strings.ReplaceAll(baseName(file.Head.Name), simOnly, "")
+	}
+
+	return ""
+}
+
+// namedApart are files with a number in the names of those called as one before.
+func namedApart(files []zipped) []zipped {
+	out := make([]zipped, 0, len(files))
+
+	for _, file := range files {
+		base := strings.TrimSuffix(file.Name, routeExt)
+		isTaken := func(o zipped) bool { return o.Name == file.Name }
+
+		for n := 2; slices.ContainsFunc(out, isTaken); n++ {
+			file.Name = base + " " + strconv.Itoa(n) + routeExt
+		}
+
+		out = append(out, file)
+	}
+
+	return out
+}
+
+// opensAs reports whether files open as one trip of picks where nothing else
+// is open.
+func opensAs(files []zipped, picks []*pick) bool {
+	there := New("")
+
+	for _, file := range files {
+		_, err := there.openData(file.Name, file.Data)
+		if err != nil {
+			return false
+		}
+	}
+
+	return len(there.trips) == 1 &&
+		slices.EqualFunc(there.trips[0].Stops, picks, func(s stop, k *pick) bool {
+			return slices.Equal(s.Route.Route.Points, k.asRoute().Points)
 		})
+}
+
+// shownNote is which of picks is of the flight, from 1, for the page that opens
+// them to show that first, see shownIn of link.js.
+func shownNote(picks []*pick, flight string) string {
+	return strconv.Itoa(1 + slices.IndexFunc(picks, func(k *pick) bool {
+		return k.Flight.Head.ID == flight
+	}))
+}
+
+// add has s tell who and what is in picked, as its file has them, each once.
+func (s *SentFlight) add(picked *pick) {
+	for _, l := range picked.Loads {
+		one := Load{Name: l.Name, Kg: whole(l.Amount)}
+		if isPayload(l) && !slices.Contains(s.Aboard, one) {
+			s.Aboard = append(s.Aboard, one)
+		}
 	}
 
-	data, err = zipOf(files)
-
-	return out, data, err
+	name := picked.asRoute().Aircraft.Registration
+	if name != "" && !slices.Contains(s.Registrations, name) {
+		s.Registrations = append(s.Registrations, name)
+	}
 }
 
 // withoutChecklists is data, a .flightplan, with checklistsMark in the place of
@@ -179,19 +463,6 @@ func (p *Planner) checklistsOf(name string, c *craft) []string {
 	return nil
 }
 
-// aboard are the people and the baggage of k, as its file has them.
-func (k *pick) aboard() []Load {
-	var out []Load
-
-	for _, l := range k.Loads {
-		if isPayload(l) {
-			out = append(out, Load{Name: l.Name, Kg: whole(l.Amount)})
-		}
-	}
-
-	return out
-}
-
 // alone is the file of k's route, which is as the pilot has it, with this route
 // alone and with its aircraft where that is known, and whether it is in it.
 func (k *pick) alone() ([]byte, bool, error) {
@@ -210,10 +481,25 @@ func (k *pick) alone() ([]byte, bool, error) {
 	return k.Route.Data, false, nil
 }
 
-// namesToSend are the names of r's points and alternates as shown here, as a
+// namesToSend are the names of the points of picks, each once, see namesOfRoute.
+func (p *Planner) namesToSend(picks []*pick) []gpxPoint {
+	var out []gpxPoint
+
+	for _, one := range picks {
+		for _, name := range p.namesOfRoute(one.Route) {
+			if !slices.Contains(out, name) {
+				out = append(out, name)
+			}
+		}
+	}
+
+	return out
+}
+
+// namesOfRoute are the names of r's points and alternates as shown here, as a
 // .gpx of SkyDemon's has them, without those of the airfields, the radio aids
 // and the towns every page knows, see everywhere.
-func (p *Planner) namesToSend(r *planned) []gpxPoint {
+func (p *Planner) namesOfRoute(r *planned) []gpxPoint {
 	var (
 		out []gpxPoint
 		// What a SimBrief plan calls them itself, which its route can't.
@@ -309,8 +595,8 @@ type zipped struct {
 	Data []byte
 }
 
-// zipOf is a zip of files, as small as it gets.
-func zipOf(files []zipped) ([]byte, error) {
+// zipOf is a zip of files with the note, "" for none, as small as it gets.
+func zipOf(files []zipped, note string) ([]byte, error) {
 	var b bytes.Buffer
 
 	w := zip.NewWriter(&b)
@@ -330,7 +616,12 @@ func zipOf(files []zipped) ([]byte, error) {
 		}
 	}
 
-	err := w.Close()
+	err := w.SetComment(note)
+	if err != nil {
+		return nil, fmt.Errorf("note of the zip: %w", err)
+	}
+
+	err = w.Close()
 	if err != nil {
 		return nil, fmt.Errorf("end the zip: %w", err)
 	}

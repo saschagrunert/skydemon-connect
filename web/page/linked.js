@@ -11,7 +11,7 @@
 /** @import { Allowance } from "./store.js" */
 /** @import { App, LastFlight, Notice, Source } from "./types.d.ts" */
 
-import { newVersions, openingOf, showOpened } from "./files.js";
+import { newVersions, openOf, openingOf, showOpened } from "./files.js";
 import { MOST } from "./fetch.js";
 import { settleTaps } from "./frame.js";
 import { newerInTab } from "./keep.js";
@@ -27,7 +27,7 @@ import {
 } from "./last.js";
 import { keptLast, missLast, wholeOf } from "./lastkept.js";
 import { titleOf } from "./lastwords.js";
-import { filesOf, notWhole } from "./link.js";
+import { filesOf, notWhole, shownIn } from "./link.js";
 import { nb } from "./parts.js";
 import {
   dropTab,
@@ -40,10 +40,16 @@ import {
 import { counted } from "./text.js";
 
 /**
+ * A link's files, and which of their flights to show, see shownIn of link.js.
+ *
+ * @typedef {{ sources: Source[], shown: number }} Brought
+ */
+
+/**
  * What the pilot is asked about, null for nothing: a link's files, or one of
  * the last flights.
  *
- * @type {{ sources: Source[] } | { last: LastFlight } | null}
+ * @type {Brought | { last: LastFlight } | null}
  */
 let waiting = null;
 /** Whether a link is being opened. */
@@ -80,17 +86,21 @@ export const isLinkComing = () => links > 0;
  */
 export function openLinked(app, hash) {
   let sources = /** @type {Source[]} */ ([]);
+  let shown = 0;
   /** @type {unknown} */
   let wrong;
   try {
     sources = filesOf(hash);
+    shown = shownIn(hash);
   } catch (error) {
     wrong = error;
   }
   app.closeSheet();
   if (sources.length > 0) {
     links++;
-    void inTurn(app, () => open(app, sources, false).finally(() => links--));
+    void inTurn(app, () =>
+      open(app, { sources, shown }, false).finally(() => links--),
+    );
   } else {
     app.tell(notWhole(hash, wrong));
   }
@@ -98,10 +108,10 @@ export function openLinked(app, hash) {
 
 /**
  * @param {App} app
- * @param {Source[]} sources
+ * @param {Brought} link
  * @param {boolean} isAsked whether the pilot said that they are to be opened
  */
-async function open(app, sources, isAsked) {
+async function open(app, { sources, shown }, isAsked) {
   const busy = openingOf(sources);
   waiting = null;
   isOpening = true;
@@ -124,17 +134,15 @@ async function open(app, sources, isAsked) {
     app.wait("");
   }
   if (already) {
-    const { flights } = app.state.list;
-    const flight = flights.find(({ routes }) =>
-      routes.some(({ file }) => already.includes(file)),
-    );
-    app.go(flight ? "plan" : "aircraft", flight && { flight: flight.id });
+    const flights = openOf(app, already).flatMap((file) => file.flights);
+    const flight = flights[shown - 1] ?? flights[0];
+    app.go(flight ? "plan" : "aircraft", flight ? { flight } : undefined);
   } else if (opening === null) {
-    ask(app, { sources });
+    ask(app, { sources, shown });
   } else if (opening) {
     app.state.notice = null;
     namesBefore = await namesOf(sources);
-    showOpened(app, opening, { isLinked: true });
+    showOpened(app, opening, { isLinked: true, shown });
   }
 }
 
@@ -401,8 +409,8 @@ function question(app, what) {
             if (waiting && "last" in waiting) {
               void leaveFor(app, waiting.last);
             } else if (waiting) {
-              const { sources } = waiting;
-              void inTurn(app, () => open(app, sources, true));
+              const link = waiting;
+              void inTurn(app, () => open(app, link, true));
             }
           },
         },

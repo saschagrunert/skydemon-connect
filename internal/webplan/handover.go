@@ -17,13 +17,18 @@ func (p *Planner) skydemon(arg FlightArg) (SkyDemonFile, []byte, error) {
 		return SkyDemonFile{}, nil, err
 	}
 
-	r, want := picked.Route, picked.wanted()
-	same := picked.asOpened(want)
+	return picked.skydemon()
+}
+
+// skydemon is k as a file for SkyDemon, see Planner.skydemon.
+func (k *pick) skydemon() (SkyDemonFile, []byte, error) {
+	r, want := k.Route, k.wanted()
+	same := k.asOpened(want)
 	out := SkyDemonFile{
 		Name:          fileName(baseName(r.File.Head.Name), "", routeExt),
 		Same:          same,
 		WholeAircraft: r.Head.Aircraft.From != nil && *r.Head.Aircraft.From == AircraftFromRoute,
-		SimulatorOnly: r.simulatorOnly() || picked.Craft != nil && picked.Craft.Head.SimulatorOnly,
+		SimulatorOnly: r.simulatorOnly() || k.Craft != nil && k.Craft.Head.SimulatorOnly,
 	}
 
 	if same {
@@ -40,7 +45,7 @@ func (p *Planner) skydemon(arg FlightArg) (SkyDemonFile, []byte, error) {
 	}
 
 	out.WholeAircraft = whole
-	out.Name = picked.fileName(out.SimulatorOnly)
+	out.Name = k.fileName(out.SimulatorOnly)
 
 	return out, data, nil
 }

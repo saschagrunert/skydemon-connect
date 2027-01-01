@@ -9,8 +9,9 @@ import { deflateRawSync } from "node:zlib";
  * at the end does.
  *
  * @param {{ name: string, buffer: Buffer, isStored?: boolean, size?: number }[]} files
+ * @param {string} [comment] what the page says by it, see shownIn of link.js
  */
-export function zipOf(files) {
+export function zipOf(files, comment = "") {
   const parts = [];
   const list = [];
   let at = 0;
@@ -48,8 +49,11 @@ export function zipOf(files) {
   end.writeUInt16LE(files.length, 10);
   end.writeUInt32LE(all.length, 12);
   end.writeUInt32LE(at, 16);
-  return Buffer.concat([...parts, all, end]);
+  const note = Buffer.from(comment);
+  end.writeUInt16LE(note.length, 20);
+  return Buffer.concat([...parts, all, end, note]);
 }
 
 /** What stands behind the page's address for these files. */
-export const linkTo = (files) => "#open=" + zipOf(files).toString("base64");
+export const linkTo = (files, comment = "") =>
+  "#open=" + zipOf(files, comment).toString("base64");

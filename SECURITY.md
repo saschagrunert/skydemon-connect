@@ -730,11 +730,11 @@ ask it for anything.
   for you, but for what you forget there. Before, it says which of your
   flights, aircraft and names of waypoints **Keep** replaces.
 - **What a link you send holds.** **Send or file** makes such a link of a
-  flight: its route's file whole, so with the names and weights of the people
-  in it, and the aircraft with its registration, and the names of its
-  waypoints. The page lists the people, their weights and the registration
+  flight, or of all flights of its trip: each route whole, so with the names
+  and weights of the people in it, and the aircraft with its registration, and
+  the names of its waypoints. The page lists the people, their weights and the registration
   before you send it. The link isn't encrypted and has no end: whoever gets it,
-  and each service it is sent by, can read the flight. The page itself uploads
+  and each service it is sent by, can read the flights. The page itself uploads
   nothing of it.
 - **What may run in it.** The page's policy (Content-Security-Policy) lets it
   run only script files of its own site, its service worker among them, none

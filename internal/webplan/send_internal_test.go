@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"io"
 	"os"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -17,7 +18,33 @@ import (
 func sendFlight(t *testing.T, p *Planner, index int, picks Picks) (SentFlight, *Planner) {
 	t.Helper()
 
-	said, data, err := p.send(FlightArg{Flight: p.flights[index].Head.ID, Picks: picks})
+	id := p.flights[index].Head.ID
+	said, there, _ := sendBy(
+		t,
+		p,
+		SendArg{Flight: id, Trip: "", Picks: map[string]Picks{id: picks}},
+	)
+
+	return said, there
+}
+
+// sendTrip is p's first trip as picked, sent from its flight at index, opened
+// by another planner, with what the page says of it and the zip's comment.
+func sendTrip(
+	t *testing.T, p *Planner, index int, picks map[string]Picks,
+) (SentFlight, *Planner, string) {
+	t.Helper()
+
+	trip := p.trips[0].Head
+
+	return sendBy(t, p, SendArg{Flight: trip.Flights[index], Trip: trip.ID, Picks: picks})
+}
+
+// sendBy is what arg sends, opened as sendFlight does, and the zip's comment.
+func sendBy(t *testing.T, p *Planner, arg SendArg) (SentFlight, *Planner, string) {
+	t.Helper()
+
+	said, data, err := p.send(arg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +75,7 @@ func sendFlight(t *testing.T, p *Planner, index int, picks Picks) (SentFlight, *
 		}
 	}
 
-	return said, there
+	return said, there, files.Comment
 }
 
 // flownText is what the page shows of p's flight at index as picked, for one
@@ -89,7 +116,7 @@ func TestSend(t *testing.T) {
 	}{
 		{
 			why: "as planned", files: []opening{{Name: exampleFile}},
-			want: SentFlight{Aboard: aboard, Registration: "D-EXXX", WholeAircraft: true},
+			want: SentFlight{Flights: 1, Aboard: aboard, Registrations: []string{"D-EXXX"}, WholeAircraft: true},
 		},
 		{
 			why:   "picked otherwise",
@@ -97,14 +124,14 @@ func TestSend(t *testing.T) {
 			picks: func(p *Planner) Picks {
 				return Picks{Altitude: "6500", Aircraft: craftNamed(t, p, "D-EYYY").Head.ID}
 			},
-			want: SentFlight{Aboard: aboard, Registration: "D-EYYY", WholeAircraft: true},
+			want: SentFlight{Flights: 1, Aboard: aboard, Registrations: []string{"D-EYYY"}, WholeAircraft: true},
 		},
 		{
 			// Of the flight's other routes only the picked one is told.
 			why:   "another route",
 			files: []opening{{Name: exampleFile}, {Name: exampleRhine}},
 			picks: func(p *Planner) Picks { return Picks{Route: rowsFor(t, p, 0, QuestionRoute, Picks{})[1].ID} },
-			want:  SentFlight{Aboard: aboard, Registration: "D-EXXX", WholeAircraft: true},
+			want:  SentFlight{Flights: 1, Aboard: aboard, Registrations: []string{"D-EXXX"}, WholeAircraft: true},
 		},
 	} {
 		t.Run(tc.why, func(t *testing.T) {
@@ -118,9 +145,7 @@ func TestSend(t *testing.T) {
 			}
 
 			said, there := sendFlight(t, p, tc.flight, picks)
-			if !slices.Equal(said.Aboard, tc.want.Aboard) ||
-				said.Registration != tc.want.Registration ||
-				said.WholeAircraft != tc.want.WholeAircraft {
+			if !reflect.DeepEqual(said, tc.want) {
 				t.Errorf("%+v", said)
 			}
 
@@ -154,7 +179,7 @@ func TestSendAircraft(t *testing.T) {
 	testOpen(t, p, lone.Name, bare)
 
 	said, there := sendFlight(t, p, 0, Picks{})
-	if said.WholeAircraft || said.Registration != "D-EXXX" ||
+	if said.WholeAircraft || !slices.Equal(said.Registrations, []string{"D-EXXX"}) ||
 		there.files[0].Routes[0].Craft != nil {
 		t.Errorf("without its aircraft: %+v", said)
 	}
@@ -193,7 +218,7 @@ func sentFile(t *testing.T, file opening) []byte {
 
 	p := openedPlanner(t, file)
 
-	_, data, err := p.send(FlightArg{Flight: p.flights[0].Head.ID})
+	_, data, err := p.send(SendArg{Flight: p.flights[0].Head.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,7 +411,7 @@ func TestSendNames(t *testing.T) {
 			t.Errorf("%s:\n%s\nwant\n%s", tc.why, theirs, mine)
 		}
 
-		if names := p.namesToSend(p.files[0].Routes[0]); len(names) != tc.names {
+		if names := p.namesOfRoute(p.files[0].Routes[0]); len(names) != tc.names {
 			t.Errorf("%s: %d sent, want %d: %+v", tc.why, len(names), tc.names, names)
 		}
 	}
@@ -437,7 +462,7 @@ func TestSendSimBrief(t *testing.T) {
 	picks := Picks{Aircraft: craftNamed(t, p, "D-EYYY").Head.ID}
 
 	said, there = sendFlight(t, p, 0, picks)
-	if !said.WholeAircraft || said.Registration != "D-EYYY" {
+	if !said.WholeAircraft || !slices.Equal(said.Registrations, []string{"D-EYYY"}) {
 		t.Errorf("with one: %+v", said)
 	}
 
@@ -481,8 +506,268 @@ func TestSendSimBriefNames(t *testing.T) {
 func TestSendGone(t *testing.T) {
 	t.Parallel()
 
-	_, data, err := New("test").send(FlightArg{Flight: "a"})
+	_, data, err := New("test").send(SendArg{Flight: "a"})
 	if err == nil || problemOf(err).Code != ProblemGone || data != nil {
 		t.Errorf("%d bytes, %v", len(data), err)
+	}
+}
+
+// tripText is what the page shows of p's first trip, for one planner's to be
+// compared with another's.
+func tripText(t *testing.T, p *Planner, picks map[string]Picks) string {
+	t.Helper()
+
+	totals, err := p.trip(TripArg{Trip: p.trips[0].Head.ID, Picks: picks})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	totals.Trip = ""
+	for i := range totals.Flights {
+		one := &totals.Flights[i]
+		one.Flight, one.After, one.Picks = p.flights[flightIndex(p, one.Flight)].Head.Title, nil, Picks{}
+	}
+
+	text, err := json.Marshal(totals)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return string(text)
+}
+
+// flightIndex is which of p's flights is that of the ID.
+func flightIndex(p *Planner, id string) int {
+	return slices.IndexFunc(p.flights, func(f *flight) bool { return f.Head.ID == id })
+}
+
+// A trip goes as one link, and opens as the same trip as picked, with which of
+// its flights to show: in one file where the aircraft is the same.
+func TestSendTrip(t *testing.T) {
+	t.Parallel()
+
+	there, back := opening{Name: exampleFile}, opening{Name: exampleBack}
+
+	for _, tc := range []struct {
+		why   string
+		files []opening
+		// picks are of the trip's second flight.
+		picks         func(p *Planner) Picks
+		names         []string
+		registrations []string
+	}{
+		{
+			why: "as planned", files: []opening{there, back},
+			names: []string{"EDKB-EDFE-EDKB.flightplan"}, registrations: []string{"D-EXXX"},
+		},
+		{
+			why: "picked otherwise", files: []opening{there, back},
+			picks: func(*Planner) Picks { return Picks{Altitude: "5500"} },
+			names: []string{"EDKB-EDFE-EDKB.flightplan"}, registrations: []string{"D-EXXX"},
+		},
+		{
+			why:   "in another aircraft",
+			files: []opening{there, back, {Name: exampleC172}},
+			picks: func(p *Planner) Picks { return Picks{Aircraft: craftNamed(t, p, "D-EYYY").Head.ID} },
+			names: []string{
+				"EDKB-EDFE.flightplan", "EDFE-EDKB D-EYYY.flightplan",
+			},
+			registrations: []string{"D-EXXX", "D-EYYY"},
+		},
+	} {
+		t.Run(tc.why, func(t *testing.T) {
+			t.Parallel()
+
+			p := openedPlanner(t, tc.files...)
+
+			picks := map[string]Picks{}
+			if tc.picks != nil {
+				picks[p.trips[0].Head.Flights[1]] = tc.picks(p)
+			}
+
+			said, other, note := sendTrip(t, p, 1, picks)
+			if note != "2" || said.Flights != 2 || !said.WholeAircraft ||
+				!slices.Equal(said.Registrations, tc.registrations) {
+				t.Errorf("%+v, note %q", said, note)
+			}
+
+			var names []string
+			for _, f := range other.files {
+				names = append(names, f.Head.Name)
+			}
+
+			if !slices.Equal(names, tc.names) {
+				t.Errorf("files %q", names)
+			}
+
+			if mine, theirs := tripText(t, p, picks), tripText(t, other, nil); mine != theirs {
+				t.Errorf("sent %s\nopened %s", mine, theirs)
+			}
+		})
+	}
+}
+
+// Who is aboard all flights is told once, and each weight of who changes.
+func TestSendTripAboard(t *testing.T) {
+	t.Parallel()
+
+	p := openedPlanner(t, opening{Name: exampleFile}, opening{
+		Name: exampleBack,
+		With: []string{`Name="Baggage" Weight="12.00"`, `Name="Baggage" Weight="20.00"`},
+	})
+
+	said, _, _ := sendTrip(t, p, 0, nil)
+
+	want := []Load{
+		{Name: "Pilot", Kg: 80},
+		{Name: "Front Passenger", Kg: 78},
+		{Name: "Baggage", Kg: 12},
+		{Name: "Baggage", Kg: 20},
+	}
+	if !slices.Equal(said.Aboard, want) {
+		t.Errorf("%+v", said.Aboard)
+	}
+}
+
+// The flights of a trip sent alone are still only the one.
+func TestSendOneOfTrip(t *testing.T) {
+	t.Parallel()
+
+	p := openedPlanner(t, opening{Name: exampleFile}, opening{Name: exampleBack})
+
+	said, there := sendFlight(t, p, 1, Picks{})
+	if said.Flights != 1 || len(there.flights) != 1 || len(there.trips) != 0 {
+		t.Errorf("%+v, %d flights", said, len(there.flights))
+	}
+}
+
+// A file of a whole trip is sent as it is, so that it is the same where it is
+// open: with something picked it is made anew, also where it flies one way
+// twice. Each leg stays at its place.
+func TestSendTripOfOneFile(t *testing.T) {
+	t.Parallel()
+
+	text, err := os.ReadFile(exampleDir + exampleFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	craft := string(regexp.MustCompile(`(?s)<Aircraft .*?</Aircraft>`).Find(text))
+
+	for _, tc := range []struct {
+		why   string
+		craft string
+		lower bool
+		legs  []string
+		same  bool
+	}{
+		{"there and back", craft, false, []string{"AB", "BA"}, true},
+		{"there, back and there", craft, false, []string{"AB", "BA", "AB"}, true},
+		{"picked otherwise", craft, true, []string{"AB", "BA", "AB"}, false},
+		{"without the aircraft", "", false, []string{"AB", "BC", "CA", "AB"}, false},
+	} {
+		t.Run(tc.why, func(t *testing.T) {
+			t.Parallel()
+
+			p := New("test")
+			mine := testOpen(t, p, "trip.flightplan", []byte(testRoute(tc.craft, 0, tc.legs...)))
+
+			if len(p.trips) != 1 || len(p.trips[0].Stops) != len(tc.legs) {
+				t.Fatalf("%d trips", len(p.trips))
+			}
+
+			picks := map[string]Picks{}
+
+			if tc.lower {
+				lowest := rowsFor(t, p, 0, QuestionAltitude, Picks{})[0].ID
+				picks[p.flights[0].Head.ID] = Picks{Altitude: lowest}
+			}
+
+			said, there, note := sendTrip(t, p, 1, picks)
+			if said.Flights != len(tc.legs) || note != "2" || len(there.files) != 1 {
+				t.Fatalf("%+v, %d files, note %q", said, len(there.files), note)
+			}
+
+			theirs := there.files[0]
+			if theirs.Head.Name != mine.Head.Name || (theirs.Head.ID == mine.Head.ID) != tc.same {
+				t.Errorf("opened %+v\nof %+v", theirs.Head, mine.Head)
+			}
+
+			if a, b := tripText(t, p, picks), tripText(t, there, nil); a != b {
+				t.Errorf("sent %s\nopened %s", a, b)
+			}
+		})
+	}
+}
+
+// Trips whose flights aren't of one file, and have no codes, keep the names of
+// their files, which are all they are called by.
+func TestSendTripWithoutCodes(t *testing.T) {
+	t.Parallel()
+
+	p := New("test")
+	testOpen(t, p, "out.flightplan", []byte(testRoute("", 0, "AB")))
+	testOpen(t, p, "out.json", []byte(testRoute("", 2, "BC")))
+
+	_, there, _ := sendTrip(t, p, 0, nil)
+
+	titles := make([]string, 0, len(there.flights))
+	for _, f := range there.flights {
+		titles = append(titles, f.Head.Title)
+	}
+
+	if want := []string{"out", "out 2"}; !slices.Equal(titles, want) {
+		t.Errorf("%q, want %q", titles, want)
+	}
+}
+
+// A trip that wouldn't open as one is refused, for the page to send the flight
+// alone: here as one of its flights is for the simulator only by what is picked.
+func TestSendTripRefused(t *testing.T) {
+	t.Parallel()
+
+	p := openedPlanner(t, opening{Name: exampleFile}, opening{Name: exampleBack}, opening{
+		Name: exampleC172, With: []string{"Cessna 172", "Cessna 172 " + simOnly},
+	})
+	trip := p.trips[0].Head
+
+	_, _, err := p.send(SendArg{Flight: trip.Flights[0], Trip: trip.ID, Picks: map[string]Picks{
+		trip.Flights[1]: {Aircraft: craftNamed(t, p, "D-EYYY").Head.ID},
+	}})
+	if err == nil || problemOf(err).Code != ProblemChanged {
+		t.Errorf("%v", err)
+	}
+
+	_, _, err = p.send(SendArg{Flight: "t", Trip: trip.ID})
+	if err == nil || problemOf(err).Code != ProblemGone {
+		t.Errorf("another flight: %v", err)
+	}
+}
+
+// So goes a flight with the way back the page made of it, also of a SimBrief
+// plan.
+func TestSendTripWithWayBack(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range backCases() {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			p := openedPlanner(t, tc.file)
+			if tc.plan != "" {
+				testOpen(t, p, "", simbriefFile(t, tc.plan))
+			}
+
+			addBack(t, p, 0, tc.picks)
+
+			said, there, _ := sendTrip(t, p, 0, nil)
+			if said.Flights != 2 {
+				t.Errorf("%+v", said)
+			}
+
+			if len(there.trips) != 1 || len(there.flights) != 2 {
+				t.Errorf("%d trips of %d flights", len(there.trips), len(there.flights))
+			}
+		})
 	}
 }

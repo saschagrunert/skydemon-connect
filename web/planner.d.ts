@@ -119,13 +119,16 @@ export interface Calls {
    */
   skydemon: { arg: FlightArg; answer: SkyDemonFile };
   /**
-   * The flight as picked to send as a link, bytes out: a zip of what skydemon
-   * makes, but of one route alone and with its aircraft where that is known,
-   * without its checklists, which open puts back where the aircraft is, and of
-   * a .gpx with the names of its points that no other device knows. The air
-   * makes no difference to it. Problems: gone, changed.
+   * The flight, or its trip, as picked to send as a link, bytes out: a zip of
+   * what skydemon makes, but of one route alone and with its aircraft where
+   * that is known, without its checklists, which open puts back where the
+   * aircraft is, and of a .gpx with the names of its points that no other
+   * device knows. The routes of a trip are in one file where their aircraft is
+   * the same, else each in its own, and the zip's comment is which of them is
+   * of the flight, from 1. The air makes no difference to it. Problems: gone,
+   * and changed, also for a trip whose files wouldn't open as this trip.
    */
-  send: { arg: FlightArg; answer: SentFlight };
+  send: { arg: SendArg; answer: SentFlight };
   /**
    * The way back of the flight as picked, see Flight.offersBack, as a file for
    * open, bytes out: its route the other way around, without SID, STAR and
@@ -383,6 +386,15 @@ export interface ChoicesArg {
   picks: PartialPicks;
   /** As in FlightArg. */
   air: Air | null;
+}
+
+export interface SendArg {
+  /** Flight.id of the one shown. */
+  flight: string;
+  /** Trip.id of its trip, to send all of that, "" for the flight alone. */
+  trip: string;
+  /** As in TripArg. */
+  picks: Record<string, PartialPicks>;
 }
 
 export interface TripArg {
@@ -2598,13 +2610,21 @@ export interface FlightPlan {
   aboard: number | null;
 }
 
-/** A flight to send as a link: what of it is of people, for the page to say. */
+/**
+ * A flight, or a trip, to send as a link: what of it is of people, for the page
+ * to say.
+ */
 export interface SentFlight {
-  /** The people and the baggage in it, by their places' names. */
+  /** How many flights it is, 1 but for a trip. */
+  flights: number;
+  /**
+   * The people and the baggage in it, by their places' names: one that is alike
+   * on several flights once.
+   */
   aboard: Load[];
-  /** The aircraft's, "" for none. */
-  registration: string;
-  /** Whether it has all of the aircraft, not only its name. */
+  /** Those of its aircraft. */
+  registrations: string[];
+  /** Whether it has all of each aircraft, not only its name. */
   wholeAircraft: boolean;
 }
 
