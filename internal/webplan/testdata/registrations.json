@@ -1,0 +1,18 @@
+[
+  ["D-EXXX", "d-exxx", true],
+  ["D-KXXX", "D-\u212aXXX", true],
+  ["d-kxxx", "D-\u212aXXX", true],
+  ["D-SXXX", "D-\u017fXXX", true],
+  ["D-\u0398", "D-\u03d1", true],
+  ["D-\u00b5", "D-\u03bc", true],
+  ["D-\u1e9e", "D-\u00df", true],
+  ["D-IXXX", "D-\u0130XXX", false],
+  ["D-iXXX", "D-\u0130XXX", false],
+  ["D-IXXX", "D-\u0131XXX", false],
+  ["D-SSXX", "D-\u00dfXX", false],
+  ["D-\uff21", "D-A", false],
+  ["D.EXXX", "D-EXXX", false],
+  ["D-E(X)*$", "d-e(x)*$", true],
+  ["D-EXXX", "D-EXXX2", false],
+  ["D-EXXX\n", "D-EXXX", false]
+]

@@ -10,7 +10,7 @@
 import { h } from "./dom.js";
 import { classes, dot } from "./parts.js";
 import { flightOf, planOf } from "./picks.js";
-import { keepsMine } from "./store.js";
+import { isByLink, keepsMine } from "./store.js";
 import { tripTotals } from "./trip.js";
 
 /**
@@ -89,7 +89,9 @@ export function keptPart({ state: { example } }) {
       { class: "fine" },
       example
         ? "In the example it counts until you close or reload this page."
-        : "Kept in this browser.",
+        : isByLink()
+          ? "It counts in this tab. It is kept once you tap Keep on the page."
+          : "Kept in this browser.",
     );
   }
   return h(

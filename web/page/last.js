@@ -11,12 +11,14 @@
  */
 
 /** @import { Listing } from "../planner.d.ts" */
-/** @import { App, FilesOpened, FlightState, LastFlight, Source } from "./types.d.ts" */
+/** @import { App, FilesOpened, FlightState, LastFlight, Opening, Source } from "./types.d.ts" */
+/** @import { Older } from "./files.js" */
+/** @import { Allowance } from "./store.js" */
 
 import { isInSteps, isSameCraft, planOf } from "./carry.js";
 import { noticeOf } from "./files.js";
 import { settleTaps } from "./frame.js";
-import { notForgotten } from "./keep.js";
+import { keepTheirs, notForgotten } from "./keep.js";
 import {
   allWritten,
   changeLast,
@@ -30,13 +32,26 @@ import {
   readOnce,
   wholeOf,
 } from "./lastkept.js";
-import { groupsOf, idOf, titleOf, without } from "./lastwords.js";
+import {
+  fitting,
+  groupsOf,
+  idOf,
+  titleOf,
+  without,
+  withOthers,
+} from "./lastwords.js";
 import { nb } from "./parts.js";
 import { aircraftOf, flightOf } from "./picks.js";
 import { sourceOf } from "./session.js";
 import { carryLooks } from "./sincewords.js";
 import { endImport } from "./simbrief.js";
-import { idsInTab, keepInTab } from "./store.js";
+import {
+  filesKeptInTab,
+  idsInTab,
+  isByLink,
+  keepInTab,
+  keepTab,
+} from "./store.js";
 
 /** How long what was handed over counts as such after the tab was closed, ms. */
 const FRESH = 12 * 60 * 60_000;
@@ -56,6 +71,12 @@ let shown = "";
  */
 const OUTDATED = "outdated";
 const outdated = /** @type {Set<string>} */ (new Set());
+/**
+ * The files the page made itself in the tab of a link, e.g. a way back: they
+ * take the place of none of the same name, as where they are made by hand.
+ */
+const MADE = "made";
+const made = /** @type {Set<string>} */ (new Set(idsInTab(MADE)));
 /** Those just forgotten, with their files, for the way back. */
 const forgotten = /** @type {Map<string, LastFlight>} */ (new Map());
 /** The one being opened by a tap, "" for none. */
@@ -66,7 +87,8 @@ let coming = 0;
 export const isOpeningLast = (/** @type {string} */ id) => opening === id;
 
 /**
- * Reads those kept, also anew where another tab may have changed them.
+ * Reads those kept, also anew where another tab may have changed them: in the
+ * tab of a link the aircraft too, as it says what keeping it takes.
  *
  * @param {App} app
  */
@@ -75,8 +97,13 @@ export async function recallLast(app) {
     seen = new Set(idsInTab(SEEN));
     idsInTab(OUTDATED).forEach((id) => outdated.add(id));
   }
+  const isAnew = keptLast() !== null;
   if (await readLast()) {
     see();
+  }
+  if (isByLink() && isAnew && app.state.keeps) {
+    await app.recallAircraft();
+    app.drawLate();
   }
   if (app.state.page === "start") {
     app.drawLate();
@@ -201,6 +228,10 @@ export function keepOpen(app) {
     use(at);
   }
   shown = isOn ? at.id : "";
+  if (isByLink()) {
+    // The store would refuse it: once the tab is kept all of it is new.
+    return;
+  }
   const texts = new Map(now.map((one) => [one.id, JSON.stringify(one)]));
   const before = written;
   written = texts;
@@ -223,6 +254,7 @@ export function keepOpen(app) {
  * @param {string[]} files OpenFile.id of each
  */
 export function openedAgain(app, files) {
+  noteMade(files, false);
   groupsOf(app.state.list)
     .filter((ids) => ids.some((id) => files.includes(id)))
     .flatMap((ids) => keptOf(idOf(ids)) ?? [])
@@ -235,38 +267,62 @@ export function openedAgain(app, files) {
 }
 
 /**
+ * Notes whether the page itself made files that are open now.
+ *
+ * @param {string[]} files OpenFile.id of each
+ * @param {boolean} [isMade]
+ */
+export function noteMade(files, isMade = true) {
+  if (isByLink()) {
+    files.forEach((id) => (isMade ? made.add(id) : made.delete(id)));
+    keepInTab(MADE, made.size > 0 ? [...made] : null);
+  }
+}
+
+/**
  * Writes what is open. One of whose files none is stored any more, though
  * this tab knows that they were, was forgotten in another, and stays so. What
  * is closed, or was kept with a file that is open otherwise now, stays by
- * itself.
+ * itself. The content of a file that is stored stays as it is, whatever this
+ * tab has of the same ID: that of a SimBrief plan is of its number alone.
  *
  * @param {App} app
  * @param {LastFlight[]} now
+ * @param {Allowance} [allowed] for the tab of a link, which the pilot keeps:
+ *   then all of it is written, also what another tab has forgotten
  */
-async function write(app, now) {
+async function write(app, now, allowed) {
   const whole = now.map((one) => ({
     ...one,
-    files: one.files.map((file) => ({
-      ...file,
+    files: one.files.map(({ id, name, saved }) => ({
+      ...{ id, name, saved },
       // The bytes alone: a view would bring all of its buffer along.
-      bytes: app.contentOf(file.id)?.bytes.slice(),
+      bytes: app.contentOf(id)?.bytes.slice(),
     })),
   }));
   /** @type {string[]} */
   let there = [];
+  /** @type {LastFlight["files"]} */
+  let gone = [];
   const isKept = await changeLast((before) => {
     there = filesOf(before);
-    const mine = whole.filter(({ files }) =>
-      files.some(({ id }) => there.includes(id) || !seen.has(id)),
-    );
-    const here = filesOf(mine);
-    return [
-      ...mine,
-      ...before.flatMap((one) =>
-        without(one, (file) => here.includes(file) || outdated.has(file)),
-      ),
-    ];
-  });
+    const stored = before.flatMap(({ files }) => files);
+    gone = stored.filter(({ id }) => outdated.has(id));
+    const mine = whole
+      .filter(
+        ({ files }) =>
+          allowed ||
+          files.some(({ id }) => there.includes(id) || !seen.has(id)),
+      )
+      .map((one) => ({
+        ...one,
+        files: one.files.map((file) => ({
+          ...file,
+          bytes: stored.find(({ id }) => id === file.id)?.bytes ?? file.bytes,
+        })),
+      }));
+    return withOthers(before, mine, outdated);
+  }, allowed);
   if (isKept) {
     // Those there was no room for are kept again once they are looked at.
     there.forEach((id) => seen.delete(id));
@@ -280,6 +336,7 @@ async function write(app, now) {
   if (nowKeeps(isKept) || app.state.page === "start") {
     app.drawLate();
   }
+  return { isKept, gone };
 }
 
 /** OpenFile.id of all files of flights. */
@@ -308,16 +365,18 @@ export function outdate(replaced) {
 /**
  * The flights for the start page, the one used last first: those open, also
  * where the browser keeps none, those kept, and in their places those just
- * forgotten.
+ * forgotten. In the tab of a link only what the browser keeps, as it keeps it,
+ * whatever of the same is open there.
  *
  * @param {App} app
  * @returns {{ last: LastFlight, isGone: boolean }[]}
  */
 export function lastFlights(app) {
-  const now = app.isReopening ? [] : openNow(app);
+  const now = app.isReopening || isByLink() ? [] : openNow(app);
   const open = new Set(now.flatMap(({ files }) => files.map(({ id }) => id)));
   const kept = (keptLast() ?? []).filter(
-    ({ files }) => !files.some(({ id }) => open.has(id) || outdated.has(id)),
+    ({ files }) =>
+      isByLink() || !files.some(({ id }) => open.has(id) || outdated.has(id)),
   );
   return [
     ...[...now, ...kept]
@@ -364,7 +423,7 @@ export async function forgetLast(app, last) {
       forgotten.set(last.id, { ...last, files: whole });
     }
     return withoutFiles(before, last);
-  });
+  }, true);
   if (!isDone && wasKept) {
     forgotten.delete(last.id);
     app.tell(notForgotten("the flight"));
@@ -398,7 +457,7 @@ export async function bringLast(app, last) {
   // Another tab may have forgotten it before.
   const isWhole = whole.files.every(({ bytes }) => bytes);
   if (isWhole) {
-    await changeLast((before) => [whole, ...withoutFiles(before, whole)]);
+    await changeLast((before) => [whole, ...withoutFiles(before, whole)], true);
     see();
   }
   forgotten.delete(last.id);
@@ -408,6 +467,14 @@ export async function bringLast(app, last) {
     app.tell(notHere(last));
   }
 }
+
+/**
+ * Whether one is kept still, as far as the page knows.
+ *
+ * @param {LastFlight} last
+ */
+export const isHere = ({ id }) =>
+  keptOf(id) !== undefined && !forgotten.has(id);
 
 /** Once the pilot leaves the start page. */
 export const leaveLast = () => forgotten.clear();
@@ -518,7 +585,7 @@ async function openWhole(app, whole, isAlone) {
 }
 
 /** @param {LastFlight} last */
-const notHere = (last) => ({
+export const notHere = (last) => ({
   lines: [[nb(titleOf(last)), " isn't kept on this device any more."]],
   more: "Open its file again.",
   ways: [],
@@ -626,20 +693,40 @@ function takeBack(app, { files, flights, did, crafts, shown }) {
 export async function openBefore(app, sources) {
   // With all open that the tab had: that isn't closed again.
   await Promise.all([readOnce, app.ready()]);
-  const names = new Set(sources.map(({ name }) => name).filter(Boolean));
-  const { state } = app;
+  const { files: open } = app.state.list;
   const isOpen = (/** @type {LastFlight} */ { files }) =>
-    state.list.files.some((file) => files.some(({ id }) => id === file.id));
-  const same = (keptLast() ?? []).filter(
-    (one) => !isOpen(one) && one.files.some(({ name }) => names.has(name)),
-  );
+    open.some((file) => files.some(({ id }) => id === file.id));
+  // In the tab of a link one that is open took the place of that kept.
+  const taken = isByLink()
+    ? open.filter(({ id }) => !made.has(id)).map(({ name }) => name)
+    : [];
+  const names = sources
+    .map(({ name }) => name)
+    .filter((name) => name && !taken.includes(name));
+  return openKept(app, (one) => !isOpen(one) && hasName(one, names));
+}
+
+/**
+ * @param {LastFlight} last
+ * @param {string[]} names
+ */
+const hasName = ({ files }, names) =>
+  files.some(({ name }) => names.includes(name));
+
+/**
+ * Opens some of those kept, and gives them.
+ *
+ * @param {App} app
+ * @param {(last: LastFlight) => boolean} isIt
+ */
+async function openKept(app, isIt) {
   /** @type {LastFlight[]} */
   const opened = [];
-  for (const { id } of same) {
+  for (const { id } of (keptLast() ?? []).filter(isIt)) {
     const whole = await wholeOf(id);
     if (whole) {
       const { flight } = await openWhole(app, whole);
-      state.flight ||= flight;
+      app.state.flight ||= flight;
       opened.push(whole);
     } else {
       missLast(id);
@@ -667,6 +754,170 @@ export function closeUnlike(app, before, { opened, replaced }) {
       app.close(files.map(({ id }) => id));
     }
   }
+}
+
+// ---- The tab of a link
+
+/**
+ * Has the files of a link be open as they are where the pilot opens them by
+ * hand: with what the pilot did with the version of each that the browser
+ * keeps, and with those it keeps of the same content in their places. It only
+ * reads them. A link's files are opened first, as only then it shows whether
+ * they can be, and which they are.
+ *
+ * @param {App} app
+ * @param {Opening} opening
+ * @returns {Promise<Opening>}
+ */
+export async function openAsKept(app, opening) {
+  await readOnce;
+  const files = opening.opened.flatMap(({ file, names }) =>
+    names ? [] : file,
+  );
+  const names = files.map(({ name }) => name).filter(Boolean);
+  const isSame = (/** @type {string} */ id) =>
+    files.some((file) => file.id === id);
+  const isIt = (/** @type {LastFlight} */ last) =>
+    last.files.some(({ id }) => isSame(id)) || hasName(last, names);
+  if (!keptLast()?.some(isIt)) {
+    return opening;
+  }
+  coming++;
+  try {
+    const sources = files.flatMap(({ id }) => {
+      const content = app.contentOf(id);
+      return content
+        ? sourceOf(content.name, content.bytes, content.saved)
+        : [];
+    });
+    app.close(files.map(({ id }) => id));
+    const before = await openKept(app, isIt);
+    const again = await app.open(sources);
+    closeUnlike(app, before, again);
+    const named = opening.opened.filter(({ names }) => names);
+    return {
+      ...again,
+      opened: [...again.opened, ...named],
+      wrong: opening.wrong,
+    };
+  } finally {
+    coming--;
+  }
+}
+
+/**
+ * What keeping the tab of a link keeps of its flights, and takes of those the
+ * browser keeps: the files whose newer version is kept, by the Go part's rule
+ * for that, and others where there is no room for all.
+ *
+ * @param {App} app
+ */
+export function takenByTab(app) {
+  const all = keptLast() ?? [];
+  // The pilot keeps them now, in the order they used them: however long the tab
+  // was open, they aren't the oldest.
+  const at = later();
+  const now = openNow(app)
+    .sort((a, b) => a.used - b.used)
+    .map((one, i) => ({
+      ...one,
+      used: at + i,
+      files: one.files.map((file) => ({
+        ...file,
+        size: app.contentOf(file.id)?.bytes.length,
+      })),
+    }));
+  const mine = fitting(now);
+  const older = olderKept(app, filesOf(mine));
+  const gone = new Set(older.map(({ id }) => id));
+  const stays = new Set(filesOf(fitting(withOthers(all, mine, gone))));
+  const loses = (/** @type {LastFlight} */ { files }) =>
+    files.some(({ id }) => !stays.has(id));
+  return {
+    ...{ now, mine, older },
+    /** Those of the tab there is no room for. */
+    left: now.filter((one) => !mine.includes(one)),
+    /** Those kept that are gone, or a file of them. */
+    lost: all.filter(({ files }) =>
+      files.some(({ id }) => !stays.has(id) && !gone.has(id)),
+    ),
+    ids: all.filter(loses).map(({ id }) => id),
+  };
+}
+
+/**
+ * The files kept that one open is another version of: of its name and kind,
+ * between the same airfields, as the Go part has it.
+ *
+ * @param {App} app
+ * @param {string[]} its OpenFile.id of those open that count
+ */
+function olderKept(app, its) {
+  /** @type {(flights: LastFlight["flights"], file: string) => string[]} */
+  const waysOf = (flights, file) =>
+    flights.flatMap(({ from, to, routes }) =>
+      routes
+        .filter((route) => route.file === file)
+        .map(({ source }) => `${source} ${from} ${to}`),
+    );
+  const now = openNow(app).flatMap(({ flights }) => flights);
+  const open = app.state.list.files.map(({ id, name }) => ({
+    ...{ id, name },
+    ways: its.includes(id) && !made.has(id) ? waysOf(now, id) : [],
+  }));
+  return (keptLast() ?? []).flatMap(({ files, flights }) =>
+    files.filter(
+      ({ id, name }) =>
+        name !== "" &&
+        !open.some((file) => file.id === id) &&
+        open.some(
+          (file) =>
+            file.name === name &&
+            waysOf(flights, id).some((way) => file.ways.includes(way)),
+        ),
+    ),
+  );
+}
+
+/**
+ * Has the browser keep the tab of a link as it is, in the place of no more than
+ * is allowed. It notes the versions that are gone by that, and gives what isn't
+ * kept, "" for nothing: only then the tab is one of a link no more, so that
+ * nothing is lost where the page goes in between.
+ *
+ * @param {App} app
+ * @param {Allowance} allowed
+ * @param {Older[]} older
+ */
+export async function keepOpened(app, allowed, older) {
+  const { files } = app.state.list;
+  if (!app.isOwn || (files.length === 0 && filesKeptInTab().files.length > 0)) {
+    return "it";
+  }
+  const taken = takenByTab(app);
+  taken.now.forEach((one) => used.set(one.id, one.used));
+  outdated.clear();
+  taken.older.forEach(({ id }) => outdated.add(id));
+  if (taken.mine.length > 0) {
+    const { isKept, gone } = await write(app, taken.mine, allowed);
+    if (!isKept) {
+      return "it";
+    }
+    for (const { name, bytes = new Uint8Array(), saved } of gone) {
+      const file = { name, bytes, saved: saved ?? undefined };
+      older.push({ name, isCraft: false, file });
+    }
+  }
+  if (!(await keepTheirs(app, allowed, older))) {
+    return "the aircraft";
+  }
+  const left = keepTab(allowed);
+  if (left) {
+    return left === "names" ? "the names of waypoints" : "what you entered";
+  }
+  // It is written: the next change of it is the pilot's.
+  written = new Map(openNow(app).map((one) => [one.id, JSON.stringify(one)]));
+  return "";
 }
 
 // ---- The way back

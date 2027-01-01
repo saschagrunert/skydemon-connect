@@ -19,11 +19,14 @@
 /** @import { Answer } from "./fetch.js" */
 /** @import { StoredFile, StoredReport, StoredWinds } from "./store.js" */
 
+import { MOST } from "./fetch.js";
+import { allWritten } from "./lastkept.js";
 import { LoadError, load, loadUngzipped } from "./load.js";
 import { isCurrency, usualCurrency } from "./money.js";
 import { after, breather, drawn } from "./pace.js";
 import { CallError, Planner, startPlanner } from "./planner.js";
 import {
+  aircraftKept,
   filesKeptInTab,
   keepCurrency,
   keepFilesInTab,
@@ -36,6 +39,7 @@ import {
   keptCurrency,
   keptMine,
   keptNames,
+  openByLink,
   reportsKeptInTab,
   storedAircraft,
   windsKeptInTab,
@@ -58,13 +62,6 @@ const NO_AIRPORTS = Uint8Array.from("airports\t2000-01-01\n", (letter) =>
 
 /** How long a first drawing waits for the airports' names, ms. */
 const PATIENCE = 1500;
-
-/**
- * The most bytes the Go part reads of any file, a SimBrief plan: a larger
- * one, e.g. a video, isn't even read, as a tablet may give up the page for
- * it.
- */
-const MOST = 8 * 2 ** 20;
 
 /** How many forecasts there are at most, as the Go part has it: see winds. */
 const FORECASTS = 12;
@@ -239,99 +236,203 @@ export class Session {
   open(sources, step, took = () => {}, isAlone = () => false) {
     return this.#inTurn(async () => {
       const planner = await this.started;
-      await this.#waitForNames();
-      const files = await Promise.all(sources.map(readOne));
-      if (this.isExample) {
-        const wrong = this.#wrongOf(planner, files);
-        if (wrong.length === sources.length) {
-          const list = planner.ask("list", {});
-          return {
-            ...{ opened: [], replaced: [], wrong, nameless: null },
-            ...{ keepsNames: keepsNames(), before: list, list },
-          };
-        }
+      return this.#open(planner, sources, step, took, (before) =>
+        this.#putAside(
+          planner,
+          isAlone(before)
+            ? before.files.filter(({ flights }) => flights.length > 0)
+            : [],
+        ),
+      );
+    });
+  }
+
+  /**
+   * Opens the files of a link in place of all that is open, but for where none
+   * of them can be, and has the tab be one of a link, see isByLink of store.js.
+   * It is null where something of the pilot's is open that they weren't asked
+   * about: nothing is done then.
+   *
+   * @param {Source[]} sources
+   * @param {boolean} isAsked
+   * @param {(done: number) => void} step as open's
+   * @param {(list: Listing, replaced: FilesOpened["replaced"]) => void} took
+   * @returns {Promise<FilesOpened | null>}
+   */
+  openLinked(sources, isAsked, step, took) {
+    return this.#inTurn(async () => {
+      const planner = await this.started;
+      // Also while the example is open in their place.
+      if (this.#contents.size > 0 && !isAsked) {
+        return null;
       }
-      const wasOwn = this.isOwn;
-      await this.#own(planner);
-      if (wasOwn) {
-        // Another tab may have kept more names since, or forgotten all.
-        this.#recall(planner);
-        this.#recallMine(planner);
+      return this.#open(planner, sources, step, took, ({ files }) =>
+        this.#makeWay(planner, files),
+      );
+    });
+  }
+
+  /**
+   * open, within a turn.
+   *
+   * @param {Planner} planner
+   * @param {Source[]} sources
+   * @param {(done: number) => void} step
+   * @param {(list: Listing, replaced: FilesOpened["replaced"]) => void} took
+   * @param {(before: Listing) => Promise<() => void> | (() => void)} close
+   *   closes what is to give way of what was open, and gives the way back, for
+   *   where none of the files can be opened
+   * @returns {Promise<FilesOpened>}
+   */
+  async #open(planner, sources, step, took, close) {
+    await this.#waitForNames();
+    const files = await Promise.all(sources.map(readOne));
+    if (this.isExample) {
+      const wrong = this.#wrongOf(planner, files);
+      if (wrong.length === sources.length) {
+        const list = planner.ask("list", {});
+        return {
+          ...{ opened: [], replaced: [], wrong, nameless: null },
+          ...{ keepsNames: keepsNames(), before: list, list },
+        };
       }
-      const before = planner.ask("list", {});
-      const aside = isAlone(before) ? this.#putAside(planner, before) : [];
-      /** @type {Opened[]} */
-      const opened = [];
-      /** @type {FilesOpened["replaced"]} */
-      const replaced = [];
-      /** @type {FilesOpened["wrong"]} */
-      const wrong = [];
-      /** @type {Map<Opened, StoredFile>} */
-      const named = new Map();
-      const breathe = breather();
-      for (const file of files) {
-        await breathe(() => {
+    }
+    const wasOwn = this.isOwn;
+    await this.#own(planner);
+    if (wasOwn) {
+      // Another tab may have kept more names since, or forgotten all.
+      this.#recall(planner);
+      this.#recallMine(planner);
+    }
+    const before = planner.ask("list", {});
+    const reopen = await close(before);
+    /** @type {Opened[]} */
+    const opened = [];
+    /** @type {FilesOpened["replaced"]} */
+    const replaced = [];
+    /** @type {FilesOpened["wrong"]} */
+    const wrong = [];
+    /** @type {Map<Opened, StoredFile>} */
+    const named = new Map();
+    const breathe = breather();
+    for (const file of files) {
+      await breathe(() => {
+        // Not before one of them is there, as all may come back, see reopen.
+        if (opened.length > 0) {
           took(planner.ask("list", {}), replaced);
-          step(opened.length + wrong.length);
-        });
-        const { name, saved } = file;
-        const one = openOne(planner, file);
-        if (one.answer?.names) {
-          opened.push(one.answer);
-          named.set(one.answer, { name, bytes: one.bytes });
-        } else if (one.answer) {
-          opened.push(one.answer);
-          const content = { name, bytes: one.bytes, saved };
-          const before = this.#put(one.answer, content);
-          replaced.push(...(before ? [before] : []));
-        } else {
-          wrong.push({ name, problem: one.problem });
         }
+        step(opened.length + wrong.length);
+      });
+      const { name, saved } = file;
+      const one = openOne(planner, file);
+      if (one.answer?.names) {
+        opened.push(one.answer);
+        named.set(one.answer, { name, bytes: one.bytes });
+      } else if (one.answer) {
+        opened.push(one.answer);
+        const content = { name, bytes: one.bytes, saved };
+        const before = this.#put(one.answer, content);
+        replaced.push(...(before ? [before] : []));
+      } else {
+        wrong.push({ name, problem: one.problem });
       }
-      if (sources.length > 1) {
-        // The routes the names are for may have been opened after them.
-        for (const [answer, { name, bytes }] of named) {
-          Object.assign(answer, planner.ask("open", { name }, bytes));
-        }
+    }
+    if (sources.length > 1) {
+      // The routes the names are for may have been opened after them.
+      for (const [answer, { name, bytes }] of named) {
+        Object.assign(answer, planner.ask("open", { name }, bytes));
       }
-      for (const file of opened.length === 0 ? aside : []) {
+    }
+    if (opened.length === 0) {
+      reopen();
+    }
+    this.keep();
+    if (opened.some(({ file }) => BRINGS_NAMES.has(file.kind))) {
+      this.#names = planner.ask("names", {}).names;
+      keepNames(this.#names);
+    }
+    return {
+      opened,
+      replaced,
+      wrong,
+      nameless: this.#named ? null : this.#nameless,
+      keepsNames: keepsNames(),
+      before,
+      list: planner.ask("list", {}),
+    };
+  }
+
+  /**
+   * Closes files, and gives the way back.
+   *
+   * @param {Planner} planner
+   * @param {Listing["files"]} files
+   */
+  #putAside(planner, files) {
+    const contents = files.flatMap(({ id }) => {
+      const content = this.#contents.get(id);
+      planner.ask("close", { file: id });
+      this.#contents.delete(id);
+      return content ?? [];
+    });
+    return () => {
+      for (const file of contents) {
         const { answer } = openOne(planner, file);
         if (answer) {
           this.#put(answer, file);
         }
       }
-      this.keep();
-      if (opened.some(({ file }) => BRINGS_NAMES.has(file.kind))) {
-        this.#names = planner.ask("names", {}).names;
-        keepNames(this.#names);
-      }
-      return {
-        opened,
-        replaced,
-        wrong,
-        nameless: this.#named ? null : this.#nameless,
-        keepsNames: keepsNames(),
-        before,
-        list: planner.ask("list", {}),
-      };
-    });
+    };
   }
 
   /**
-   * Closes the files that have flights, and gives their contents.
+   * Has the tab be one of a link, with nothing open and no names but those the
+   * browser keeps, and gives the way back.
    *
    * @param {Planner} planner
-   * @param {Listing} list
+   * @param {Listing["files"]} files those open
    */
-  #putAside(planner, { files }) {
-    return files
-      .filter(({ flights }) => flights.length > 0)
-      .flatMap(({ id }) => {
-        const content = this.#contents.get(id);
-        planner.ask("close", { file: id });
-        this.#contents.delete(id);
-        return content ?? [];
-      });
+  async #makeWay(planner, files) {
+    // What the pilot did last may still be on its way there.
+    await Promise.race([allWritten(), after(PATIENCE)]);
+    const names = this.#names;
+    const leaveLink = openByLink();
+    const reopen = this.#putAside(planner, files);
+    this.#names = null;
+    this.#recall(planner);
+    return () => {
+      leaveLink();
+      this.#names = names;
+      this.#recall(planner);
+      reopen();
+    };
+  }
+
+  /**
+   * Has the aircraft kept on this device be those the browser has by now, as
+   * another tab may have changed them.
+   */
+  recallAircraft() {
+    return this.#inTurn(async () => {
+      const planner = await this.started;
+      if (!this.isOwn) {
+        return;
+      }
+      const stored = await aircraftKept();
+      if (!stored) {
+        // That says nothing of what there is: all stays as it was.
+        return;
+      }
+      const names = stored.map(({ name }) => name);
+      for (const { id, kept } of planner.ask("list", {}).aircraft) {
+        if (kept === "same" && !names.includes(this.storedName(id))) {
+          planner.ask("forget", { aircraft: id });
+        }
+      }
+      for (const { name, bytes } of stored) {
+        this.#restore(planner, name, bytes);
+      }
+    });
   }
 
   /**
@@ -448,7 +549,13 @@ export class Session {
    * @param {Opened} opened
    * @param {StoredFile} file
    */
-  #put({ file: { id }, replaced }, file) {
+  #put({ file: { id }, again, replaced }, file) {
+    if (again) {
+      // The Go part has what was opened first: another content may have its ID.
+      const { name, bytes } = this.#contents.get(id) ?? file;
+      this.#contents.set(id, { ...file, name, bytes });
+      return null;
+    }
     const before = replaced === null ? null : this.#contents.get(replaced);
     if (replaced === null || !before) {
       this.#contents.set(id, file);

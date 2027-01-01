@@ -721,15 +721,14 @@ ask it for anything.
   20° by 20°, whose ground the page loads, and after an update those of flights
   before, where the ground changed. SimBrief, Open-Meteo, metars.eu and open
   flightmaps see those to them, each with your IP address.
-- **What a link can open.** An address of the page with `#open=` has files
-  in it, for [the share sheet of an iPhone or
-  iPad](docs/web.md#from-the-share-sheet) and for a flight [sent as a
-  link](docs/web.md#send-it-as-a-link): the page opens them without a
-  tap, as if you had picked them, and takes them out of the address. A
-  browser doesn't send that part, but may keep it in its history. Anybody can
-  make such a link. It can do no more than a file you open: it may take the
-  place of the oldest of your last flights, and of an aircraft you have
-  here, which the page says, with a way back.
+- **What a link can open.** Anybody can make an address of the page with files
+  behind `#open=`, as [a shortcut](docs/web.md#from-the-share-sheet) or [a
+  flight sent](docs/web.md#send-it-as-a-link) does. A browser doesn't send
+  that part, but may keep it in its history. The page opens them, but asks
+  first where something else is open. Until you tap **Keep** they and all you
+  do in that tab stay in its sessionStorage: the page changes nothing it keeps
+  for you, but for what you forget there. Before, it says which of your
+  flights, aircraft and names of waypoints **Keep** replaces.
 - **What a link you send holds.** **Send or file** makes such a link of a
   flight: its route's file whole, so with the names and weights of the people
   in it, and the aircraft with its registration, and the names of its
@@ -765,8 +764,10 @@ ask it for anything.
   positions of the waypoints in the files and SimBrief plans you opened, and
   the distances, runways, hourly rates and fuel prices you entered, by the
   aircraft's name and registration, the airfield's code and the kind of fuel,
-  with the currency, whether each flight gets its forecast by itself, and
-  whether the maps have the chart, in its localStorage; your SimBrief user,
+  with the currency, the lowest ceiling and the least visibility you entered
+  as your weather minima, whether each flight gets its forecast by itself, and
+  whether the maps have the chart, in its localStorage; of a tab that opened a
+  link, nothing of yours before you tap **Keep**; your SimBrief user,
   what is open, the last twelve forecasts of Open-Meteo's, with those places,
   and the last 24 METARs and TAFs in its sessionStorage, until the tab is
   closed; and that user in its localStorage, too, while **Remember it on this

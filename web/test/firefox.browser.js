@@ -1,6 +1,6 @@
 /**
  * The page in Firefox, whose engine is neither Chromium's nor WebKit's: that
- * it starts there, opens files, plans, draws and saves a file. The
+ * it starts there, opens files and links, plans, draws and saves a file. The
  * other tests are about what the page does, in the two browsers pilots use
  * most: all of them a third time would say little more than these.
  */
@@ -12,12 +12,16 @@ import {
   act,
   answers,
   awake,
+  exampleFile,
+  flightsKept,
   headline,
+  onDevice,
   open,
   row,
   savedBy,
   tap,
 } from "./pilot.js";
+import { linkTo } from "./zip.js";
 
 const FIREFOX = {
   ...PC,
@@ -63,5 +67,30 @@ browserTest(
     const { name, text } = await savedBy(page, () => tap(page, "new-file"));
     assert.match(name, /\.flightplan$/);
     assert.match(text, /6500/);
+  },
+);
+
+browserTest(
+  "a link opens and keeps nothing before Keep, and a second one asks",
+  FIREFOX,
+  async ({ page, url }) => {
+    const linked = page.locator(".told.linked");
+    const way = (name) => linked.getByRole("button", { name }).click();
+    const title = (text) => headline(page).getByText(text).waitFor();
+    await page.goto(url + linkTo([await exampleFile("EDKB-EDFE.flightplan")]));
+    await title("EDKB-EDFE");
+    await linked.getByText("isn't kept").waitFor();
+    // In the page that is open: the browser tells it of that alone.
+    await page.goto(url + linkTo([await exampleFile("EDFE-EDKB.flightplan")]));
+    await linked.getByText("A link brings EDFE-EDKB").waitFor();
+    await way("Open");
+    await title("EDFE-EDKB");
+    await page.reload();
+    await title("EDFE-EDKB");
+    const { local, rows } = await onDevice(page);
+    assert.deepEqual([local, Object.values(rows).flat()], [[], []]);
+    await way("Keep");
+    await flightsKept(page, 1);
+    await linked.waitFor({ state: "detached" });
   },
 );

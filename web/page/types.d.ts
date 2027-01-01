@@ -172,6 +172,8 @@ export interface LastFlight {
     saved: number | null;
     /** Its content, only where it is read to be opened. */
     bytes?: Uint8Array;
+    /** How large that is, where it isn't. */
+    size?: number;
   }[];
   /** Its flights, those of a trip in the order flown. */
   flights: LastPart[];
@@ -237,7 +239,7 @@ export interface Notice {
   /** One line for each, e.g. of a file that can't be read. */
   lines: Child[];
   /** What to do about it, "" for nothing. */
-  more: string;
+  more: Child;
   /** Beside "Close". */
   ways: Way[];
   /** Says it anew once points have other names, where that changes it. */
@@ -254,6 +256,8 @@ export interface Way {
    */
   act?: () => void;
   href?: string;
+  /** Whether that can't be done yet: its button holds the place. */
+  isWaiting?: boolean;
 }
 
 /** How much room there is, and what the device can do. */
@@ -317,6 +321,8 @@ export interface App {
   readonly planner: Planner | null;
   /** Whether flights of the pilot's are being opened again after a reload. */
   readonly isReopening: boolean;
+  /** Whether all is open again that this tab had before a reload. */
+  readonly isReady: boolean;
   /** Whether what is open is the pilot's own, be it nothing. */
   readonly isOwn: boolean;
   /** How much of the Go part came, e.g. "40 %", "" for nothing to say. */
@@ -376,6 +382,17 @@ export interface App {
     step?: (done: number) => void,
     isAlone?: (list: Listing) => boolean,
   ): Promise<Opening>;
+  /**
+   * Opens the files of a link in place of what is open, see
+   * Session.openLinked: null where the pilot is to be asked first.
+   */
+  openLinked(
+    sources: Source[],
+    isAsked: boolean,
+    step: (done: number) => void,
+  ): Promise<Opening | null>;
+  /** Has the aircraft be those the browser keeps by now. */
+  recallAircraft(): Promise<void>;
   /** An open file as it was opened, by OpenFile.id, null for none. */
   contentOf(file: string): StoredFile | null;
   /** Shows what the page waits for, and how much is done: see State. */

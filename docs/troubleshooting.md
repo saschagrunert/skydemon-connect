@@ -1813,6 +1813,57 @@ figures. How they are made is in
   It needs a browser of 2024 or newer, on an iPhone or iPad iOS 16 or
   iPadOS 16.
 
+- `This tab is from a link and isn't kept.`,
+  `Keep also replaces your … with what is in this tab.`,
+  `Your oldest flights give way: …`,
+  `Keep has no room for … of this tab.`,
+  `Keep also takes its names of waypoints for all your routes.`
+
+  Closing the tab loses what is in it. Tap **Keep** to have it among your
+  last flights: [a link](web.md#from-the-share-sheet) keeps nothing by
+  itself. The others say what that takes or changes of yours: a route or an
+  aircraft the tab has another version of, the last flights there is no room
+  for beside its own, and what waypoints are called. Nor does it keep more
+  than five flights of the tab. To keep all as it is, don't tap **Keep**.
+  The button waits while the page still opens the tab. Where the line changes
+  as you tap it, another tab kept something meanwhile: read it, and tap again.
+
+- `A link brings EDFE-EDKB. Open it in place of what is open here?`,
+  `Open EDKB-EDFE in place of what is open here?`,
+  `What is open here isn't kept on this device.`
+
+  **Open** closes what is open in this tab. Your last flights stay on the
+  start page. Where the page says the last as well, what is open would be
+  lost: tap **Not now**, and **Keep** first, or open the other in a new tab.
+
+- `This browser didn't keep it.`,
+  `It may have no room left, or keep nothing in a private window. It is open until you close the tab.`
+
+  You tapped **Keep** in the tab of a link. Nothing of yours has changed. In a
+  private window, open the link in another one. Else make room, e.g. forget a
+  flight on the start page, and tap **Keep** again.
+
+- `This browser didn't keep the aircraft.`,
+  `This browser didn't keep the names of waypoints.`,
+  `This browser didn't keep what you entered.`,
+  `It may have no room left. Tap Keep to try again.`
+
+  You tapped **Keep** in the tab of a link, and the browser kept the tab's
+  flights, but not all else. What it didn't keep is still in the tab: make
+  room, and tap **Keep** again before you close it.
+
+- `The files in this link can't be read.`,
+  `No files came with this link.`,
+  `This browser can't open the files in a link.`
+
+  The first: it was cut short or changed on its way, as some apps do with a
+  long link. If your own shortcut made it, check that it has all steps, [as
+  here](web.md#from-the-share-sheet). Else have the link sent again another
+  way, e.g. in a mail. The second: nothing stands behind its
+  `#open=`. The third: that takes iOS or iPadOS 16.4 or newer. In any case you
+  can save the files from SkyDemon's **Share** and open them with **Open
+  SkyDemon files**.
+
 - `Open-Meteo can't be reached from this page. It may be down, or a blocker in this browser keeps the page from it.`,
   `Open-Meteo doesn't answer.`,
   `Open-Meteo takes no more requests from this connection for now. Try again later.`,

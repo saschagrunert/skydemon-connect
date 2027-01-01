@@ -278,7 +278,7 @@ export const isBrief = ({ isFine, stays, before, more }) =>
  * What went wrong, or what there is to know, with the ways on.
  *
  * @param {Notice} notice
- * @param {() => void} close
+ * @param {(() => void) | null} close null for one that only its ways end
  */
 export const noticeBox = (notice, close) =>
   h(
@@ -300,9 +300,9 @@ export const noticeBox = (notice, close) =>
     h(
       "div",
       { class: "ways" },
-      notice.ways.map(({ label, act, href }) =>
+      notice.ways.map(({ label, act, href, isWaiting }) =>
         act
-          ? link(label, label, act)
+          ? Object.assign(link(label, label, act), { disabled: isWaiting })
           : h(
               "a",
               {
@@ -313,7 +313,7 @@ export const noticeBox = (notice, close) =>
               h("span", null, label),
             ),
       ),
-      link("close-notice", "Close", close),
+      close && link("close-notice", "Close", close),
     ),
   );
 

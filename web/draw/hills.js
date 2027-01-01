@@ -45,7 +45,11 @@ export function aboveGround(choice, { nm, ft }) {
       )
       .map((top) => Math.min(level, most) - top),
   );
-  return all.length > 0 ? Math.min(...all) : null;
+  // Not all as arguments: a call takes only so many, and a link may bring a
+  // route of any length.
+  return all.length > 0
+    ? all.reduce((least, one) => Math.min(least, one))
+    : null;
 }
 
 /**

@@ -173,6 +173,16 @@ that one keeps is its own. The files are in the address behind the `#`, which
 a browser doesn't send, and the page takes them out of it as it opens them.
 Safari's history may still have that address.
 
+Anybody can make such a link. So **the page keeps nothing of a link's tab
+until you tap Keep** at its top: neither the flight, its aircraft and the
+names of its waypoints, nor what you pick or enter there. All of it stays as
+long as the tab is open, also when the page loads anew. **Keep** keeps it all,
+as you see it in the tab, and the page says before if that replaces something
+you have. A route you had before opens with what you picked for it then, and
+with the other flights of its trip. Where something is open in the tab already,
+the page asks before it opens a link in its place, and in the tab of a link
+also before it opens one of your last flights.
+
 ### A quick flight
 
 To see about how long a flight takes and what it costs before you plan it,
@@ -737,9 +747,11 @@ From then on: **Save file** here, then your shortcut.
 **Send as a link**, or **Copy the link**, makes a link that holds the flight
 as you picked it: open it on your PC, or give it to another pilot. It opens
 in the planner of whoever has it, with the names of the waypoints and with the
-aircraft, where you have that open or kept. The forecast isn't in it: that is
-got anew there. Nor are the aircraft's checklists, which can be most of a file:
-who has the aircraft open or kept has them again.
+aircraft, where you have that open or kept. Nothing of it is kept there
+[until they tap **Keep**](#from-the-share-sheet). The forecast isn't in it:
+that is got anew there. Nor are the aircraft's checklists, which can be most of
+a file: who has the aircraft open or kept has them again. An iPhone or iPad
+opens such a link from iOS or iPadOS 16.4 on.
 
 **Whoever has the link sees who is aboard:** the names and the weights in the
 route, and the aircraft's registration. The page lists them above the button.
@@ -814,7 +826,8 @@ copy into SimBrief">
 Your files are read in the browser and not uploaded. The page has no
 account, no cookies and no statistics. It keeps in this browser, until you
 choose to forget it there, all at once with **Forget everything** at the foot
-of the page **Aircraft**:
+of the page **Aircraft**, and from the tab of a link only once you tap
+[**Keep**](#from-the-share-sheet):
 
 - your last five flights, each with its files whole, so with the names and
   weights of the people in them, or, in a SimBrief plan, your name and pilot

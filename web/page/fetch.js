@@ -6,6 +6,13 @@
 /** Both may take a while to put an answer together, but not longer, ms. */
 const PATIENCE = 20_000;
 
+/**
+ * The most bytes the Go part reads of any file, a SimBrief plan. A larger one,
+ * e.g. a video, isn't even read, as a tablet may give up the page for it. Of
+ * an answer a byte more is given, by which the Go part says that it is.
+ */
+export const MOST = 8 * 2 ** 20;
+
 /** The request was given up by the pilot. */
 export const STOPPED = Symbol("stopped");
 
@@ -63,8 +70,7 @@ export async function answerOf(url, stop, how = {}) {
       credentials: "omit",
       redirect,
     });
-    const body = await response.arrayBuffer();
-    return { status: response.status, bytes: new Uint8Array(body) };
+    return { status: response.status, bytes: await bodyOf(response) };
   } catch {
     if (stop.signal.aborted) {
       throw stop.signal.reason;
@@ -73,6 +79,42 @@ export async function answerOf(url, stop, how = {}) {
   } finally {
     clearTimeout(late);
   }
+}
+
+/**
+ * The body of an answer, up to a byte more than MOST: read as it comes, where
+ * the browser gives it so, and no further than that.
+ *
+ * @param {Response} response
+ */
+async function bodyOf(response) {
+  const reader = response.body?.getReader();
+  if (!reader) {
+    const whole = new Uint8Array(await response.arrayBuffer());
+    return whole.subarray(0, MOST + 1);
+  }
+  /** @type {Uint8Array[]} */
+  const parts = [];
+  let size = 0;
+  while (size <= MOST) {
+    const { done, value } = await reader.read();
+    if (done) {
+      break;
+    }
+    parts.push(value.subarray(0, MOST + 1 - size));
+    size += parts[parts.length - 1].length;
+  }
+  if (size > MOST) {
+    // Whatever becomes of that: the answer is as long as it is by now.
+    void reader.cancel().catch(() => {});
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const part of parts) {
+    bytes.set(part, at);
+    at += part.length;
+  }
+  return bytes;
 }
 
 /** Whether the device knows that it has no connection. */

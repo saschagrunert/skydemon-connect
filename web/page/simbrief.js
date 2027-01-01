@@ -21,7 +21,7 @@ import { settleTaps } from "./frame.js";
 import { LoadError } from "./load.js";
 import { button, dot, fileLink, link, nb } from "./parts.js";
 import { CallError } from "./planner.js";
-import { keepUser, keptUser } from "./store.js";
+import { isByLink, keepUser, keptUser } from "./store.js";
 import { inBrackets } from "./text.js";
 
 /** SimBrief's page where a plan is made. */
@@ -68,13 +68,13 @@ export function importLatest(app) {
     show(app);
     return;
   }
-  const { name, onDevice } = keptUser();
+  const { name, isTicked } = keptUser();
   importing.failure = null;
   // It is of another way in, e.g. a file that couldn't be read.
   app.state.notice = null;
   if (name) {
     importing.user = name;
-    importing.remember = onDevice;
+    importing.remember = isTicked;
     void ask(app);
     return;
   }
@@ -434,7 +434,9 @@ const whoFields = () => [
         ).checked;
       },
     }),
-    "Remember it on this device",
+    isByLink()
+      ? "Remember it on this device once you tap Keep"
+      : "Remember it on this device",
   ),
 ];
 

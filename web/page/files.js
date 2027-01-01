@@ -12,11 +12,11 @@ import { settleTaps } from "./frame.js";
 import { keepNewAircraft } from "./keep.js";
 import { closeUnlike, openBefore, openedAgain } from "./last.js";
 import { closedByPilot } from "./lastkept.js";
-import { filesOf as filesOfLink, notWhole } from "./link.js";
 import { nb } from "./parts.js";
 import { flightOf } from "./picks.js";
 import { sourceOf } from "./session.js";
 import { endImport } from "./simbrief.js";
+import { isByLink } from "./store.js";
 import { counted, inBrackets, number } from "./text.js";
 
 /** @typedef {HTMLInputElement} Field one of fileInput's */
@@ -181,29 +181,6 @@ export function watchDrops(app) {
 }
 
 /**
- * Opens the files of the page's address, see link.js.
- *
- * @param {App} app
- * @param {string} hash
- */
-export function openLinked(app, hash) {
-  let sources = /** @type {Source[]} */ ([]);
-  /** @type {unknown} */
-  let wrong;
-  try {
-    sources = filesOfLink(hash);
-  } catch (error) {
-    wrong = error;
-  }
-  app.closeSheet();
-  if (sources.length > 0) {
-    void openSources(app, sources, {});
-  } else {
-    app.tell(notWhole(hash, wrong));
-  }
-}
-
-/**
  * How the page goes on with files opened, see showOpened.
  *
  * @typedef {object} Asked
@@ -212,6 +189,8 @@ export function openLinked(app, hash) {
  *   page, for the aircraft of a SimBrief plan
  * @property {boolean} [isBack] whether they were here before, and the pilot
  *   takes them back
+ * @property {boolean} [isLinked] whether they came by a link: what they take
+ *   the place of is told as the tab is kept
  */
 
 /**
@@ -234,15 +213,22 @@ async function openFiles(app, files, forFlight) {
 }
 
 /**
+ * What the page waits for while it opens files.
+ *
+ * @param {Source[]} sources
+ */
+export const openingOf = (sources) =>
+  sources.length === 1
+    ? `Opening ${sources[0].name}`
+    : `Opening ${counted(sources.length, "file")}`;
+
+/**
  * @param {App} app
  * @param {Source[]} sources
  * @param {Asked} asked
  */
 async function openSources(app, sources, asked) {
-  const busy =
-    sources.length === 1
-      ? `Opening ${sources[0].name}`
-      : `Opening ${counted(sources.length, "file")}`;
+  const busy = openingOf(sources);
   app.state.notice = null;
   app.wait(busy);
   // Before the page is drawn: a mistake there mustn't lose the files.
@@ -306,7 +292,8 @@ export function showOpened(app, opening, asked = {}) {
   endImport();
   app.closeSheet();
   const older = olderVersions(app, opening);
-  const versions = asked.isBack ? null : newVersions(app, older);
+  const isTold = !asked.isBack && !asked.isLinked;
+  const versions = isTold ? newVersions(app, older) : null;
 
   // As they are with all of them open: a file's flight may be another's.
   const now = opened.flatMap(
@@ -474,7 +461,7 @@ const NAMED = 2;
  * @param {Older[]} older
  * @returns {Notice | null}
  */
-function newVersions(app, older) {
+export function newVersions(app, older) {
   if (older.length === 0) {
     return null;
   }
@@ -785,8 +772,9 @@ function namesRead(app, { opened, keepsNames }, shown) {
     list.flights.length === 0
       ? "Now open the route itself, SkyDemon's .flightplan."
       : "None is a waypoint of a route open here.";
+  const read = isByLink() ? "read" : `kept${until}`;
   return {
-    ...said(`${what} kept${until}.`, isOfPlan ? "" : next),
+    ...said(`${what} ${read}.`, isOfPlan ? "" : next),
     isFine: true,
   };
 }

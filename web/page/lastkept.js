@@ -3,10 +3,11 @@
  * knows of them, and each change of them in its turn.
  */
 
+/** @import { Asked } from "./store.js" */
 /** @import { LastFlight } from "./types.d.ts" */
 
 import { isSameCraft } from "./carry.js";
-import { fitting, isLast } from "./lastwords.js";
+import { fitting, isLast, sizeOf } from "./lastwords.js";
 import { after } from "./pace.js";
 import {
   changeFlights,
@@ -14,6 +15,7 @@ import {
   flightsCounted,
   flightsKept,
   idsInTab,
+  isByLink,
   keepInTab,
 } from "./store.js";
 
@@ -41,8 +43,11 @@ export const readOnce = /** @type {Promise<void>} */ (
 /** Those kept, the one used last first, null for not known yet. */
 export const keptLast = () => all;
 
-/** Whether the browser keeps the flights, as far as the page knows. */
-export const keepsFlights = () => keeps;
+/**
+ * Whether the browser keeps the flights that are open, as far as the page
+ * knows: not in the tab of a link.
+ */
+export const keepsFlights = () => keeps && !isByLink();
 
 /**
  * How many are kept, null for not known yet: expected says how many there
@@ -102,32 +107,50 @@ export function missLast(id) {
  * order of its own.
  *
  * @param {LastFlight[]} rows
+ * @param {Asked} [asked]
  */
-function know(rows) {
+function know(rows, asked) {
   all = rows
     .map((one) => ({ ...one, files: one.files.map(lean) }))
     .sort((a, b) => b.used - a.used);
-  countFlights(all.length);
+  countFlights(all.length, asked);
 }
 
 /** @param {LastFlight["files"][number]} file */
-const lean = ({ id, name, saved }) => ({ id, name, saved });
+const lean = (file) => ({
+  id: file.id,
+  name: file.name,
+  saved: file.saved,
+  size: sizeOf(file),
+});
+
+/** How many of them are tried, one after the other, where there is no room. */
+const FEWER = [undefined, undefined, 2, 1];
+/** The same where all are to stay: twice, as Safari may refuse once. */
+const ALL = [undefined, undefined];
 
 /**
  * Changes those kept, in turn. Where there is no room for all, the oldest
  * go: not at the first refusal, as Safari loses its connection to them at
- * times. It says whether that is done.
+ * times. Nor do they, or any of another version of the page, as the pilot keeps
+ * the tab of a link. It says whether that is done.
  *
  * @param {(before: LastFlight[]) => LastFlight[]} change
+ * @param {Asked} [asked]
  */
-export function changeLast(change) {
+export function changeLast(change, asked = false) {
+  const isKeeping = typeof asked !== "boolean";
   const done = turn.then(async () => {
-    for (const most of [undefined, undefined, 2, 1]) {
-      const rows = await changeFlights((before) =>
-        fitting(change(before.filter(isLast)), most),
+    for (const most of isKeeping ? ALL : FEWER) {
+      const rows = await changeFlights(
+        (before) => [
+          ...fitting(change(before.filter(isLast)), most),
+          ...(isKeeping ? before.filter((row) => !isLast(row)) : []),
+        ],
+        asked,
       );
       if (rows) {
-        know(rows);
+        know(rows.filter(isLast), asked);
         return true;
       }
     }

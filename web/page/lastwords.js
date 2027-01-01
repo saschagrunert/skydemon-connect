@@ -97,19 +97,40 @@ export function without(last, isGone) {
 }
 
 /**
+ * Those kept with others in the place of the versions of them kept before:
+ * what was kept with a file that is open otherwise now stays by itself.
+ *
+ * @param {LastFlight[]} before
+ * @param {LastFlight[]} now
+ * @param {Set<string>} gone OpenFile.id of the files others took the place of
+ */
+export function withOthers(before, now, gone) {
+  const here = new Set(now.flatMap(({ files }) => files.map(({ id }) => id)));
+  return [
+    ...now,
+    ...before.flatMap((one) =>
+      without(one, (file) => here.has(file) || gone.has(file)),
+    ),
+  ];
+}
+
+/**
  * Those there is room for, the one used last first: that always.
  *
- * @param {LastFlight[]} all with their files' contents
+ * @param {LastFlight[]} all with their files' contents, or how large those are
  * @param {number} [most]
  */
 export function fitting(all, most = MOST) {
   let size = 0;
   const sorted = [...all].sort((a, b) => b.used - a.used);
   return sorted.filter(({ files }, i) => {
-    size += files.reduce((sum, { bytes }) => sum + (bytes?.length ?? 0), 0);
+    size += files.reduce((sum, file) => sum + sizeOf(file), 0);
     return i === 0 || (i < most && size <= LARGEST);
   });
 }
+
+/** @param {LastFlight["files"][number]} file */
+export const sizeOf = ({ bytes, size = 0 }) => bytes?.length ?? size;
 
 /**
  * Whether what is stored is one that this version of the page can take. What

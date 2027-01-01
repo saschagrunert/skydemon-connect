@@ -12,7 +12,7 @@
 import { isSameCraft } from "./carry.js";
 import { fill, find, h, refill } from "./dom.js";
 import { settleTaps } from "./frame.js";
-import { areKept } from "./last.js";
+import { areKept, noteMade } from "./last.js";
 import { keptLast } from "./lastkept.js";
 import { LoadError } from "./load.js";
 import { dot } from "./parts.js";
@@ -383,6 +383,7 @@ async function open(app) {
     () => {},
     areKept,
   );
+  noteMade(opened.map(({ file }) => file.id));
   const [file] = opened;
   const flight = flightOf(app.state.list, file?.file.flights[0] ?? "");
   if (!flight) {

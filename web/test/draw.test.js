@@ -1516,3 +1516,16 @@ test("a place along the way moves with the line", () => {
   assert.ok(half[1] > 2500 && half[1] < 7500, String(half));
   assert.deepEqual(at(between(from, to, 1)), at(to));
 });
+
+test("the ground below a route of any length is looked at", () => {
+  const count = 300_000;
+  const nm = Array.from({ length: count }, (_, i) => i / 1000);
+  const ft = nm.map(() => 100);
+  ft[count / 2] = 900;
+  const choice = {
+    points: [{ nm: 0 }, { nm: 300 }],
+    levels: [2000],
+    reached: true,
+  };
+  assert.equal(aboveGround(choice, { nm, ft }), 1100);
+});

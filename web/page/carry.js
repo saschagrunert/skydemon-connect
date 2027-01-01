@@ -280,9 +280,22 @@ function sameCraft(before, now, id, among) {
   );
 }
 
+/** What means something else in a RegExp. */
+const MEANT = /[\\^$.*+?()[\]{}|/]/g;
+
 /**
- * Whether two are one aircraft, also in two versions, as the Go part tells:
- * of the same name and registration.
+ * Whether two texts are the same but for their case, as Go's EqualFold has it,
+ * to which the sign for kelvin is a K: toUpperCase knows others.
+ *
+ * @param {string} a
+ * @param {string} b
+ */
+const isFolded = (a, b) =>
+  new RegExp(`^${a.replace(MEANT, "\\$&")}$`, "iu").test(b);
+
+/**
+ * Whether two are one aircraft, also in two versions, as the Go part tells,
+ * see same of session.go: of the same name and registration.
  *
  * @param {Pick<Aircraft, "name" | "registration">} a
  * @param {Pick<Aircraft, "name" | "registration">} b
@@ -290,4 +303,4 @@ function sameCraft(before, now, id, among) {
 export const isSameCraft = (a, b) =>
   a.name + a.registration !== "" &&
   a.name === b.name &&
-  a.registration.toUpperCase() === b.registration.toUpperCase();
+  isFolded(a.registration, b.registration);
