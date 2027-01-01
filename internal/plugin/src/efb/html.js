@@ -906,67 +906,154 @@
     unfolded = null,
     called = null,
   ) {
-    const r = d.route;
-    const flying = logsLive(live, r);
-    const unit = shownUnit(r);
-    const legs = d.legs.legs;
-    const left = plannedLeft(d);
-    const allMagnetic = legs.every((leg) => leg.track.mag);
-    const cell = (top, bottom) =>
-      "<td>" + top + (bottom ? below(bottom) : "") + "</td>";
-    const passed =
-      flying && unfolded !== null ? pointsPassed(live, open, unfolded) : 0;
-    const ahead = flying && unfolded !== null && !!live.at[live.legIndex];
-    const straight = flying ? divertsTo(live) : null;
-    const alternate = straight && alternateOf(d);
-    const timed =
-      flying &&
-      [straight, ...live.at].some((a) => a !== null && a.eta !== null);
-    const estimated = flying && live.at.some((a) => a && a.fuel !== null);
-    const fuelCell = (i, est) => {
-      const plan = left[i];
-      const planned = plan !== null ? fuelHtml(tenthText(plan), plan) : "";
-      if (est === null || !live) {
-        // Grey as planned, also where it stands alone among estimates.
-        return cell(estimated && planned ? dimHtml(planned) : planned, "");
-      }
-      return cell(
-        fuelHtml(tenthText(est), est, i === legs.length ? live.low : ""),
-        planned && dimHtml(planned),
+    return new PilotLogTable(d, live, open, tuned, unfolded, called).html();
+  }
+
+  /** The table of routeHtml, which tells what each part shows. */
+  class PilotLogTable {
+    /**
+     * @param {RouteDetails} d
+     * @param {Live | null} live
+     * @param {number | null} open
+     * @param {Tuned | null} tuned
+     * @param {boolean | null} unfolded
+     * @param {CalledPoint | null} called
+     */
+    constructor(d, live, open, tuned, unfolded, called) {
+      const legs = d.legs.legs;
+      this.d = d;
+      this.live = live;
+      this.open = open;
+      this.tuned = tuned;
+      this.unfolded = unfolded;
+      this.called = called;
+      this.unit = shownUnit(d.route);
+      this.left = plannedLeft(d);
+      this.allMagnetic = legs.every((leg) => leg.track.mag);
+      this.parts = partsOf(d);
+      // flown is live where it is of this route, else null; straight the way
+      // to the alternate on a diversion, and alternate what is known of that.
+      const flown = logsLive(live, d.route) ? live : null;
+      this.flown = flown;
+      this.straight = flown && divertsTo(flown);
+      this.alternate = this.straight && alternateOf(d);
+      // passed are how many points are one row, 0 for none, and ahead,
+      // whether there is a way ahead: see pointsPassed.
+      const folds = flown !== null && unfolded !== null;
+      this.passed = folds ? pointsPassed(flown, open, unfolded) : 0;
+      this.ahead = folds && !!flown.at[flown.legIndex];
+      // next is the row flown to, null for none.
+      this.next = this.alternate
+        ? legs.length + 1
+        : flown
+          ? flown.legIndex
+          : null;
+      // last is the last row. The alternate's stays while it is called, e.g.
+      // once down there.
+      this.last = Math.max(
+        legs.length + (this.alternate ? 1 : 0),
+        called ? called.at : 0,
       );
-    };
-    const passedAt = (i) => {
-      const ata = i > legs.length ? straight && straight.ata : null;
-      return flying && i <= legs.length ? live.passed[i] : ata;
-    };
-    const next = alternate ? legs.length + 1 : flying ? live.legIndex : null;
-    // The destination is of the last leg, which stays the one flown.
-    const isBehind = (i) =>
-      flying && ((i > 0 && i < live.legIndex) || passedAt(i) !== null);
-    const isOpen = (i) =>
-      i === open || (called !== null && called.open && i === called.at);
-    // The alternate's stays while it is called, e.g. once down there.
-    const last = Math.max(
-      legs.length + (alternate ? 1 : 0),
-      called ? called.at : 0,
-    );
-    // callsHtml has it then.
-    const arrives = called !== null && called.of !== "start";
-    const fis = arrives ? [] : fisParts(live && live.fis);
-    const parts = partsOf(d);
-    const row = (i, cells) => {
-      if (i < passed && !unfolded) {
+      // estimated: a row has a fuel estimated.
+      this.estimated =
+        flown !== null && flown.at.some((a) => !!a && a.fuel !== null);
+      // callsHtml has the FIS then.
+      const arrives = called !== null && called.of !== "start";
+      this.fis = arrives ? [] : fisParts(live && live.fis);
+    }
+
+    html() {
+      const { d, live, flown, passed } = this;
+      const legs = d.legs.legs;
+      let rows = this.startRow();
+      // After how long the aircraft is over each point, from the takeoff.
+      /** @type {number | null} */
+      let after = 0;
+      legs.forEach((leg, n) => {
+        after = after !== null && leg.sec !== null ? after + leg.sec : null;
+        rows += procedureRows(d, n + 1, this.unfolded ? 0 : passed);
+        rows += this.legRow(n + 1, after);
+      });
+      if (this.last > legs.length) {
+        rows += this.row(
+          this.last,
+          alternateCells(this.alternate, this.called, live, this.unit),
+        );
+      }
+      return (
+        '<table class="sdc-legs">' +
+        this.headRow() +
+        (flown && passed > 0
+          ? passedHtml(
+              passed,
+              legs[passed - 2].to,
+              flown.passed[passed - 1],
+              !!this.unfolded,
+            )
+          : "") +
+        rows +
+        moreRow(
+          "",
+          this.isOpen(this.last) ? "" : freqsHtml(this.fis, this.tuned),
+        ) +
+        '<tr class="sdc-total"><td colspan="6">' +
+        totalHtml(d) +
+        "</td></tr></table>" +
+        creditsHtml(d.route.points, live && live.fis)
+      );
+    }
+
+    /**
+     * When point i was passed, null where it wasn't: of the alternate, when
+     * the aircraft landed there.
+     * @param {number} i
+     */
+    passedAt(i) {
+      if (i > this.d.legs.legs.length) {
+        return this.straight && this.straight.ata;
+      }
+      return this.flown ? this.flown.passed[i] : null;
+    }
+
+    /**
+     * Whether point i is behind the aircraft. The destination is of the last
+     * leg, which stays the one flown.
+     * @param {number} i
+     */
+    isBehind(i) {
+      return (
+        this.flown !== null &&
+        ((i > 0 && i < this.flown.legIndex) || this.passedAt(i) !== null)
+      );
+    }
+
+    /** Whether what else there is to point i shows below its row. */
+    isOpen(/** @type {number} */ i) {
+      const { open, called } = this;
+      return i === open || (called !== null && called.open && i === called.at);
+    }
+
+    /**
+     * The row of point i with cells, and what is open below it: "" for one
+     * of those passed that are one row.
+     * @param {number} i
+     * @param {string} cells
+     */
+    row(i, cells) {
+      const { d, called, tuned } = this;
+      if (i < this.passed && !this.unfolded) {
         return "";
       }
+      const dimmed =
+        this.isBehind(i) || (this.alternate && i <= d.legs.legs.length);
       const cls = [
-        PART_CLASSES[parts[i]],
+        PART_CLASSES[this.parts[i]],
         isPlanned(d, i) && PLANNED_CLASS,
-        isBehind(i) || (alternate && i <= legs.length)
-          ? ahead && "sdc-passed"
-          : i === next && "sdc-active",
+        dimmed ? this.ahead && "sdc-passed" : i === this.next && "sdc-active",
       ]
         .filter(Boolean)
         .join(" ");
+      const fis = i === this.last ? this.fis : [];
       return (
         '<tr class="sdc-leg' +
         (cls ? " " + cls : "") +
@@ -977,122 +1064,157 @@
         '">' +
         cells +
         "</tr>" +
-        (isOpen(i)
-          ? moreRow(cls, openHtml(d, i, called, tuned, i === last ? fis : []))
-          : "")
+        (this.isOpen(i) ? moreRow(cls, openHtml(d, i, called, tuned, fis)) : "")
       );
-    };
+    }
 
-    const takeoff = passedAt(0);
-    let rows = row(
-      0,
-      pointCell(d.legs.from, d.legs.fromName, d.legs.fromInfo) +
-        cell(fieldText(d.legs.fromFt, d.legs.fromKnown), "") +
-        "<td></td>".repeat(2) +
-        (takeoff !== null ? cell(zuluText(takeoff), "ATD") : cell("", "")) +
-        fuelCell(0, null),
-    );
-    // After how long the aircraft is over each point, from the takeoff.
-    /** @type {number | null} */
-    let after = 0;
-    legs.forEach((leg, n) => {
-      const i = n + 1;
-      after = after !== null && leg.sec !== null ? after + leg.sec : null;
-      const at = flying ? live.at[i] : null;
-      const ata = passedAt(i);
-      let over;
-      if (at && at.eta !== null) {
-        const text = i === next ? toGoText : timeText;
-        over = cell(zuluText(at.eta), at.ete !== null ? text(at.ete) : "");
-      } else if (isBehind(i)) {
-        // Not where it didn't come near it.
-        over = cell(ata !== null ? zuluText(ata) : "", "");
-      } else {
-        over = cell(after !== null ? "+" + timeText(after) : "", "");
-      }
+    /** The row of the route's start. */
+    startRow() {
+      const { from, fromName, fromInfo, fromFt, fromKnown } = this.d.legs;
+      const takeoff = this.passedAt(0);
+      return this.row(
+        0,
+        pointCell(from, fromName, fromInfo) +
+          logCell(fieldText(fromFt, fromKnown), "") +
+          "<td></td>".repeat(2) +
+          (takeoff !== null
+            ? logCell(zuluText(takeoff), "ATD")
+            : logCell("", "")) +
+          this.fuelCell(0, null),
+      );
+    }
+
+    /**
+     * The row of point i, not the start, which the aircraft is over after
+     * that many seconds from the takeoff, null where not known.
+     * @param {number} i
+     * @param {number | null} after
+     */
+    legRow(i, after) {
+      const { d, flown } = this;
+      const { track, nm } = d.legs.legs[i - 1];
+      const at = flown && flown.at[i];
       const mark = (d.marks || [])[i] || "";
       // To a point ATC vectors the aircraft to, no one knows the way.
       const vectored = mark === VECTORS_MARK;
-      rows += procedureRows(d, i, unfolded ? 0 : passed);
-      rows += row(
+      // Under a heading of true tracks, should some be magnetic.
+      const mag = !this.allMagnetic && track.mag ? "M" : "";
+      return this.row(
         i,
-        toCells(d, i, mark, cell) +
-          cell(
-            vectored
-              ? ""
-              : String(leg.track.deg).padStart(3, "0") +
-                  // Under a heading of true tracks, should some be magnetic.
-                  (!allMagnetic && leg.track.mag ? "M" : ""),
+        toCells(d, i, mark) +
+          logCell(
+            vectored ? "" : String(track.deg).padStart(3, "0") + mag,
             "",
           ) +
           // A short one, e.g. onto a runway's extended centreline, to a
           // tenth.
-          cell(vectored ? "" : leg.nm.toFixed(leg.nm < 0.5 ? 1 : 0), "") +
-          over +
-          fuelCell(
+          logCell(vectored ? "" : nm.toFixed(nm < 0.5 ? 1 : 0), "") +
+          this.overCell(i, after) +
+          this.fuelCell(
             i,
-            live && at && at.fuel !== null
-              ? fuelIn(at.fuel, unit, live.lbsPerGallon)
+            flown && at && at.fuel !== null
+              ? fuelIn(at.fuel, this.unit, flown.lbsPerGallon)
               : null,
           ),
       );
-    });
-    if (last > legs.length) {
-      rows += row(last, alternateCells(alternate, called, live, unit, cell));
     }
 
-    // Two lines to a heading, as to a cell, each naming the value on its
-    // line in the cells below, its unit in parentheses, each line on one,
-    // see sdc-heads. Its column's width by the class, see STYLE.
-    const head = (column, top, bottom) =>
-      '<td class="sdc-' +
-      column +
-      '">' +
-      top +
-      (bottom ? below(bottom) : "") +
-      "</td>";
-    return (
-      '<table class="sdc-legs"><tr class="sdc-dim sdc-heads">' +
-      head("point", escapeHtml(r.name), "") +
-      // The leg's altitude, to the point, not the one the G1000 crosses
-      // the point at, see levelConstraints in the route plugin.
-      head("alt", "ft", "") +
-      head("trk", "Trk " + (allMagnetic ? "°M" : "°T"), "") +
-      head("dist", "NM", "") +
-      head("over", "Over", timed ? "To go" : "") +
-      head(
-        "fuel",
-        "Fuel (" + headUnit(unit) + ")",
-        estimated ? "Est/plan" : "Plan",
-      ) +
-      "</tr>" +
-      (flying && passed > 0
-        ? passedHtml(
-            passed,
-            legs[passed - 2].to,
-            live.passed[passed - 1],
-            !!unfolded,
-          )
-        : "") +
-      rows +
-      moreRow("", isOpen(last) ? "" : freqsHtml(fis, tuned)) +
-      '<tr class="sdc-total"><td colspan="6">' +
-      totalHtml(d) +
-      "</td></tr></table>" +
-      creditsHtml(r.points, live && live.fis)
-    );
+    /**
+     * When the aircraft is over point i, see legRow, or was.
+     * @param {number} i
+     * @param {number | null} after
+     */
+    overCell(i, after) {
+      const at = this.flown && this.flown.at[i];
+      if (at && at.eta !== null) {
+        const text = i === this.next ? toGoText : timeText;
+        return logCell(zuluText(at.eta), at.ete !== null ? text(at.ete) : "");
+      }
+      if (this.isBehind(i)) {
+        // Not where it didn't come near it.
+        const ata = this.passedAt(i);
+        return logCell(ata !== null ? zuluText(ata) : "", "");
+      }
+      return logCell(after !== null ? "+" + timeText(after) : "", "");
+    }
+
+    /**
+     * The fuel left at point i, est as estimated, null where not, above the
+     * planned, which is grey also where it stands alone among estimates.
+     * @param {number} i
+     * @param {number | null} est
+     */
+    fuelCell(i, est) {
+      const plan = this.left[i];
+      const planned = plan !== null ? fuelHtml(tenthText(plan), plan) : "";
+      if (est === null || !this.live) {
+        return logCell(
+          this.estimated && planned ? dimHtml(planned) : planned,
+          "",
+        );
+      }
+      const low = i === this.d.legs.legs.length ? this.live.low : "";
+      return logCell(
+        fuelHtml(tenthText(est), est, low),
+        planned && dimHtml(planned),
+      );
+    }
+
+    /**
+     * The headings: two lines to each, as to a cell, each naming the value on
+     * its line in the cells below, its unit in parentheses, each line on one,
+     * see sdc-heads.
+     */
+    headRow() {
+      const timed =
+        this.flown !== null &&
+        [this.straight, ...this.flown.at].some(
+          (a) => a !== null && a.eta !== null,
+        );
+      // Its column's width by the class, see STYLE.
+      const head = (column, top, bottom) =>
+        '<td class="sdc-' +
+        column +
+        '">' +
+        top +
+        (bottom ? below(bottom) : "") +
+        "</td>";
+      return (
+        '<tr class="sdc-dim sdc-heads">' +
+        head("point", escapeHtml(this.d.route.name), "") +
+        // The leg's altitude, to the point, not the one the G1000 crosses
+        // the point at, see levelConstraints in the route plugin.
+        head("alt", "ft", "") +
+        head("trk", "Trk " + (this.allMagnetic ? "°M" : "°T"), "") +
+        head("dist", "NM", "") +
+        head("over", "Over", timed ? "To go" : "") +
+        head(
+          "fuel",
+          "Fuel (" + headUnit(this.unit) + ")",
+          this.estimated ? "Est/plan" : "Plan",
+        ) +
+        "</tr>"
+      );
+    }
+  }
+
+  /**
+   * A cell of the pilot log, of two lines of HTML, bottom "" for one.
+   * @param {string} top
+   * @param {string} bottom
+   */
+  function logCell(top, bottom) {
+    return "<td>" + top + (bottom ? below(bottom) : "") + "</td>";
   }
 
   /**
    * The cells of point i of d's route, not its first, with mark, and of the
-   * altitude of the leg to it, below which the last has its elevation. See
-   * routeHtml, whose cell is given.
+   * altitude of the leg to it, below which the last has its elevation.
    * @param {RouteDetails} d
    * @param {number} i
    * @param {string} mark
-   * @param {(top: string, bottom: string) => string} cell
    */
-  function toCells(d, i, mark, cell) {
+  function toCells(d, i, mark) {
     const { legs, toFt, toKnown } = d.legs;
     const { to, toName, toInfo, levelFt, flightLevel } = legs[i - 1];
     const limit = (d.limits || [])[i];
@@ -1103,7 +1225,7 @@
       pointCell(to, toName, toInfo, mark, limit, !!planned, lands) +
       (limit && !planned
         ? limitCell(limit)
-        : cell(planned || field, planned && field))
+        : logCell(planned || field, planned && field))
     );
   }
 
@@ -1129,15 +1251,14 @@
   /**
    * The cells of the alternate's row in the pilot log: to, see alternateOf,
    * flown straight to by live, the live log, null where not, else its name
-   * alone, by called. See routeHtml, whose unit and cell are given. Without a
-   * fuel planned, as that is by the destination.
+   * alone, by called. See routeHtml, whose unit is given. Without a fuel
+   * planned, as that is by the destination.
    * @param {ReturnType<typeof alternateOf>} to
    * @param {CalledPoint | null} called
    * @param {Live | null} live
    * @param {string} unit
-   * @param {(top: string, bottom: string) => string} cell
    */
-  function alternateCells(to, called, live, unit, cell) {
+  function alternateCells(to, called, live, unit) {
     const name = to ? to.name : called ? called.name : "";
     const point = pointCell(name, "Alternate", "");
     const straight = divertsTo(live);
@@ -1150,14 +1271,14 @@
     const at = ata !== null ? ata : eta;
     return (
       point +
-      cell(to.levelFt > 0 ? altText(to.levelFt, to.flightLevel) : "", "") +
-      cell(String(track.deg).padStart(3, "0"), "") +
-      cell(began.nm.toFixed(0), "") +
-      cell(
+      logCell(to.levelFt > 0 ? altText(to.levelFt, to.flightLevel) : "", "") +
+      logCell(String(track.deg).padStart(3, "0"), "") +
+      logCell(began.nm.toFixed(0), "") +
+      logCell(
         at !== null ? zuluText(at) : "",
         ata === null && ete !== null ? toGoText(ete) : "",
       ) +
-      cell(fuel !== null ? fuelHtml(tenthText(est), est, low) : "", "")
+      logCell(fuel !== null ? fuelHtml(tenthText(est), est, low) : "", "")
     );
   }
 

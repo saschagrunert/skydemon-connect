@@ -605,19 +605,7 @@
       this.route = route;
       this.setup.refreshWaiting(route);
       this.reason = route ? "" : reason || "";
-      // After a takeoff from a long stand on blocks with the engines
-      // running, with the first answer that tells, see heldTurnaround.
-      if (this.liftPending && (route || noneKind(this.reason) !== "wait")) {
-        this.liftPending = false;
-        this.decideLifted(route);
-      }
-      // After a move, with the first answer that tells, see decideMoved.
-      if (this.movePending && (route || noneKind(this.reason) !== "wait")) {
-        this.movePending = false;
-        this.decideMoved(route);
-      } else if (!this.movePending) {
-        this.countRoute(route);
-      }
+      this.decideOn(route);
       if (route) {
         this.followPlugin(route);
       }
@@ -639,6 +627,71 @@
       if (route && this.counts(route) && !avionics) {
         this.resync(route);
       }
+      this.setUpWithout(route, avionics, settling);
+      if (avionics) {
+        this.showPlugins(route, avionics, reason);
+        return;
+      }
+      // Held for the route plugin, see pollOnce: the page and the log
+      // still have the route as its, with what the page said, until the
+      // hold ends without it, but offer nothing to do with it.
+      if (this.avionics && settling) {
+        this.canSend.set(false);
+        return;
+      }
+      // Gone, or failed to load this route for good: SkyDemonConnect then
+      // leaves it to the app, see routeserver.FailedParam.
+      if (this.avionics) {
+        console.log(
+          "[SkyDemonConnect] the " +
+            this.avionics +
+            " no longer loads the route: Send sends it",
+        );
+      }
+      this.avionics = false;
+
+      if (!route) {
+        // Send to avionics is gone: so is the notification that says to
+        // tap it, offered again should the route come back, see
+        // offerAgain.
+        this.withdraw();
+        this.canSend.set(false);
+        this.sent.set(false);
+        this.status.set(noRouteYetText(reason));
+        return;
+      }
+
+      this.offerOwn(route, settling);
+    }
+
+    /**
+     * Decides which route counts for the flight, with the answer's, route,
+     * see update.
+     * @param {ServerRoute | null} route
+     */
+    decideOn(route) {
+      const tells = !!route || noneKind(this.reason) !== "wait";
+      // After a takeoff from a long stand on blocks with the engines
+      // running, with the first answer that tells, see heldTurnaround.
+      if (this.liftPending && tells) {
+        this.liftPending = false;
+        this.decideLifted(route);
+      }
+      // After a move, with the first answer that tells, see decideMoved.
+      if (this.movePending && tells) {
+        this.movePending = false;
+        this.decideMoved(route);
+      } else if (!this.movePending) {
+        this.countRoute(route);
+      }
+    }
+
+    /**
+     * Sets up the cockpit for the airport alone, where no route is for this
+     * flight, see update.
+     * @param {ServerRoute | null} route
+     */
+    setUpWithout(route, avionics, settling) {
       // Without a route for this flight, the airport where the aircraft
       // stands sets up, once a flight, at its start, see
       // CockpitSetup.airport: by the route plugin where it loads the
@@ -671,128 +724,79 @@
       } else if (own && this.counts(route)) {
         this.setup.dropNext();
       }
+    }
 
-      if (avionics) {
-        // The G1000, or other avionics, load this route, and the ones
-        // after it.
-        if (this.avionics !== avionics) {
-          this.avionics = avionics;
-          console.log(
-            "[SkyDemonConnect] the " + avionics + " loads the routes",
-          );
-        }
-        // What the page said is of the route before: shown again should
-        // the route plugin give this one up, it would tell of another.
-        if (route && route.id !== this.lastId) {
-          this.lastId = route.id;
-          this.said = "";
-        }
-        if (route) {
-          this.pluginHad = route.id;
-        }
-        this.waiting = null;
-        this.withdraw();
-        const told = this.pluginRoute;
-        // Its button loads it there, see sendNewest.
-        this.canSend.set(!!route && told.state !== "tooMany");
-        // Of a tap on Load: one on Set up the cockpit now says so in the
-        // cockpit's place, see PageState.
-        const asking = route && this.asking(DO_LOAD);
-        const did =
-          route &&
-          pluginRouteText(
-            avionics,
-            told.state,
-            told.text,
-            route,
-            this.nameOf(route),
-          );
-        this.sent.set(!!route && this.counts(route) && told.state === "loaded");
-        // As after a send of the app's own: the route flown to the next
-        // landing.
-        if (route && told.state === "loaded") {
-          this.setup.flies(route);
-        }
-        // What the pilot tapped, until the plugin took it, see PluginAsker.
-        // Its question first then, as it waits for the pilot. Else no route for
-        // this flight, see countRoute: said, as the MFD says it, see
-        // noneText. None at all: why, as without a route plugin. Else what
-        // the route plugin did with it.
-        this.status.set(
-          !route
-            ? noRouteYetText(reason)
-            : asking ||
-                (!this.counts(route) && told.state !== "asked"
-                  ? this.noneText(route)
-                  : did ||
-                    "The " +
-                      avionics +
-                      " loads SkyDemon's routes in this aircraft"),
+    /**
+     * Shows what a route plugin, in avionics, does with route, null without
+     * one, reason then why, see update: it loads this route, and the ones
+     * after it.
+     * @param {ServerRoute | null} route
+     */
+    showPlugins(route, avionics, reason) {
+      if (this.avionics !== avionics) {
+        this.avionics = avionics;
+        console.log("[SkyDemonConnect] the " + avionics + " loads the routes");
+      }
+      // What the page said is of the route before: shown again should
+      // the route plugin give this one up, it would tell of another.
+      if (route && route.id !== this.lastId) {
+        this.lastId = route.id;
+        this.said = "";
+      }
+      if (route) {
+        this.pluginHad = route.id;
+      }
+      this.waiting = null;
+      this.withdraw();
+      const told = this.pluginRoute;
+      // Its button loads it there, see sendNewest.
+      this.canSend.set(!!route && told.state !== "tooMany");
+      // Of a tap on Load: one on Set up the cockpit now says so in the
+      // cockpit's place, see PageState.
+      const asking = route && this.asking(DO_LOAD);
+      const did =
+        route &&
+        pluginRouteText(
+          avionics,
+          told.state,
+          told.text,
+          route,
+          this.nameOf(route),
         );
-        return;
+      this.sent.set(!!route && this.counts(route) && told.state === "loaded");
+      // As after a send of the app's own: the route flown to the next
+      // landing.
+      if (route && told.state === "loaded") {
+        this.setup.flies(route);
       }
-      // Held for the route plugin, see pollOnce: the page and the log
-      // still have the route as its, with what the page said, until the
-      // hold ends without it, but offer nothing to do with it.
-      if (this.avionics && settling) {
-        this.canSend.set(false);
-        return;
-      }
-      // Gone, or failed to load this route for good: SkyDemonConnect then
-      // leaves it to the app, see routeserver.FailedParam.
-      if (this.avionics) {
-        console.log(
-          "[SkyDemonConnect] the " +
-            this.avionics +
-            " no longer loads the route: Send sends it",
-        );
-      }
-      this.avionics = false;
+      // What the pilot tapped, until the plugin took it, see PluginAsker.
+      // Its question first then, as it waits for the pilot. Else no route for
+      // this flight, see countRoute: said, as the MFD says it, see
+      // noneText. None at all: why, as without a route plugin. Else what
+      // the route plugin did with it.
+      this.status.set(
+        !route
+          ? noRouteYetText(reason)
+          : asking ||
+              (!this.counts(route) && told.state !== "asked"
+                ? this.noneText(route)
+                : did ||
+                  "The " +
+                    avionics +
+                    " loads SkyDemon's routes in this aircraft"),
+      );
+    }
 
-      if (!route) {
-        // Send to avionics is gone: so is the notification that says to
-        // tap it, offered again should the route come back, see
-        // offerAgain.
-        this.withdraw();
-        this.canSend.set(false);
-        this.sent.set(false);
-        this.status.set(noRouteYetText(reason));
-        return;
-      }
-
+    /**
+     * Offers route, which no route plugin loads, see update: not yet while
+     * settling.
+     * @param {ServerRoute} route
+     */
+    offerOwn(route, settling) {
       this.canSend.set(true);
       this.sent.set(route.id === this.sentId);
       if (route.id === this.lastId) {
-        // Again, e.g. after SkyDemonConnect was back, or the G1000 gone.
-        // Or failed to load it, or can't ask, see pluginRoute.
-        const { state, text } = this.pluginRoute;
-        this.status.set(
-          this.said ||
-            (state === "failed" && text
-              ? text + ": tap Send to avionics"
-              : state === "unasked" && text
-                ? text + ": tap Send to avionics"
-                : NOT_SENT_TEXT),
-        );
-        // A resend its lookup was done for meanwhile goes now, and one
-        // waiting, see offer, is taken again: see recheck; offered, its
-        // notification comes again, should it have gone with the button.
-        if (!settling) {
-          this.resend(route);
-          this.recheck(route);
-          this.offerAgain(route);
-        }
-        // No route for this flight: how far away it starts, anew, as the
-        // aircraft moves, e.g. after a move on the ground or in a
-        // turnaround, where nothing waits to say it again.
-        if (
-          !this.counts(route) &&
-          this.noneSaid !== "" &&
-          this.said === this.noneSaid
-        ) {
-          this.sayNotSent(route);
-        }
-        this.sayCounts(route);
+        this.showAgain(route, settling);
         return;
       }
       // No route for this flight after a takeoff from a stand on blocks,
@@ -815,6 +819,43 @@
       }
       this.lastId = route.id;
       this.offer(route);
+    }
+
+    /**
+     * offerOwn, of the route it was given last: again, e.g. after
+     * SkyDemonConnect was back, or the G1000 gone. Or that failed to load it,
+     * or can't ask, see pluginRoute.
+     * @param {ServerRoute} route
+     */
+    showAgain(route, settling) {
+      const { state, text } = this.pluginRoute;
+      this.status.set(
+        this.said ||
+          (state === "failed" && text
+            ? text + ": tap Send to avionics"
+            : state === "unasked" && text
+              ? text + ": tap Send to avionics"
+              : NOT_SENT_TEXT),
+      );
+      // A resend its lookup was done for meanwhile goes now, and one
+      // waiting, see offer, is taken again: see recheck; offered, its
+      // notification comes again, should it have gone with the button.
+      if (!settling) {
+        this.resend(route);
+        this.recheck(route);
+        this.offerAgain(route);
+      }
+      // No route for this flight: how far away it starts, anew, as the
+      // aircraft moves, e.g. after a move on the ground or in a
+      // turnaround, where nothing waits to say it again.
+      if (
+        !this.counts(route) &&
+        this.noneSaid !== "" &&
+        this.said === this.noneSaid
+      ) {
+        this.sayNotSent(route);
+      }
+      this.sayCounts(route);
     }
 
     /**

@@ -1692,88 +1692,28 @@
         s.setUpLoads,
         next ? [] : setup.earlier,
       );
-      let figures = cells.figures;
-      // Not what the card of the fuel and payload says of them, see showFuel:
-      // before takeoff that they differ, not why.
-      const need = s.page.get().load;
-      const loaded = s.loadStatus.get();
-      const { hand } = cells;
-      const bad = cells.bad.filter((l) => l !== need && !saidPartly(loaded, l));
-      const not = cells.not.filter(
-        (l) =>
-          !NOT_LOADED.test(need || "") || !/^fuel (?:and payload )?\(/.test(l),
-      );
-      let hint = not.length > 0 ? "Not set: " + not.join(", ") : "";
-      let lines = setup.lines;
-      let line;
+      const { hand, bad, not } = this.setupTold(cells);
+      const card = {
+        line: "",
+        lines: setup.lines,
+        figures: cells.figures,
+        hint: not.length > 0 ? "Not set: " + not.join(", ") : "",
+      };
       if (next) {
-        const coming = s.setupComing(next);
-        figures = coming.figures;
-        hint = coming.hint;
-        line = markedHtml(
-          "",
-          "Will be set" +
-            (done || next.again ? " again" : "") +
-            (next.airport ? " for " + next.airport : ""),
-        );
-        if (next.back) {
-          lines = [];
-        }
+        Object.assign(card, this.setupToCome(next, setup));
       } else if (done) {
-        // Its time and why; the values are below, in full.
-        const at = SET_AT.exec(setup.summary);
-        const head = at
-          ? setup.summary.slice(0, setup.summary.indexOf(": ", at.index))
-          : setup.summary;
-        const nothing = setup.summary.endsWith("nothing set");
-        const told = nothing || figures.length + hand.length + bad.length === 0;
-        // As the status line has it, e.g. "Route loaded, cockpit set 14:32Z".
-        line =
-          !told && !setup.warn && this.told.endsWith(head.replace(/^C/, "c"))
-            ? ""
-            : markedHtml(
-                // What is wrong is told below, where that is known.
-                setup.warn
-                  ? hand.length + bad.length > 0
-                    ? ""
-                    : "warn"
-                  : nothing
-                    ? ""
-                    : "ok",
-                told ? setup.summary : head,
-              );
+        const wrong = hand.length + bad.length > 0;
+        card.line = this.setupDoneHead(setup, wrong, card.figures.length > 0);
       } else {
-        // After a landing without a next route, what has it set: in full,
-        // not below a tap.
-        if (setup.summary.includes(SETUP_NEXT_TEXT)) {
-          hint = lines[0] || "";
-          lines = lines.slice(1);
-        }
-        // The line above has it with the button below it.
-        line =
-          s.page.get().setUp && setup.summary && setup.summary === this.told
-            ? ""
-            : markedHtml(
-                "",
-                setup.summary ||
-                  s.setUpBefore() ||
-                  (!s.setupSwitch.on.get()
-                    ? SET_UP_OFF_TEXT
-                    : noneKind(s.reason) === "off"
-                      ? "Off while SkyDemon routes are off"
-                      : "Not set yet"),
-              );
+        Object.assign(card, this.setupWaits(setup, card.hint));
       }
+      const { line, lines, figures, hint } = card;
       // What a tap on its button asked for, see PageState.
       const asks = s.page.get().asks;
       this.part(
         "setupHead",
         asks ? (asks === this.told ? "" : markedHtml("busy", asks)) : line,
       );
-      if (asks && !done && !next) {
-        // Nor what else would have it set.
-        hint = "";
-      }
       this.part(
         "setupBad",
         (hand.length > 0
@@ -1788,7 +1728,8 @@
           "sdc-three" + (next ? " sdc-coming" : ""),
         ),
       );
-      this.part("setupNot", escapeHtml(hint));
+      // Beside what a tap asked for, not what else would have it set.
+      this.part("setupNot", escapeHtml(asks && !done && !next ? "" : hint));
       const all = (
         next && !next.back && setup.summary ? [setup.summary] : []
       ).concat(
@@ -1807,6 +1748,109 @@
           : "",
         all.length > 0,
       );
+      this.showSetUp(done, next);
+    }
+
+    /**
+     * What of cells, see setupCells, the card of the set-up tells, without
+     * what the card of the fuel and payload says of them, see showFuel: that
+     * they differ, before takeoff, not why.
+     * @param {ReturnType<typeof setupCells>} cells
+     */
+    setupTold({ hand, bad, not }) {
+      const need = this.sender.page.get().load;
+      const loaded = this.sender.loadStatus.get();
+      return {
+        hand,
+        bad: bad.filter((l) => l !== need && !saidPartly(loaded, l)),
+        not: not.filter(
+          (l) =>
+            !NOT_LOADED.test(need || "") ||
+            !/^fuel (?:and payload )?\(/.test(l),
+        ),
+      };
+    }
+
+    /**
+     * What showSetup shows of the set-up that next waits for, after setup, if
+     * any: its head, line, as HTML, all it said, lines, its figures, and hint,
+     * what else.
+     * @param {StepsShown} next
+     * @param {SetupShown} setup
+     */
+    setupToCome(next, setup) {
+      const again = !setup.waiting || next.again;
+      const { figures, hint } = this.sender.setupComing(next);
+      return {
+        line: markedHtml(
+          "",
+          "Will be set" +
+            (again ? " again" : "") +
+            (next.airport ? " for " + next.airport : ""),
+        ),
+        lines: next.back ? [] : setup.lines,
+        figures,
+        hint,
+      };
+    }
+
+    /**
+     * The head of the set-up done, as HTML, see showSetup: its time and why;
+     * the values are below, in full. wrong: what it didn't take is told there;
+     * values: it set some.
+     * @param {SetupShown} setup
+     * @param {boolean} wrong
+     * @param {boolean} values
+     */
+    setupDoneHead({ summary, warn }, wrong, values) {
+      const at = SET_AT.exec(summary);
+      const head = at
+        ? summary.slice(0, summary.indexOf(": ", at.index))
+        : summary;
+      const nothing = summary.endsWith("nothing set");
+      const told = nothing || !(values || wrong);
+      // As the status line has it, e.g. "Route loaded, cockpit set 14:32Z".
+      if (!told && !warn && this.told.endsWith(head.replace(/^C/, "c"))) {
+        return "";
+      }
+      // What is wrong is told below, where that is known.
+      const mark = warn ? (wrong ? "" : "warn") : nothing ? "" : "ok";
+      return markedHtml(mark, told ? summary : head);
+    }
+
+    /**
+     * What showSetup shows of a set-up that waits without steps, as
+     * setupToCome, but for the figures. hint is what it shows else.
+     * @param {SetupShown} setup
+     * @param {string} hint
+     */
+    setupWaits({ summary, lines }, hint) {
+      const s = this.sender;
+      // After a landing without a next route, what has it set: in full,
+      // not below a tap.
+      const full = summary.includes(SETUP_NEXT_TEXT);
+      const off = !s.setupSwitch.on.get()
+        ? SET_UP_OFF_TEXT
+        : noneKind(s.reason) === "off"
+          ? "Off while SkyDemon routes are off"
+          : "Not set yet";
+      // The line above has it with the button below it.
+      const above = s.page.get().setUp && summary && summary === this.told;
+      return {
+        line: above ? "" : markedHtml("", summary || s.setUpBefore() || off),
+        lines: full ? lines.slice(1) : lines,
+        hint: full ? lines[0] || "" : hint,
+      };
+    }
+
+    /**
+     * Set up the cockpit now, see showSetup: done, whether it was set up, and
+     * next, the steps the next set-up waits for, null without.
+     * @param {boolean} done
+     * @param {StepsShown | null} next
+     */
+    showSetUp(done, next) {
+      const s = this.sender;
       const canSetUp = s.canSetUp.get();
       const needs = !!s.page.get().setUp;
       const coming = !!next && !next.away && !next.again;

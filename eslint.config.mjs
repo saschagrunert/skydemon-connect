@@ -261,6 +261,9 @@ export default [
         "error",
         { max: 180, skipBlankLines: true, skipComments: true },
       ],
+      // As many as the branchiest has, a poll: lower it once that is split
+      // into named steps, rather than raise it for another.
+      complexity: ["error", 50],
     },
   },
   {
