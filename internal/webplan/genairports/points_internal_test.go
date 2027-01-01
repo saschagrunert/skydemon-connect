@@ -26,13 +26,16 @@ const testAirports = `{"_id":"a","name":"Field","icaoCode":"EDXA"},` +
 	`{"_id":"b","name":"Other","icaoCode":"EDXB"},` +
 	`{"_id":"l","name":"Local","altIdentifier":"X1"},{"_id":"n","name":"No Code"}`
 
-// openaipFolder is a folder as fetchopenaip fills it, of the items.
-func openaipFolder(t *testing.T, points, airports string) string {
+// openaipFolder is a folder as fetchopenaip fills it, of the items, those of the
+// FIS with a comma between them.
+func openaipFolder(t *testing.T, points, airports string, sectors ...string) string {
 	t.Helper()
 
 	dir := t.TempDir()
 
-	for name, items := range map[string]string{"reporting-points": points, "airports": airports} {
+	for name, items := range map[string]string{
+		"reporting-points": points, "airports": airports, "fis": strings.Join(sectors, ","),
+	} {
 		err := os.WriteFile(filepath.Join(dir, name+".json"),
 			[]byte(`{"fetched":"2026-06-20","items":[`+items+`]}`), 0o600)
 		if err != nil {
@@ -68,12 +71,14 @@ func TestPointsOf(t *testing.T) {
 			"S EDXB,S EDXA",
 		},
 	} {
-		got, left, err := pointsOf(openaipFolder(t, tc.points, testAirports))
+		theirs, err := openaipOf(openaipFolder(t, tc.points, testAirports))
 		if err != nil {
 			t.Errorf("%s: %v", name, err)
 
 			continue
 		}
+
+		got, left := theirs.Points, theirs.Left
 
 		said := make([]string, 0, len(got))
 		for i := range got {
@@ -93,29 +98,34 @@ func TestPointsOf(t *testing.T) {
 func TestPointsOfErrors(t *testing.T) {
 	t.Parallel()
 
-	got, left, err := pointsOf(filepath.Join(t.TempDir(), "none"))
-	if len(got) != 0 || left != 0 || err != nil {
-		t.Errorf("without a folder: %v, %d, %v", got, left, err)
+	got, err := openaipOf(filepath.Join(t.TempDir(), "none"))
+	if err != nil || len(got.Points) != 0 || got.Left != 0 {
+		t.Errorf("without a folder: %v, %v", got, err)
 	}
 
-	half := openaipFolder(t, testPoint("ECHO", "7,50"), "")
+	without := func(name string) string {
+		half := openaipFolder(t, testPoint("ECHO", "7,50"), testAirports)
 
-	err = os.Remove(filepath.Join(half, "airports.json"))
-	if err != nil {
-		t.Fatal(err)
+		err := os.Remove(filepath.Join(half, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return half
 	}
 
 	for name, tc := range map[string]struct {
 		folder string
 		want   error
 	}{
-		"no airports": {half, fs.ErrNotExist},
+		"no airports": {without("airports.json"), fs.ErrNotExist},
+		"no FIS":      {without("fis.json"), fs.ErrNotExist},
 		"nothing": {openaipFolder(t, strings.Join(slices.Concat([]string{
 			testPoint("", "7,50"), testPoint("3", "7,50"), testPoint("ECHO", "7"), testPoint("ECHO", "7,95"),
 		}), ","), testAirports), errNone},
 		"cut": {openaipFolder(t, `{"_id":`, testAirports), nil},
 	} {
-		_, _, err := pointsOf(tc.folder)
+		_, err := openaipOf(tc.folder)
 		if err == nil || tc.want != nil && !errors.Is(err, tc.want) {
 			t.Errorf("%s: %v, want %v", name, err, tc.want)
 		}

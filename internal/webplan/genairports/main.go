@@ -101,53 +101,61 @@ func run(from *lists, out string, day time.Time) (string, error) {
 		return "", err
 	}
 
-	points, left, err := pointsOf(from.Points)
+	theirs, err := openaipOf(from.Points)
 	if err != nil {
 		return "", err
 	}
-
-	vors, err := vorsOf(from.Points)
-	if err != nil {
-		return "", err
-	}
-
-	radio := withVORs(aids.kept, vors)
 
 	withCourses(fields.kept, runways.kept)
 	withRunways(fields.kept, runways.kept)
 	slices.SortStableFunc(fields.kept, func(a, b place) int { return cmp.Compare(a.lat, b.lat) })
 
 	single := withoutTwins(fields.kept)
-	twins := len(fields.kept) - len(single)
-	kept := slices.Concat(single, radio, points)
+	radio := withVORs(aids.kept, theirs.VORs)
+	kept := slices.Concat(single, radio, theirs.Points)
+	heard := withRadio(kept[:len(single)], theirs.Airports)
 
-	err = fileio.Write(out, fileOf(kept, day))
+	err = fileio.Write(out, fileOf(kept, theirs.Sectors, day))
 	if err != nil {
 		return "", fmt.Errorf("write: %w", err)
 	}
 
-	likely, served := 0, 0
+	return fmt.Sprintf(
+		"genairports: %d airfields, %d of them likely to have METARs, and "+
+			"%d radio aids, %d of them VORs in service, of %s, %d lines left out; "+
+			"%d runways, %d left out; %s; "+
+			"airports.csv SHA-256 %x, navaids.csv SHA-256 %x, runways.csv SHA-256 %x",
+		len(single),
+		ofKind(kept, "M"),
+		len(radio),
+		ofKind(kept, kindServed),
+		day.Format(time.DateOnly),
+		fields.skipped+aids.skipped+len(fields.kept)-len(single),
+		len(runways.kept),
+		runways.skipped,
+		theirs.told(heard),
+		fields.sum,
+		aids.sum,
+		runways.sum,
+	), nil
+}
+
+// ofKind is how many of the places are of the kind.
+func ofKind(kept []place, kind string) int {
+	n := 0
 
 	for i := range kept {
-		switch kept[i].kind {
-		case "M":
-			likely++
-		case kindServed:
-			served++
+		if kept[i].kind == kind {
+			n++
 		}
 	}
 
-	return fmt.Sprintf("genairports: %d airfields, %d of them likely to have METARs, and "+
-		"%d radio aids, %d of them VORs in service, of %s, %d lines left out; "+
-		"%d runways, %d left out; %d reporting points, %d left out; "+
-		"airports.csv SHA-256 %x, navaids.csv SHA-256 %x, runways.csv SHA-256 %x",
-		len(single), likely, len(radio), served,
-		day.Format(time.DateOnly), fields.skipped+aids.skipped+twins, len(runways.kept),
-		runways.skipped, len(points), left, fields.sum, aids.sum, runways.sum), nil
+	return n
 }
 
-// fileOf is the file of the places, which it puts into its order.
-func fileOf(kept []place, day time.Time) []byte {
+// fileOf is the file of the places, which it puts into its order, and the lines
+// of the FIS behind them.
+func fileOf(kept []place, sectors []string, day time.Time) []byte {
 	var b bytes.Buffer
 
 	_, _ = fmt.Fprintf(&b, "airports\t%s\n", day.Format(time.DateOnly))
@@ -159,6 +167,10 @@ func fileOf(kept []place, day time.Time) []byte {
 
 	for i := range kept {
 		_, _ = fmt.Fprintln(&b, kept[i].line())
+	}
+
+	for _, line := range sectors {
+		_, _ = fmt.Fprintln(&b, line)
 	}
 
 	return b.Bytes()
@@ -178,6 +190,8 @@ type place struct {
 	ident, runways string
 	// country is the one an airfield is in, as OurAirports has it.
 	country string
+	// radio are its frequencies, see radioOf, "" for none.
+	radio string
 	// rank is how much of an airfield it is, see withoutTwins.
 	rank int
 	// isVOR is whether OurAirports has it as a VOR.
@@ -186,17 +200,15 @@ type place struct {
 
 // line is p as the file has it.
 func (p *place) line() string {
-	fields := []string{
+	// Without those at the end that it has none of.
+	more := []string{p.runways, p.country, p.radio}
+	for len(more) > 0 && more[len(more)-1] == "" {
+		more = more[:len(more)-1]
+	}
+
+	return strings.Join(slices.Concat([]string{
 		p.kind, p.code, p.name, p.degrees(p.lat), p.degrees(p.lon), p.elevation,
-	}
-
-	if p.country != "" {
-		fields = append(fields, p.runways, p.country)
-	} else if p.runways != "" {
-		fields = append(fields, p.runways)
-	}
-
-	return strings.Join(fields, "\t")
+	}, more), "\t")
 }
 
 // degrees is a half of p's position as the file has it.

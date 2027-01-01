@@ -154,6 +154,10 @@ func (c *client) page(ctx context.Context, from list, number int) (*page, error)
 		"page": {strconv.Itoa(number)}, "limit": {strconv.Itoa(from.PerPage)},
 		"fields": {from.Fields}, "sortBy": {"_id"},
 	}
+	if from.Type != 0 {
+		query.Set("type", strconv.Itoa(from.Type))
+	}
+
 	address := c.URL + from.Name + "?" + query.Encode()
 	wait := c.Gap
 

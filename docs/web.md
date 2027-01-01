@@ -97,6 +97,15 @@ Under **Legs** stand each point's altitude, below it the least one by
 the leg to it and **Over**: how long after the takeoff you are there, e.g. `+17 min`, as in the
 [pilot log](efb.md#the-pilot-log) of the EFB app.
 
+Whom to call stands between them: the frequencies of the two airfields, and on
+a VFR flight each station of the flight information service (FIS) where it
+begins, e.g. "Langen Information 125.100 after 12 NM", by the sector the leg is
+in at its altitude above the sea. Both are openAIP's, which has no such sectors of many
+countries, e.g. Austria, the Netherlands and the United Kingdom: then nothing
+stands there, or "No FIS known" where the flight leaves those it has. A sector
+of less than 3 NM of the flight is left out. They aren't for navigation, and on
+VATSIM the stations online differ.
+
 **A SimBrief plan** is for the simulator only. Its own time and fuel stand
 above the drawing, with its wind and its aircraft; the page's have yours. The
 way of its SID and STAR counts here, and their points stand under **Legs** on
@@ -862,7 +871,8 @@ exact rules are in [The web planner](rules.md#the-web-planner).
 Waypoints are called as in the files and SimBrief plans you
 [opened](#names-of-waypoints). Else the names of airfields and radio aids come
 from [OurAirports](https://ourairports.com), those of reporting points and new
-VORs from [openAIP](https://www.openaip.net), © openAIP, under
+VORs, as the frequencies, from [openAIP](https://www.openaip.net), © openAIP,
+under
 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), and those of
 towns from [GeoNames](https://www.geonames.org), © GeoNames, under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The wind, the

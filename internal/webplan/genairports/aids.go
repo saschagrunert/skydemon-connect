@@ -30,7 +30,7 @@ const (
 
 // vorsOf are openAIP's VORs in folder. Without its list there are none.
 func vorsOf(folder string) ([]place, error) {
-	items, err := itemsOf(filepath.Join(folder, "navaids.json"))
+	items, _, err := itemsOf[openaipItem](filepath.Join(folder, "navaids.json"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -51,7 +51,7 @@ func vorsOf(folder string) ([]place, error) {
 
 		kept = append(kept, place{
 			kind: kindServed, code: one.Ident, name: prose.OneLineAll(one.Name), lat: lat, lon: lon,
-			elevation: "", ident: "", runways: "", country: "", rank: 0, isVOR: false,
+			elevation: "", ident: "", runways: "", country: "", radio: "", rank: 0, isVOR: false,
 		})
 	}
 

@@ -60,6 +60,12 @@ func TestRun(t *testing.T) {
 		}
 
 		number, _ := strconv.Atoi(query.Get("page"))
+		// The FIS alone, and of all airspaces no frequencies.
+		isFIS := r.URL.Path == "/airspaces" && strings.Contains(query.Get("fields"), "frequencies")
+		if got := query.Get("type"); (got == "33") != isFIS {
+			t.Errorf("asked for %s", r.URL)
+		}
+
 		if r.URL.Path == "/airports" {
 			answer(w, 3, 3, number)
 
@@ -75,7 +81,9 @@ func TestRun(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for name, want := range map[string]int{"reporting-points": 1, "airports": 3, "navaids": 1, "airspaces": 1} {
+	for name, want := range map[string]int{
+		"reporting-points": 1, "airports": 3, "navaids": 1, "airspaces": 1, "fis": 1,
+	} {
 		data, err := os.ReadFile(filepath.Join(dir, name+".json"))
 		if err != nil {
 			t.Fatal(err)
