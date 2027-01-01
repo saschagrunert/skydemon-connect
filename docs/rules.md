@@ -936,6 +936,10 @@ A route typed or pasted:
     behind them. Then the shorter way counts: from the point before, with what
     it adds from there to the destination. One that adds over 500 NM is none.
     The two ends are airfields where there are some of that code.
+    Of a word being typed, from two characters of a code or three of a name on,
+    four at most are suggested that the text is read with then: as the first
+    point airfields first, then those that add at most 500 NM, then by rule 19,
+    the shorter way first. Of those further off only codes are.
 22. What looks like an airway, e.g. `Z850`, is none but for a reporting point of
     an airfield in the text. `DCT`, `VFR`, `IFR`, speeds and the runway behind
     an airfield are passed over.

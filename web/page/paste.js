@@ -17,6 +17,7 @@ import { find, h, refill } from "./dom.js";
 import { goToMade, hasCraft, openMade, writeCraft } from "./made.js";
 import { dot } from "./parts.js";
 import { readAs, rowsOf, unknownAs, wrongOf } from "./pastewords.js";
+import { Suggestions } from "./suggest.js";
 
 /** How long nobody types until the text is read, in ms. */
 const PAUSE = 250;
@@ -35,6 +36,7 @@ const paste = {
 
 /** The form, once made: it stays, as a finger may be in it. */
 let form = /** @type {HTMLFormElement | null} */ (null);
+let points = /** @type {Suggestions | null} */ (null);
 let pause = 0;
 
 /**
@@ -53,6 +55,13 @@ export function pastePart(app) {
 
 /** @param {App} app */
 function made(app) {
+  const suggestions = new Suggestions(
+    () => fieldOf(form ?? document),
+    async (before, after) =>
+      (await app.named()).ask("suggest", { before, after }).found,
+    (text) => type(app, text),
+  );
+  points = suggestions;
   return /** @type {HTMLFormElement} */ (
     h(
       "form",
@@ -70,6 +79,8 @@ function made(app) {
         id: "paste-text",
         "aria-label": "Route, e.g. EDKB EDFE or EDKB TAU EDFE",
         "aria-describedby": "paste-is paste-unknown",
+        "aria-autocomplete": "list",
+        "aria-controls": suggestions.element.id,
         placeholder: "Route, e.g. EDKB EDFE",
         rows: 1,
         autocomplete: "off",
@@ -78,11 +89,16 @@ function made(app) {
         spellcheck: "false",
         enterkeyhint: "go",
         /** @param {Event} event */
-        oninput: ({ target }) =>
-          type(app, /** @type {HTMLTextAreaElement} */ (target).value),
+        oninput: (event) => {
+          type(app, /** @type {HTMLTextAreaElement} */ (event.target).value);
+          suggestions.typed(event);
+        },
+        onblur: () => suggestions.close(),
         /** @param {KeyboardEvent} event */
         onkeydown: (event) => {
-          if (event.key === "Enter" && !event.isComposing) {
+          if (suggestions.key(event)) {
+            event.preventDefault();
+          } else if (event.key === "Enter" && !event.isComposing) {
             event.preventDefault();
             void fly(app);
           }
@@ -93,6 +109,7 @@ function made(app) {
         { class: "btn", type: "submit", "data-do": "paste" },
         h("span", null, "Plan route"),
       ),
+      suggestions.element,
       h("p", { class: "is", id: "paste-is", role: "status" }),
       h("p", { class: "is wrong", id: "paste-unknown", role: "status" }),
       h(
@@ -133,7 +150,7 @@ function write(app, form) {
   writeCraft(app, find(".in", form), "paste-aircraft");
 }
 
-/** @param {HTMLFormElement} form */
+/** @param {ParentNode} form */
 const fieldOf = (form) =>
   /** @type {HTMLTextAreaElement} */ (find("#paste-text", form));
 
@@ -198,6 +215,7 @@ async function fly(app) {
     return;
   }
   clearTimeout(pause);
+  points?.close();
   paste.isBusy = true;
   const isSeen = paste.read !== null;
   const isThere = await goToMade(app, {

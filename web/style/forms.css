@@ -404,21 +404,25 @@
   color: inherit;
 }
 
-.route-form .ic {
+.route-form .ic,
+.suggest .ic {
   flex: none;
 }
 
-.route-form .called {
+.route-form .called,
+.suggest .called {
   flex: 1;
   min-width: 0;
   line-height: 1.25;
 }
 
-.route-form .called b {
+.route-form .called b,
+.suggest .called b {
   overflow-wrap: anywhere;
 }
 
-.route-form .called small {
+.route-form .called small,
+.suggest .called small {
   color: var(--pale);
   font-size: var(--t6);
 }

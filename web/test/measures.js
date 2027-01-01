@@ -171,9 +171,9 @@ function faultsIn({ touch = false, cuts = false }) {
 
   const touching = texts.flatMap((one, i) =>
     [...texts.slice(i + 1), ...drawn].flatMap((other) => {
-      // The bar covers what scrolls below it.
+      // The bar covers what scrolls below it, and the suggestions what is there.
       const inBar = [one, other].filter(({ element }) =>
-        element.closest(".bar, .pane .stay"),
+        element.closest(".bar, .pane .stay, .suggest"),
       );
       const isOver =
         inBar.length !== 1 &&

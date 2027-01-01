@@ -48,7 +48,8 @@
     border: 1px solid CanvasText;
   }
 
-  .legs tbody tr.on {
+  .legs tbody tr.on,
+  .suggest li[aria-selected="true"] {
     outline: 2px solid Highlight;
   }
 

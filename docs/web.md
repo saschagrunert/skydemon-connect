@@ -178,6 +178,9 @@ you picked last for it, each leg at the
 the ground near it. An altitude in the text, e.g. `N0110A045`, is taken from
 there on instead.
 
+- As you type it suggests the points a word may become, those near the last one
+  first, each with the way from there. Tap one, or pick it with the arrow keys
+  and Enter.
 - It knows airfields and radio aids by code or name, reporting points as on the
   chart, e.g. `E` or `N1`, positions, and the points that files you opened have
   names for. Of several with one code it takes

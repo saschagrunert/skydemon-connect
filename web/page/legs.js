@@ -3,7 +3,17 @@
  * and its place in the drawing point at each other.
  */
 
-/** @import { Flight, LegWind, Plan, PlanPoint, PlanProcedure, PointKind } from "../planner.d.ts" */
+/**
+ * @import {
+ *   Flight,
+ *   LegWind,
+ *   Plan,
+ *   PlanPoint,
+ *   PlanProcedure,
+ *   PointKind,
+ *   RoutePoint,
+ * } from "../planner.d.ts"
+ */
 /** @import { Place } from "../draw/types.d.ts" */
 /** @import { App, State } from "./types.d.ts" */
 /** @import { Child } from "./dom.js" */
@@ -499,6 +509,21 @@ export const symbol = (kind) =>
       "aria-hidden": "true",
     },
     symbolParts(kind),
+  );
+
+/**
+ * What a point is called, and what it is where it has no name beside its code.
+ *
+ * @param {RoutePoint} point
+ * @param {string} [near] see PlanPoint.near
+ */
+export const called = ({ id, name, kind }, near = "") =>
+  h(
+    "span",
+    { class: "called" },
+    h("b", null, id),
+    " ",
+    h("small", null, name || kindOf({ kind, near })),
   );
 
 /**
