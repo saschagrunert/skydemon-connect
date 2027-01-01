@@ -15,10 +15,10 @@ import {
   isOpeningLast,
   lastFlights,
   leaveLast,
-  openLast,
 } from "./last.js";
 import { expected, keepsFlights, keptOf, lastCount } from "./lastkept.js";
 import { linesOf } from "./lastwords.js";
+import { tapLast } from "./linked.js";
 import { quickPart } from "./quick.js";
 import {
   endImport,
@@ -79,7 +79,8 @@ export function startView(app) {
     showLast(rows, quickPart(app));
     // Not while files are being opened, which would take its place.
     const isBusy = app.state.busy !== "";
-    places.example.hidden = isBusy;
+    // Nor beside a flight that is open, as that of a link, which has no row.
+    places.example.hidden = isBusy || hasFlight(app);
     if (opening) {
       wait(app, waiting);
     }
@@ -109,6 +110,10 @@ export function startView(app) {
     },
   };
 }
+
+/** @param {App} app */
+const hasFlight = ({ isOwn, state: { list } }) =>
+  isOwn && list.flights.length > 0;
 
 // ---- The last flights
 
@@ -218,7 +223,7 @@ function flightRow(app, { last, isGone }, { title, about }) {
         type: "button",
         class: "flight",
         "data-do": "show " + last.id,
-        onclick: () => void openLast(app, last),
+        onclick: () => tapLast(app, last),
       },
       h("b", null, title),
       isOpeningLast(last.id)
@@ -310,10 +315,15 @@ async function openExample(app) {
     return null;
   });
   // Not once the pilot went on to something else.
-  if (!planner || opening !== mine) {
+  if (opening !== mine) {
     return;
   }
   endOpening();
+  if (!planner) {
+    // They have a flight open by now.
+    app.draw();
+    return;
+  }
   app.state.list = planner.ask("list", {});
   app.state.example = true;
   const [{ id }] = app.state.list.flights;

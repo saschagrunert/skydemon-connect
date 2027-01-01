@@ -7,6 +7,7 @@
 
 /** @import { Notice, Source } from "./types.d.ts" */
 
+import { MOST } from "./fetch.js";
 import { toBase64 } from "./store.js";
 import { number } from "./text.js";
 
@@ -30,6 +31,9 @@ const HEAD = { mark: 0x04034b50, size: 30 };
 /** How a zip has a file: as it is, or by deflate. */
 const STORED = 0;
 const DEFLATED = 8;
+
+/** What is wrong where the browser is too old, not the link. */
+const TOO_OLD = "packed as this browser can't unpack it";
 
 /** @param {string} hash that of an address */
 export const hasFiles = (hash) => hash.startsWith(OPEN);
@@ -56,7 +60,14 @@ export function filesOf(hash) {
   const all = unzipped(decoded(hash.slice(OPEN.length)));
   const useful = all.filter(({ name }) => USEFUL.test(name));
   // Else the page says of them that they are no SkyDemon files.
-  return (useful.length > 0 ? useful : all).slice(0, FILES);
+  // And of one that is too much for the rest, that it is too large: together
+  // they are no more than one file may be, as a small link can hold more than
+  // a tablet has room or time for.
+  let sum = 0;
+  return (useful.length > 0 ? useful : all).slice(0, FILES).map((one) => {
+    sum += one.size;
+    return sum > MOST ? { ...one, size: MOST + 1 } : one;
+  });
 }
 
 /**
@@ -111,8 +122,11 @@ function unzipped(zip) {
       throw new Error("no whole zip");
     }
     const method = view.getUint16(at + 10, true);
-    if (method !== STORED && !(method === DEFLATED && canInflate())) {
-      throw new Error("packed as this browser can't unpack it");
+    if (method === DEFLATED && !canInflate()) {
+      throw new Error(TOO_OLD);
+    }
+    if (method !== STORED && method !== DEFLATED) {
+      throw new Error("packed as no browser unpacks it");
     }
     const packed = view.getUint32(at + 20, true);
     const size = view.getUint32(at + 24, true);
@@ -130,7 +144,7 @@ function unzipped(zip) {
     }
     files.push({
       name,
-      size,
+      size: Math.max(size, packed),
       // SkyDemon makes them as they are shared.
       saved: Date.now(),
       read: async () => {
@@ -193,6 +207,14 @@ async function inflated(bytes, size) {
  */
 export function notWhole(hash, error) {
   const letters = hash.slice(OPEN.length);
+  const instead = "Save them from SkyDemon's Share, and open them here.";
+  if (error instanceof Error && error.message === TOO_OLD) {
+    return {
+      lines: ["This browser can't open the files in a link."],
+      more: `That takes iOS or iPadOS 16.4 or newer. ${instead}`,
+      ways: [],
+    };
+  }
   const isEmpty = letters === "" || !error;
   // iOS cut an address at a / of its Base64, where a Shortcut had it in its
   // Open URLs. The page's own links have none, nor have those of a Shortcut
@@ -210,7 +232,7 @@ export function notWhole(hash, error) {
         : `It was cut short or changed on its way (${number(letters.length)} characters). `) +
       (isBare
         ? "Your shortcut needs its steps Replace Text and URL."
-        : "Save them from SkyDemon's Share, and open them here."),
+        : instead),
     ways: isBare ? [{ label: "Show the steps", href: STEPS }] : [],
   };
 }

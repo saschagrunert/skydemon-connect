@@ -14,7 +14,13 @@ import { fold } from "./fold.js";
 import { forgetAircraft, forgetAll, keepAircraft } from "./keep.js";
 import { isInLast, keepsFlights, lastCount } from "./lastkept.js";
 import { button, dot, goes, link, nb } from "./parts.js";
-import { forgetUser, keepsMine, keepsNames, keptUser } from "./store.js";
+import {
+  forgetUser,
+  isByLink,
+  keepsMine,
+  keepsNames,
+  keptUser,
+} from "./store.js";
 import { listed } from "./text.js";
 
 /**
@@ -25,6 +31,8 @@ import { listed } from "./text.js";
  */
 
 /**
+ * In the tab of a link it has no way to keep one: that goes with the tab.
+ *
  * @param {App} app
  * @param {Aircraft | null} aircraft null for one only SimBrief has
  * @returns {Keeping}
@@ -38,6 +46,7 @@ export function keepingOf(app, aircraft) {
     return { text: "From SimBrief, simulator only", act: null, more: null };
   }
   const keep = (/** @type {string} */ words) =>
+    !isByLink() &&
     link("keep", words, () => void keepAircraft(app, aircraft.id));
   switch (aircraft.kept) {
     case "same":
@@ -165,6 +174,9 @@ function alwaysLine(app) {
  * @param {App} app
  */
 function whatStays({ state: { keeps } }) {
+  if (isByLink()) {
+    return "This tab is from a link: what is in it, and what you change here, is kept only once you tap Keep. What you kept before stays in this browser.";
+  }
   const all = /** @type {[string, boolean][]} */ ([
     ["your last flights", keepsFlights() || (lastCount() ?? 0) > 0],
     ["your aircraft", keeps],

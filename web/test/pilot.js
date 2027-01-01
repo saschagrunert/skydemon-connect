@@ -398,6 +398,44 @@ export const kept = (page) =>
     browser: { ...localStorage },
   }));
 
+/**
+ * Everything the browser keeps of the page across tabs and visits, to compare
+ * it as it was before and after: its localStorage, and each row of its
+ * databases, with all their bytes.
+ */
+export const onDevice = (page) =>
+  page.evaluate(async () => {
+    const done = (request) =>
+      new Promise((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+    // Of bytes their number and a sum of them, or a failure would fill the log.
+    const text = (_, value) =>
+      value instanceof ArrayBuffer || ArrayBuffer.isView(value)
+        ? new Uint8Array(value.buffer ?? value).reduce(
+            ([count, sum], byte) => [count + 1, (sum * 31 + byte) >>> 0],
+            [0, 7],
+          )
+        : value;
+    const rows = {};
+    const names = (await indexedDB.databases()).map(({ name }) => name);
+    for (const name of names.sort()) {
+      const database = await done(indexedDB.open(name));
+      for (const table of database.objectStoreNames) {
+        const all = await done(
+          database.transaction(table).objectStore(table).getAll(),
+        );
+        rows[name] = all.map((row) => JSON.stringify(row, text));
+      }
+      database.close();
+    }
+    const local = Object.entries(localStorage).sort(([a], [b]) =>
+      a < b ? -1 : 1,
+    );
+    return { local, rows };
+  });
+
 /** Stands in for the clipboard, which not every browser gives a test. */
 export const fakeClipboard = (page) =>
   page.addInitScript(() => {

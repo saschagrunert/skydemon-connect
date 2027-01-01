@@ -94,6 +94,7 @@ import { pickedAt } from "./runwaysheet.js";
 import { sendButton } from "./send.js";
 import { sincePart } from "./since.js";
 import { runwaysState } from "./state.js";
+import { isByLink } from "./store.js";
 import {
   clock,
   cut,
@@ -1042,9 +1043,11 @@ function craftLine(app, flight, plan) {
           class: classes("other", id !== flight.planned.aircraft && "unseen"),
         },
         "This device keeps it with other values. ",
-        link("keep-these", "Keep these values instead", () => {
-          void keepAircraft(app, id);
-        }),
+        // Those of the tab of a link are kept with the tab.
+        !isByLink() &&
+          link("keep-these", "Keep these values instead", () => {
+            void keepAircraft(app, id);
+          }),
       ),
   );
 }

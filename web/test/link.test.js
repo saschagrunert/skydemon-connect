@@ -1,7 +1,7 @@
 /** The files of an address, see page/link.js. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { filesOf, hasFiles, linkOf } from "../page/link.js";
+import { filesOf, hasFiles, linkOf, notWhole } from "../page/link.js";
 import { linkTo, zipOf } from "./zip.js";
 
 const ROUTE = {
@@ -92,6 +92,58 @@ test("an address that isn't whole is refused", () => {
   ]) {
     assert.throws(() => filesOf(cut), { message: why }, cut);
   }
+});
+
+/** What filesOf throws of an address. */
+function thrownOf(hash) {
+  try {
+    filesOf(hash);
+  } catch (error) {
+    return error;
+  }
+  return assert.fail("nothing thrown");
+}
+
+test("a browser that can't unpack is told apart from a link cut short", () => {
+  const { DecompressionStream } = globalThis;
+  delete globalThis.DecompressionStream;
+  try {
+    const link = linkTo([ROUTE]);
+    const { lines, more } = notWhole(link, thrownOf(link));
+    assert.deepEqual(lines, ["This browser can't open the files in a link."]);
+    assert.match(more, /^That takes iOS or iPadOS 16\.4 or newer\. Save them/);
+    // What isn't packed needs nothing of it.
+    const [plain] = filesOf(linkTo([{ ...ROUTE, isStored: true }]));
+    assert.equal(plain.name, ROUTE.name);
+  } finally {
+    globalThis.DecompressionStream = DecompressionStream;
+  }
+  const cut = linkTo([ROUTE]).slice(0, 200);
+  assert.deepEqual(notWhole(cut, thrownOf(cut)).lines, [
+    "The files in this link can't be read.",
+  ]);
+});
+
+test("all a link unpacks is no more than one file may be", () => {
+  const most = 8 * 2 ** 20;
+  // session.js reads none that is larger, and says so of it.
+  const isRead = (/** @type {number[]} */ ...sizes) =>
+    filesOf(
+      linkTo(
+        sizes.map((size, i) => ({
+          name: `${i}.gpx`,
+          buffer: Buffer.alloc(size),
+        })),
+      ),
+    ).map(({ size }) => size <= most);
+  assert.deepEqual(isRead(most), [true]);
+  assert.deepEqual(isRead(most + 1), [false]);
+  assert.deepEqual(isRead(most / 2, most / 2), [true, true]);
+  assert.deepEqual(isRead(1, most, 1), [true, false, false]);
+  // As a zip has one that isn't packed, whatever size it says.
+  const lie = { name: "a.gpx", buffer: Buffer.alloc(100), isStored: true };
+  const [file] = filesOf(linkTo([{ ...lie, size: 1 }]));
+  assert.equal(file.size, 100);
 });
 
 test("a file of another size than it says is refused", async () => {

@@ -18,6 +18,9 @@
  *   back, and a tablet that threw the tab away while the pilot was in SimBrief.
  *   It goes with the tab.
  *
+ * In a tab that opened a link's files nothing of all that but the last changes
+ * before the pilot keeps the tab, see isByLink.
+ *
  * A browser may refuse all of it, e.g. in a private window, or have no
  * room. Then nothing is kept, and nothing here throws: what stores says
  * whether it did, so that the page doesn't promise more.
@@ -57,9 +60,13 @@ let isLeaving = false;
  *
  * @param {string} key
  * @param {unknown} value
+ * @returns {boolean}
  */
 export function keepInTab(key, value) {
-  return (value === null || !isLeaving) && put(tabStorage, key, value);
+  return (
+    (value === null || (!isLeaving && isMarked())) &&
+    put(tabStorage, key, value)
+  );
 }
 
 /**
@@ -235,6 +242,238 @@ export function reportsKeptInTab() {
     : [];
 }
 
+// ---- The tab of a link
+
+/** Under which a tab is marked as one of a link, for after a reload. */
+const LINK = "link";
+/** Under which it has what else the browser would keep, each by its key. */
+const ASIDE = "aside.";
+
+/** The link this tab is of, "" for none, see isByLink. */
+let byLink = markNow();
+
+/**
+ * Whether files of a link were opened in this tab, and the pilot hasn't kept
+ * it since. Anybody can make a link, so until then nothing that is done in the
+ * tab changes what the browser keeps: put and inDatabase see to that for all
+ * of the page, but for what the pilot has forgotten by a tap. What the browser
+ * has is read as ever, and what it would keep of the tab goes with the tab. Nor
+ * does keeping the tab write more than it may, see Allowance: until all of it is
+ * kept the tab is one of a link.
+ */
+export const isByLink = () => byLink !== "";
+
+/** Which link the tab is of, "" for none: another one has another name. */
+export const linkNow = () => byLink;
+
+/** What the tab is marked with, by this page or another one before it. */
+function markNow() {
+  const mark = read(tabStorage, LINK);
+  return typeof mark === "string" ? mark : "";
+}
+
+/**
+ * Whether what the tab has now would be taken for a link's after a reload,
+ * where it is: else it may keep nothing.
+ */
+const isMarked = () =>
+  !byLink || markNow() === byLink || put(tabStorage, LINK, byLink);
+
+/**
+ * Whether the tab is of another link by now than as this page was shown last,
+ * or of one or none alone: the browser's Back may show one again that another
+ * one took the place of.
+ */
+export const isOutdated = () => byLink !== markNow();
+
+/**
+ * Has the tab be one of a link from now on. The names of another link's files
+ * are gone with these. It gives the way back, for where no file can be opened.
+ */
+export function openByLink() {
+  const was = byLink;
+  const names = get(tabStorage, ASIDE + NAMES);
+  byLink = String(Math.random());
+  isMarked();
+  put(tabStorage, ASIDE + NAMES, null);
+  return () => {
+    keepInTab(ASIDE + NAMES, names);
+    if (was) {
+      byLink = was;
+      isMarked();
+    } else {
+      leaveLink();
+    }
+  };
+}
+
+/**
+ * What keeping the tab of a link may take of what the browser keeps: that alone
+ * which the page has named to the pilot before. What would take more is refused
+ * here, whatever the page thinks it takes, in the one step that reads what there
+ * is: another tab may have kept something just before.
+ *
+ * @typedef {object} Allowance
+ * @property {Set<string>} flights LastFlight.id of those that may lose a file
+ * @property {Set<string>} aircraft StoredFile.name of those that may be another
+ * @property {NamesTaken} names
+ * @property {boolean} isExceeded whether something was refused so
+ */
+
+/**
+ * Has the tab be one as any other again, by the pilot's tap alone, once what it
+ * had aside is kept: the page has kept the files before. It gives the key of
+ * what the browser didn't keep, "" for nothing: the tab is one of a link still
+ * then.
+ *
+ * @param {Allowance} allowed
+ */
+export function keepTab(allowed) {
+  for (const aside of keysOf(tabStorage, ASIDE)) {
+    const key = aside.slice(ASIDE.length);
+    const taken = key === NAMES ? namesTaken() : 0;
+    if (taken > allowed.names) {
+      allowed.isExceeded = true;
+      return key;
+    }
+    const value = get(browserStorage, key);
+    const isNone = Array.isArray(value) && value.length === 0;
+    // Names that say nothing new are left as they are.
+    const isKept =
+      (key === NAMES && taken === 0) ||
+      write(browserStorage, key, isNone ? null : value);
+    if (!isKept) {
+      return key;
+    }
+    write(tabStorage, aside, null);
+  }
+  leaveLink();
+  return "";
+}
+
+function leaveLink() {
+  byLink = "";
+  put(tabStorage, LINK, null);
+}
+
+/** Under which the tab has what to open once it is of no link any more. */
+const NEXT = "next";
+
+/**
+ * Drops all of the tab of a link, for the page to begin anew without it: what
+ * the browser keeps is as it was.
+ *
+ * @param {string} next LastFlight.id of the flight to open then
+ */
+export function dropTab(next) {
+  leaveTab();
+  write(tabStorage, NEXT, next);
+}
+
+/** Which one is to be opened, "" for none: it says so but once. */
+export function takeNext() {
+  const next = read(tabStorage, NEXT);
+  write(tabStorage, NEXT, null);
+  return typeof next === "string" ? next : "";
+}
+
+/** Whether the tab has something the browser would keep but for a link. */
+export const hasAside = () => keysOf(tabStorage, ASIDE).length > 0;
+
+/** How far apart one point may be in two files, degrees: some 100 m. */
+const CRUMBS = 0.001;
+
+/**
+ * What keeping the tab does to the names of points that the browser has: 0 for
+ * nothing, 1 where it adds some, 2 where some of them go for that. One that only
+ * moves by the last digits of its position is the same, but not one that is of
+ * something else: it may count before others then.
+ *
+ * @typedef {0 | 1 | 2} NamesTaken
+ * @returns {NamesTaken}
+ */
+export function namesTaken() {
+  const { more = [], gone = [] } = read(tabStorage, ASIDE + NAMES) ?? {};
+  /** @type {NamedPoint[]} */
+  const before = more.length + gone.length > 0 ? readNames() : [];
+  const lost = before.filter((one) => gone.includes(JSON.stringify(one)));
+  const isIn = (
+    /** @type {NamedPoint} */ one,
+    /** @type {NamedPoint[]} */ all,
+  ) =>
+    all.some(
+      (other) =>
+        whatOf(one) === whatOf(other) &&
+        Math.abs(one.lat - other.lat) < CRUMBS &&
+        Math.abs(one.lon - other.lon) < CRUMBS,
+    );
+  if (lost.some((one) => !isIn(one, more))) {
+    return 2;
+  }
+  const isNew = (/** @type {NamedPoint} */ one) => !isIn(one, before);
+  return more.some(isNew) ? 1 : 0;
+}
+
+/**
+ * All of a name but where its point is.
+ *
+ * @param {NamedPoint} point
+ */
+const whatOf = ({ ident, name, kind, from, fix }) =>
+  JSON.stringify([ident, name, kind, from, fix]);
+
+/** Those the browser has, whatever this tab has. */
+function readNames() {
+  const names = read(browserStorage, NAMES);
+  return Array.isArray(names) ? names : [];
+}
+
+/**
+ * Keeps in the tab what the browser would keep. Of a list only what is new in
+ * it and what is gone from it: another tab may change the rest until the pilot
+ * keeps this one.
+ *
+ * @param {string} key
+ * @param {unknown} value
+ */
+function putAside(key, value) {
+  const kept = read(browserStorage, key);
+  if (!Array.isArray(kept) && !Array.isArray(value)) {
+    const isSame = JSON.stringify(kept) === JSON.stringify(value);
+    return keepInTab(ASIDE + key, isSame ? null : { is: value });
+  }
+  const [before, now] = [kept, value].map((list) =>
+    Array.isArray(list) ? list : [],
+  );
+  const [had, has] = [before, now].map(textsOf);
+  const more = now.filter((one) => !had.has(JSON.stringify(one)));
+  const gone = [...had].filter((text) => !has.has(text));
+  const isSame = more.length + gone.length === 0;
+  return keepInTab(ASIDE + key, isSame ? null : { more, gone });
+}
+
+/** @param {unknown[]} list */
+const textsOf = (list) => new Set(list.map((one) => JSON.stringify(one)));
+
+/**
+ * What the browser keeps, as it is with what putAside has of it.
+ *
+ * @param {string} key
+ */
+function getAside(key) {
+  const kept = read(browserStorage, key);
+  const aside = read(tabStorage, ASIDE + key);
+  if (Array.isArray(aside?.more) && Array.isArray(aside.gone)) {
+    const gone = new Set(aside.gone);
+    const all = Array.isArray(kept) ? kept : [];
+    return [
+      ...all.filter((one) => !gone.has(JSON.stringify(one))),
+      ...aside.more,
+    ];
+  }
+  return aside?.is === undefined ? kept : aside.is;
+}
+
 // ---- The SimBrief user, of the tab or of the browser
 
 const USER = "simbrief-user";
@@ -251,22 +490,29 @@ export function keepUser(user, onDevice) {
   put(browserStorage, USER, onDevice ? user : null);
 }
 
-/** The SimBrief user kept, "" for none, and whether on this device. */
+/**
+ * The SimBrief user kept, "" for none, whether on this device, and whether the
+ * pilot ticked that: in the tab of a link it is there only once that is kept.
+ */
 export function keptUser() {
   for (const storage of [browserStorage, tabStorage]) {
     const name = get(storage, USER);
     if (typeof name === "string" && name !== "") {
-      return { name, onDevice: storage === browserStorage };
+      const isTicked = storage === browserStorage;
+      const isAside = read(tabStorage, ASIDE + USER) !== null;
+      return { name, onDevice: isTicked && !isAside, isTicked };
     }
   }
-  return { name: "", onDevice: false };
+  return { name: "", onDevice: false, isTicked: false };
 }
 
 /** Forgets the SimBrief user, in this tab too. It says whether it did. */
 export const forgetUser = () =>
-  [tabStorage, browserStorage]
-    .map((storage) => put(storage, USER, null))
-    .every(Boolean);
+  [
+    put(tabStorage, USER, null),
+    put(tabStorage, ASIDE + USER, null),
+    write(browserStorage, USER, null),
+  ].every(Boolean);
 
 // ---- The browser: the names of points
 
@@ -423,29 +669,59 @@ export const keptCharted = () => get(browserStorage, CHART) !== false;
  * name before. It says whether it is kept.
  *
  * @param {StoredFile} aircraft
+ * @param {Asked} [asked]
  * @returns {Promise<boolean>}
  */
-export function storeAircraft({ name, bytes }) {
+export function storeAircraft({ name, bytes }, asked = false) {
   return quietly(
     () =>
-      inDatabase(HANGAR, "readwrite", (table) =>
+      inDatabase(HANGAR, asked ? "asked" : "readwrite", (table) => {
         // The bytes alone: a view would bring all of its buffer along.
-        table.put({ name, content: bytes.slice().buffer }),
-      ),
+        const row = { name, content: bytes.slice().buffer };
+        if (typeof asked === "boolean") {
+          return table.put(row);
+        }
+        const there = table.get(name);
+        there.addEventListener("success", () => {
+          const { content } = there.result ?? {};
+          const isOther = content && !isSame(new Uint8Array(content), bytes);
+          if (isOther && !asked.aircraft.has(name)) {
+            asked.isExceeded = true;
+            table.transaction.abort();
+          } else {
+            table.put(row);
+          }
+        });
+        return there;
+      }),
     false,
     () => true,
   );
 }
 
 /**
- * The aircraft kept, by name.
+ * By what the tab of a link may write all the same: true for what the pilot has
+ * forgotten by a tap, or takes back, an Allowance for what they keep of it.
  *
- * @returns {Promise<StoredFile[]>}
+ * @typedef {boolean | Allowance} Asked
  */
-export function storedAircraft() {
+
+/** @type {(a: Uint8Array, b: Uint8Array) => boolean} */
+export const isSame = (a, b) =>
+  a.length === b.length && a.every((byte, i) => byte === b[i]);
+
+/** The aircraft kept, by name: none where the browser refuses. */
+export const storedAircraft = async () => (await aircraftKept()) ?? [];
+
+/**
+ * The same, but null where the browser refuses, as Safari does at times.
+ *
+ * @returns {Promise<StoredFile[] | null>}
+ */
+export function aircraftKept() {
   return quietly(
     () => inDatabase(HANGAR, "readonly", (table) => table.getAll()),
-    [],
+    /** @type {StoredFile[] | null} */ (null),
     (rows) =>
       rows.map((/** @type {{ name: string, content: ArrayBuffer }} */ row) => ({
         name: row.name,
@@ -455,15 +731,15 @@ export function storedAircraft() {
 }
 
 /**
- * Removes a kept aircraft by its name. It says whether it is gone, as it
- * is where the browser never kept it.
+ * Removes a kept aircraft by its name, which the pilot has asked for. It says
+ * whether it is gone, as it is where the browser never kept it.
  *
  * @param {string} name
  * @returns {Promise<boolean>}
  */
 export async function removeAircraft(name) {
   const isDone = await quietly(
-    () => inDatabase(HANGAR, "readwrite", (table) => table.delete(name)),
+    () => inDatabase(HANGAR, "asked", (table) => table.delete(name)),
     false,
     () => true,
   );
@@ -485,9 +761,10 @@ let isForgetting = false;
  *
  * @template {{ id: string }} T
  * @param {(before: any[]) => T[]} change
+ * @param {Asked} [asked]
  * @returns {Promise<T[] | null>}
  */
-export function changeFlights(change) {
+export function changeFlights(change, asked = false) {
   if (isForgetting) {
     return Promise.resolve(null);
   }
@@ -495,12 +772,17 @@ export function changeFlights(change) {
   let now = null;
   return quietly(
     () =>
-      inDatabase(FLIGHTS, "readwrite", (table) => {
+      inDatabase(FLIGHTS, asked ? "asked" : "readwrite", (table) => {
         const all = table.getAll();
         all.addEventListener("success", () => {
           try {
             const before = all.result;
             now = change(before);
+            if (typeof asked !== "boolean" && takesMore(before, now, asked)) {
+              asked.isExceeded = true;
+              table.transaction.abort();
+              return;
+            }
             const ids = now.map(({ id }) => id);
             for (const { id } of before) {
               if (!ids.includes(id)) {
@@ -525,6 +807,31 @@ export function changeFlights(change) {
 }
 
 /**
+ * Whether flights that aren't allowed to lose a file would lose one, or have
+ * another content in it.
+ *
+ * @param {any[]} before
+ * @param {any[]} now
+ * @param {Allowance} allowed
+ */
+function takesMore(before, now, { flights }) {
+  /** @type {{ id: string, bytes: Uint8Array }[]} */
+  const files = now.flatMap((row) => row.files ?? []);
+  const isThere = (/** @type {{ id: string, bytes: Uint8Array }} */ file) =>
+    files.some(
+      ({ id, bytes }) =>
+        id === file.id &&
+        (bytes === file.bytes || isSame(bytes ?? [], file.bytes ?? [])),
+    );
+  return before.some(
+    (row) =>
+      !now.includes(row) &&
+      !flights.has(row.id) &&
+      !(Array.isArray(row.files) && row.files.every(isThere)),
+  );
+}
+
+/**
  * The flights kept, maybe of another version of the page, null where the
  * browser refuses.
  *
@@ -541,9 +848,12 @@ export const flightsKept = () =>
  * Keeps how many there are, for the start page to be as it stays at once.
  *
  * @param {number} count
+ * @param {Asked} [asked]
  */
-export const countFlights = (count) =>
-  !isForgetting && put(browserStorage, COUNT, count > 0 ? count : null);
+export const countFlights = (count, asked = false) =>
+  !isForgetting &&
+  (asked || !byLink) &&
+  write(browserStorage, COUNT, count > 0 ? count : null);
 
 /** How many there were last. */
 export function flightsCounted() {
@@ -586,18 +896,37 @@ const removeDatabase = ({ database }) =>
 // ---- The browser's side
 
 /** The storages, as functions: a browser may refuse even to name them. */
-const tabStorage = () => sessionStorage;
-const browserStorage = () => localStorage;
+function tabStorage() {
+  return sessionStorage;
+}
+function browserStorage() {
+  return localStorage;
+}
 
 /**
- * Puts a value into a storage, or takes it out for null. It says whether
- * that is done.
+ * Puts a value into a storage, or takes it out for null, but in the tab of a
+ * link not into the browser's, see isByLink. It says whether that is done.
+ *
+ * @param {() => Storage} storage
+ * @param {string} key
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+function put(storage, key, value) {
+  return byLink && storage === browserStorage
+    ? putAside(key, value)
+    : write(storage, key, value);
+}
+
+/**
+ * The same in the tab of a link too: only for what the pilot forgets there or
+ * keeps by a tap, and for how many flights there are after that.
  *
  * @param {() => Storage} storage
  * @param {string} key
  * @param {unknown} value
  */
-function put(storage, key, value) {
+function write(storage, key, value) {
   try {
     if (value === null) {
       storage().removeItem(PREFIX + key);
@@ -618,6 +947,19 @@ function put(storage, key, value) {
  * @returns {any}
  */
 function get(storage, key) {
+  return byLink && storage === browserStorage
+    ? getAside(key)
+    : read(storage, key);
+}
+
+/**
+ * The value a storage has, null for none.
+ *
+ * @param {() => Storage} storage
+ * @param {string} key
+ * @returns {any}
+ */
+function read(storage, key) {
   try {
     return JSON.parse(storage().getItem(PREFIX + key) ?? "null");
   } catch {
@@ -642,14 +984,15 @@ function keysOf(storage, start) {
 }
 
 /**
- * Takes all out of a storage whose key begins with start.
+ * Takes all out of a storage whose key begins with start, also in the tab of a
+ * link: out of the browser's only forgetEverything does.
  *
  * @param {() => Storage} storage
  * @param {string} start
  */
 function forgetKeys(storage, start) {
   return keysOf(storage, start)
-    .map((key) => put(storage, key, null))
+    .map((key) => write(storage, key, null))
     .every(Boolean);
 }
 
@@ -661,18 +1004,25 @@ function forgetKeys(storage, start) {
  *
  * @template T
  * @param {typeof HANGAR} its
- * @param {IDBTransactionMode} mode
+ * @param {"readonly" | "readwrite" | "asked"} mode the last is to write what
+ *   the pilot asked for by a tap, see Asked: that the tab of a link does too
  * @param {(table: IDBObjectStore) => IDBRequest<T>} act
  * @returns {Promise<T>}
  */
 async function inDatabase({ database: name, table, key }, mode, act) {
+  if (byLink && mode === "readwrite") {
+    throw new Error("not kept before the pilot keeps the tab");
+  }
   const opening = indexedDB.open(PREFIX + name, VERSION);
   opening.onupgradeneeded = () => {
     opening.result.createObjectStore(table, { keyPath: key });
   };
   const database = await done(opening);
   try {
-    const transaction = database.transaction(table, mode);
+    const transaction = database.transaction(
+      table,
+      mode === "readonly" ? mode : "readwrite",
+    );
     const request = act(transaction.objectStore(table));
     await new Promise((resolve, reject) => {
       transaction.oncomplete = resolve;

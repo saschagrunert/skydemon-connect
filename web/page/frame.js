@@ -115,6 +115,18 @@ export function wireFrame(app, onImport) {
   const button = document.querySelector(".top [data-do=import]");
   button?.addEventListener("click", onImport);
   button?.removeAttribute("disabled");
+  // More taps of an impatient finger aren't for Keep either, which comes where
+  // the pilot answered.
+  document.addEventListener(
+    "pointerdown",
+    ({ target }) => {
+      const isIt = target instanceof Element && target.closest(".told.linked");
+      if (isIt && isSettling()) {
+        settleTaps(document.documentElement.classList.contains("anew"));
+      }
+    },
+    { capture: true, passive: true },
+  );
 }
 
 // ---- Taps

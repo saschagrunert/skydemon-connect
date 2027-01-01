@@ -7,7 +7,8 @@
  * and the focus back on the element that stands in the same one's place,
  * or else on what comes next. A drawing that stays, as with every pick,
  * stays under the finger too, however many lines come or go above it, but
- * for a notice: that is to be seen.
+ * for a notice that comes: that is to be seen. Likewise the headline of a page
+ * without one, also where it is made anew.
  *
  * @param {() => void} change
  */
@@ -15,11 +16,18 @@ export function keepingPlace(change) {
   const { scrollX, scrollY } = window;
   const { activeElement: before } = document;
   const caret = caretOf(before);
-  const drawing = document.querySelector(".hero");
+  const drawing = document.querySelector(".hero") ?? headline();
   const [above, notice] = [topOf(drawing), noticeHeight()];
   change();
-  const stays = drawing?.isConnected && noticeHeight() === notice;
-  const moved = stays ? topOf(drawing) - above : 0;
+  // Where the page is made anew its headline is another element.
+  const title = drawing && headline();
+  const isAgain = title?.textContent === drawing?.textContent;
+  const now = drawing?.isConnected ? drawing : isAgain ? title : null;
+  const { all, linked } = noticeHeight();
+  // That of a link's tab was there already where it says more now.
+  const more = notice.linked > 0 ? Math.max(0, linked - notice.linked) : 0;
+  const stays = now && all - more <= notice.all;
+  const moved = stays ? topOf(now) - above : 0;
   if (moved !== 0 || window.scrollY !== scrollY) {
     window.scrollTo(scrollX, scrollY + moved);
   }
@@ -64,6 +72,8 @@ export function watchKeys() {
   });
 }
 
+const headline = () => document.querySelector("#main h1");
+
 /**
  * How far down the page an element begins, px.
  *
@@ -72,8 +82,11 @@ export function watchKeys() {
 const topOf = (element) =>
   element ? element.getBoundingClientRect().top + window.scrollY : 0;
 
-const noticeHeight = () =>
-  document.querySelector("#main .heard")?.clientHeight ?? 0;
+const noticeHeight = () => {
+  const all = document.querySelector("#main .heard")?.clientHeight ?? 0;
+  const linked = document.querySelector("#main .heard .told.linked");
+  return { all, linked: linked?.clientHeight ?? 0 };
+};
 
 /**
  * What is selected in a field of text, from where to where, null in any

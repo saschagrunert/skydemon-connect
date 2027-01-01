@@ -3,8 +3,10 @@
  * them for its sums, the browser's store for the next visit.
  */
 
+/** @import { Aircraft, OpenFile } from "../planner.d.ts" */
+/** @import { Older } from "./files.js" */
 /** @import { Planner } from "./planner.js" */
-/** @import { StoredFile } from "./store.js" */
+/** @import { Allowance, StoredFile } from "./store.js" */
 /** @import { App, Notice, Opening } from "./types.d.ts" */
 
 import { forgetAlways } from "./always.js";
@@ -14,6 +16,9 @@ import { nb } from "./parts.js";
 import { aircraftOf } from "./picks.js";
 import {
   forgetEverything,
+  isByLink,
+  keepInTab,
+  keptInTab,
   leaveTab,
   removeAircraft,
   storedAircraft,
@@ -33,30 +38,32 @@ export async function keepAircraft(app, id) {
   const planner = await app.own();
   // Not one that another version took the place of meanwhile.
   if (aircraftOf(app.state.list, id)) {
-    keep(app, planner, id);
+    void keep(app, planner, id);
   }
   app.draw();
 }
 
 /**
  * Has the Go part keep an aircraft at once. The browser stores it beside
- * that: it may take a while, in which the pilot goes on.
+ * that: it may take a while, in which the pilot goes on. It says whether the
+ * browser did.
  *
  * @param {App} app
  * @param {Planner} planner
  * @param {string} id Aircraft.id
+ * @param {Allowance} [allowed] for the tab of a link, which isn't kept without it
  */
-function keep(app, planner, id) {
+async function keep(app, planner, id, allowed) {
   const { state } = app;
   const { answer, bytes } = planner.make("keep", { aircraft: id });
   app.setStored(answer.aircraft.id, answer.name);
   app.relist(answer.list);
-  void storeAircraft({ name: answer.name, bytes }).then((keeps) => {
-    if (state.keeps !== keeps) {
-      state.keeps = keeps;
-      app.draw();
-    }
-  });
+  const keeps = await storeAircraft({ name: answer.name, bytes }, allowed);
+  if (state.keeps !== keeps && !allowed?.isExceeded) {
+    state.keeps = keeps;
+    app.draw();
+  }
+  return keeps;
 }
 
 /**
@@ -66,7 +73,8 @@ function keep(app, planner, id) {
  * route's may be as old as that route: the one kept stays, see Aircraft.kept,
  * and the page offers to replace it. Those of files opened before aren't
  * asked about again, as the pilot may have forgotten one since: maybe in
- * another tab, so one that is here is looked for in the browser's store.
+ * another tab, so one that is here is looked for in the browser's store. In
+ * the tab of a link none is kept before the tab is: see newerInTab.
  *
  * @param {App} app
  * @param {Opening} opening
@@ -77,6 +85,10 @@ export function keepNewAircraft(app, { opened, replaced, before }) {
   const { planner, state } = app;
   /** @type {StoredFile[]} */
   const gone = [];
+  if (isByLink()) {
+    noteCame({ opened, replaced, before });
+    return gone;
+  }
   /** @type {Set<string>} */
   const here = new Set();
   for (const { file } of opened) {
@@ -104,10 +116,102 @@ export function keepNewAircraft(app, { opened, replaced, before }) {
         gone.push({ name: file.name, bytes });
       }
     }
-    keep(app, planner, craft.id);
+    void keep(app, planner, craft.id);
   }
   void keepAgain(app, here);
   return gone;
+}
+
+/**
+ * Which aircraft came with the version kept of a file open in the tab of a
+ * link, where the browser keeps it too: Aircraft.id by OpenFile.id. Then that
+ * of the file is a newer one of it.
+ */
+const CAME = "came";
+
+/** @returns {Record<string, string>} */
+const cameWith = () => keptInTab(CAME) ?? {};
+
+/** @param {Pick<Opening, "opened" | "replaced" | "before">} opening */
+function noteCame({ opened, replaced, before }) {
+  const came = cameWith();
+  for (const { file } of opened) {
+    const was = replaced.find(({ now }) => now === file.id)?.was ?? "";
+    const old = before.files.find(({ id }) => id === was)?.aircraft ?? "";
+    const id = aircraftOf(before, old)?.kept === "same" ? old : came[was];
+    if (id) {
+      came[file.id] = id;
+    }
+  }
+  keepInTab(CAME, came);
+}
+
+/**
+ * The aircraft that keeping the tab of a link keeps, by the rule of
+ * keepNewAircraft, each with the one of this device that it takes the place
+ * of, null for none.
+ *
+ * @param {App} app
+ */
+export function newerInTab({ state: { list } }) {
+  const came = cameWith();
+  /** @type {{ file: OpenFile, craft: Aircraft, kept: Aircraft | null }[]} */
+  const all = [];
+  for (const file of list.files) {
+    const craft = aircraftOf(list, file.aircraft ?? "");
+    if (!craft || craft.kept === "same") {
+      continue;
+    }
+    const kept =
+      list.aircraft.find(
+        (one) => one.kept === "same" && isSameCraft(one, craft),
+      ) ?? null;
+    const isNewer =
+      file.kind === "aircraft" || (kept && came[file.id] === kept.id);
+    // Of two versions in the tab only the one that counts in the end.
+    const before = all.findIndex((one) => isSameCraft(one.craft, craft));
+    if (before >= 0 && isNewer) {
+      all.splice(before, 1);
+    }
+    if (isNewer || (!kept && before < 0)) {
+      all.push({ file, craft, kept });
+    }
+  }
+  return all;
+}
+
+/**
+ * Keeps those of newerInTab, each in the place of one of this device only where
+ * that is allowed. It notes the versions kept before, but for those a route kept
+ * before has, and says whether all are kept.
+ *
+ * @param {App} app
+ * @param {Allowance} allowed
+ * @param {Older[]} older
+ */
+export async function keepTheirs(app, allowed, older) {
+  const { planner } = app;
+  const all = newerInTab(app);
+  const stored = all.length > 0 ? await storedAircraft() : [];
+  for (const { file, craft, kept } of all) {
+    const was =
+      file.kind === "aircraft" &&
+      kept &&
+      stored.find(({ name }) => name === app.storedName(kept.id));
+    if (!planner || !aircraftOf(app.state.list, craft.id)) {
+      continue;
+    }
+    if (!(await keep(app, planner, craft.id, allowed))) {
+      // Else the Go part would take it for the one kept.
+      await app.recallAircraft();
+      return false;
+    }
+    if (was) {
+      const { name } = file;
+      older.push({ name, isCraft: true, file: { name, bytes: was.bytes } });
+    }
+  }
+  return true;
 }
 
 /**
@@ -123,7 +227,7 @@ async function keepAgain(app, ids) {
     const isStored = stored.some(({ name }) => name === app.storedName(id));
     const isHere = aircraftOf(app.state.list, id)?.kept === "same";
     if (app.planner && isHere && !isStored) {
-      keep(app, app.planner, id);
+      void keep(app, app.planner, id);
     }
   }
 }
@@ -139,23 +243,27 @@ export async function forgetAircraft(app, id) {
   const planner = await app.own();
   const name = app.storedName(id);
   const craft = aircraftOf(app.state.list, id);
-  // For the way back.
-  const copy = craft && planner.make("keep", { aircraft: id });
+  // For the way back: as it is stored, not as an open file has it.
+  const its = (await storedAircraft()).find((one) => one.name === name);
+  const copy =
+    its ??
+    (craft && { name, bytes: planner.make("keep", { aircraft: id }).bytes });
   // First, as a reload right after the page says so must find it gone.
   const isGone = !name || (await removeAircraft(name));
   const { files, aircraft } = app.state.list;
   if (!aircraft.some((one) => one.id === id)) {
     return; // Forgotten meanwhile, by a second tap.
   }
-  const its = files.filter(
+  const open = files.filter(
     (file) =>
       file.kind === "aircraft" &&
       aircraft.some((one) => one.id === id && one.file === file.id),
   );
   app.relist(planner.ask("forget", { aircraft: id }));
-  app.close(its.map((file) => file.id));
+  app.close(open.map((file) => file.id));
   app.state.notice = isGone
-    ? copy && {
+    ? craft &&
+      copy && {
         isFine: true,
         lines: [
           [
@@ -167,7 +275,7 @@ export async function forgetAircraft(app, id) {
         ways: [
           {
             label: "Undo",
-            act: () => bringBack(app, copy.answer.name, copy.bytes),
+            act: () => bringBack(app, copy.name, copy.bytes),
           },
         ],
       }
@@ -190,7 +298,7 @@ async function bringBack(app, name, bytes) {
   app.state.aircraft = aircraft.id;
   app.state.notice = null;
   app.draw();
-  await storeAircraft({ name, bytes });
+  await storeAircraft({ name, bytes }, true);
 }
 
 /**

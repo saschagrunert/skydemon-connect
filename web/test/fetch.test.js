@@ -131,6 +131,59 @@ test("gives up on an answer that never ends", async () => {
   );
 });
 
+/** An answer whose body comes in parts, as a browser gives it. */
+function streamed(status, parts) {
+  const told = { read: 0, cancelled: false };
+  const reader = {
+    async read() {
+      const value = parts[told.read];
+      told.read += value ? 1 : 0;
+      return { done: !value, value };
+    },
+    async cancel() {
+      told.cancelled = true;
+    },
+  };
+  const arrayBuffer = () => assert.fail("read whole");
+  return {
+    told,
+    answer: { status, arrayBuffer, body: { getReader: () => reader } },
+  };
+}
+
+test("reads an answer as it comes, and all of one that isn't too large", async () => {
+  const parts = ["{", "}", ""].map((text) => new Uint8Array(Buffer.from(text)));
+  const { told, answer } = streamed(200, parts);
+  globalThis.fetch = async () => answer;
+  const { status, bytes } = await answerOf(URL_OF_PLAN, new AbortController());
+  assert.equal(status, 200);
+  assert.equal(Buffer.from(bytes).toString(), "{}");
+  assert.equal(told.cancelled, false);
+});
+
+test("reads no more of an answer than tells that it is too large", async () => {
+  const most = 8 * 2 ** 20;
+  const part = new Uint8Array(2 ** 20).fill(120);
+  for (const [parts, read, size] of [
+    // As large as the Go part takes, and a byte more.
+    [[...Array(8).fill(part)], 8, most],
+    [[...Array(8).fill(part), part.subarray(0, 1), part], 9, most + 1],
+    // As a server sends that never ends: it isn't read to its end.
+    [Array(1000).fill(part), 9, most + 1],
+  ]) {
+    const { told, answer } = streamed(200, parts);
+    globalThis.fetch = async () => answer;
+    const { bytes } = await answerOf(URL_OF_PLAN, new AbortController());
+    assert.equal(bytes.length, size);
+    assert.equal(told.read, read);
+    assert.equal(told.cancelled, size > most);
+  }
+  // Nor is more kept of one that a browser gives only whole.
+  globalThis.fetch = async () => answered(200, "x".repeat(most + 2));
+  const { bytes } = await answerOf(URL_OF_PLAN, new AbortController());
+  assert.equal(bytes.length, most + 1);
+});
+
 test("stops when the pilot does, for that reason", async () => {
   globalThis.fetch = neverAnswers;
   const stop = new AbortController();

@@ -10,6 +10,7 @@
 
 import { seek } from "./air.js";
 import { settleTaps } from "./frame.js";
+import { noteMade } from "./last.js";
 import { link } from "./parts.js";
 import { departureOf, flightOf, isCounted, picksOf, routeOf } from "./picks.js";
 import { CallError } from "./planner.js";
@@ -58,6 +59,7 @@ async function addWayBack(app, flight, plan) {
     return;
   }
   const { opened, wrong } = await app.open([source]);
+  noteMade(opened.map(({ file }) => file.id));
   const [id = ""] = opened[0]?.file.flights ?? [];
   const back = flightOf(app.state.list, id);
   if (!back) {

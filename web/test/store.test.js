@@ -12,6 +12,8 @@ import {
   flightsKept,
   forgetEverything,
   forgetUser,
+  isByLink,
+  isOutdated,
   keepAlways,
   keepCharted,
   keepCurrency,
@@ -20,6 +22,7 @@ import {
   keepMine,
   keepNames,
   keepReportsInTab,
+  keepTab,
   keepUser,
   keepWindsInTab,
   keepsMine,
@@ -31,9 +34,11 @@ import {
   keptMine,
   keptNames,
   keptUser,
-  reportsKeptInTab,
+  namesTaken,
   leaveTab,
+  openByLink,
   removeAircraft,
+  reportsKeptInTab,
   storeAircraft,
   storedAircraft,
   windsKeptInTab,
@@ -229,16 +234,24 @@ test("what another version of the page kept does no harm", () => {
 });
 
 test("the SimBrief user is kept as ticked, and forgotten in the tab too", () => {
-  const nobody = { name: "", onDevice: false };
+  const nobody = { name: "", onDevice: false, isTicked: false };
   assert.deepEqual(keptUser(), nobody);
   keepUser("pilot", false);
-  assert.deepEqual(keptUser(), { name: "pilot", onDevice: false });
+  assert.deepEqual(keptUser(), {
+    name: "pilot",
+    onDevice: false,
+    isTicked: false,
+  });
   assert.deepEqual(Object.keys(browser), []);
   assert.equal(forgetUser(), true);
   assert.deepEqual(keptUser(), nobody);
 
   keepUser("pilot", true);
-  assert.deepEqual(keptUser(), { name: "pilot", onDevice: true });
+  assert.deepEqual(keptUser(), {
+    name: "pilot",
+    onDevice: true,
+    isTicked: true,
+  });
   assert.equal(forgetUser(), true);
   assert.deepEqual(keptUser(), nobody);
   assert.deepEqual([...Object.keys(tab), ...Object.keys(browser)], []);
@@ -363,6 +376,242 @@ test("that the maps have no chart is kept until they have it again", () => {
   assert.equal(keepCharted(true), true);
   assert.equal(keptCharted(), true);
   assert.deepEqual(Object.keys(browser), []);
+});
+
+/** What a browser keeps, as it is before a tab of a link is there. */
+const KEPT = {
+  names: [name("ECHOX"), name("ECHOY")],
+  mine: { ...NOTHING, rates: [{ name: "a", rate: 1 }] },
+};
+function name(ident) {
+  return { lat: 50, lon: 7, ident, name: "", from: "gpx" };
+}
+/** What the pilot was told that keeping the tab of a link takes: all. */
+const allowed = (/** @type {0 | 1 | 2} */ names) => ({
+  ...{ flights: new Set([""]), aircraft: new Set([""]), names },
+  isExceeded: false,
+});
+const ALL = allowed(2);
+const keepSome = () => {
+  keepNames(KEPT.names);
+  keepMine(KEPT.mine);
+  keepCurrency("EUR");
+  keepAlways(true);
+  keepUser("pilot", true);
+  countFlights(3);
+};
+
+test("in the tab of a link nothing changes what the browser keeps", async () => {
+  keepSome();
+  const before = { ...browser };
+  assert.equal(isByLink(), false);
+  openByLink();
+  assert.equal(isByLink(), true);
+  assert.equal(isOutdated(), false);
+  // It has what is kept, and says that the rest is kept in the tab.
+  assert.deepEqual(keptNames(), KEPT.names);
+  assert.deepEqual(keptMine(), KEPT.mine);
+  assert.equal(keptCurrency(), "EUR");
+  assert.equal(flightsCounted(), 3);
+  assert.equal(namesTaken(), 0);
+
+  const names = [KEPT.names[0], name("THEIRS")];
+  const mine = { ...NOTHING, minima: [{ ceilingFt: 1000 }] };
+  assert.ok(keepsNames() && keepNames(names));
+  assert.ok(keepsMine() && keepMine(mine));
+  assert.ok(keepCurrency("CHF"));
+  assert.ok(keepAlways(false));
+  keepUser("theirs", true);
+  countFlights(0);
+  assert.deepEqual({ ...browser }, before);
+  assert.deepEqual(keptNames(), names);
+  assert.deepEqual(keptMine(), mine);
+  assert.equal(keptCurrency(), "CHF");
+  assert.equal(keptAlways(), false);
+  assert.deepEqual(keptUser(), {
+    ...{ name: "theirs", onDevice: false, isTicked: true },
+  });
+  assert.equal(namesTaken(), 2);
+  assert.equal(await storeAircraft(file("a", 1)), false);
+  assert.equal(await changeFlights(() => []), null);
+
+  // Another tab changes the rest of it meanwhile, which stays.
+  const key = PREFIX + "names";
+  browser.setItem(key, JSON.stringify([...KEPT.names, name("NEW")]));
+  assert.deepEqual(keptNames(), [names[0], name("NEW"), names[1]]);
+  keepTab(ALL);
+  assert.equal(isByLink(), false);
+  assert.deepEqual(keptNames(), [names[0], name("NEW"), names[1]]);
+  assert.deepEqual(JSON.parse(browser[key]), keptNames());
+  assert.deepEqual(keptMine(), mine);
+  assert.equal(keptCurrency(), "CHF");
+  assert.equal(keptAlways(), false);
+  assert.equal(browser[PREFIX + "simbrief-user"], '"theirs"');
+  assert.equal(flightsCounted(), 3);
+  assert.deepEqual(Object.keys(tab), [PREFIX + "simbrief-user"]);
+});
+
+test("names count as others where one is new or gone, not where one moves by a hair", () => {
+  const of = (
+    /** @type {string} */ called,
+    /** @type {number} */ lat = 50,
+    from = "gpx",
+  ) => ({ ...name("ECHOX"), name: called, lat, from });
+  /** @type {[NamedPoint[], NamedPoint[], 0 | 1 | 2][]} */
+  const cases = [
+    [[of("a")], [of("a", 50.00001)], 0],
+    [[of("a")], [of("a", 50.1)], 2],
+    [[of("a")], [of("a"), of("b", 51)], 1],
+    [[of("a", 50, "other")], [of("a", 50, "other"), of("b")], 1],
+    [[of("a"), of("b", 51)], [of("a")], 2],
+    [[], [of("a")], 1],
+    // Which of two names of one place counts goes by whose they are, and what
+    // they are of.
+    [[of("a", 50, "other")], [of("a", 50, "gpx")], 2],
+    [[of("a")], [{ ...of("a"), kind: "aerodrome" }], 2],
+    [[of("a")], [{ ...of("a"), fix: true }], 2],
+  ];
+  for (const [before, now, taken] of cases) {
+    storages(tab, browser);
+    keepNames(before);
+    openByLink();
+    keepNames(now);
+    assert.equal(namesTaken(), taken, JSON.stringify([before, now]));
+    if (taken > 0) {
+      // Not without the pilot's knowing, nor is the tab any other then.
+      const less = allowed(taken === 2 ? 1 : 0);
+      const there = { ...browser };
+      assert.equal(keepTab(less), "names");
+      assert.equal(less.isExceeded, true);
+      assert.equal(isByLink(), true);
+      assert.deepEqual({ ...browser }, there);
+    }
+    // Another tab keeps the same meanwhile.
+    browser.setItem(PREFIX + "names", JSON.stringify(now));
+    assert.equal(namesTaken(), 0);
+    keepTab(ALL);
+    browser.removeItem(PREFIX + "names");
+  }
+});
+
+test("where no name is left the browser has none kept", () => {
+  keepNames([name("ECHOX")]);
+  openByLink();
+  keepNames([]);
+  assert.equal(keepTab(ALL), "");
+  assert.deepEqual(Object.keys(browser), []);
+});
+
+test("names that say nothing new are left as they are", () => {
+  keepNames([name("ECHOX")]);
+  const there = { ...browser };
+  openByLink();
+  keepNames([{ ...name("ECHOX"), lat: 50.00001 }]);
+  assert.equal(keepTab(allowed(0)), "");
+  assert.equal(isByLink(), false);
+  assert.deepEqual({ ...browser }, there);
+});
+
+test("where there is no room for what was entered the tab is a link's still", () => {
+  storages(tab, new FakeStorage(400));
+  keepMine({ ...NOTHING, rates: [{ name: "a" }] });
+  openByLink();
+  const minima = [{ ceilingFt: 1000 }];
+  keepMine({ ...NOTHING, minima });
+  keepNames(Array.from({ length: 9 }, (_, i) => name("N" + i)));
+  const mark = tab.getItem(PREFIX + "link");
+  const its = allowed(1);
+  assert.equal(keepTab(its), "names");
+  assert.equal(its.isExceeded, false);
+  assert.equal(tab.getItem(PREFIX + "link"), mark);
+  assert.equal(keptNames().length, 9);
+  assert.deepEqual(keptMine().minima, minima);
+  // With room for them it goes on.
+  storages(tab, browser);
+  assert.equal(keepTab(its), "");
+  assert.equal(keptNames().length, 9);
+  assert.equal(tab.getItem(PREFIX + "link"), null);
+});
+
+test("another link in the tab outdates a page of the one before", () => {
+  openByLink();
+  const first = tab.getItem(PREFIX + "link");
+  const goBack = openByLink();
+  const second = tab.getItem(PREFIX + "link");
+  assert.notEqual(second, first);
+  tab.setItem(PREFIX + "link", first);
+  assert.equal(isOutdated(), true);
+  tab.setItem(PREFIX + "link", second);
+  assert.equal(isOutdated(), false);
+  // Where none of its files can be opened the tab is of the first one again.
+  goBack();
+  assert.equal(tab.getItem(PREFIX + "link"), first);
+  assert.equal(isOutdated(), false);
+  keepTab(ALL);
+});
+
+test("what is put back as it was isn't aside, and a link drops names alone", () => {
+  keepSome();
+  openByLink();
+  keepNames([name("THEIRS")]);
+  keepCurrency("CHF");
+  const goBack = openByLink();
+  assert.deepEqual(keptNames(), KEPT.names);
+  assert.equal(keptCurrency(), "CHF");
+  // Where no file of the second one can be opened, the first one's are back.
+  goBack();
+  assert.deepEqual(keptNames(), [name("THEIRS")]);
+  assert.equal(isByLink(), true);
+  keepNames(KEPT.names);
+  keepCurrency("EUR");
+  assert.deepEqual(Object.keys(tab), [
+    PREFIX + "simbrief-user",
+    PREFIX + "link",
+  ]);
+  keepTab(ALL);
+});
+
+test("a link none of whose files can be opened leaves the tab as it was", () => {
+  keepSome();
+  const before = { ...browser };
+  const goBack = openByLink();
+  goBack();
+  assert.equal(isByLink(), false);
+  assert.deepEqual({ ...browser }, before);
+  assert.deepEqual(Object.keys(tab), [PREFIX + "simbrief-user"]);
+});
+
+test("a tab that can't be marked as a link's keeps nothing for a reload", () => {
+  storages(null, browser);
+  openByLink();
+  storages(new FakeStorage(PREFIX.length + 5), browser);
+  assert.equal(keepInTab("s", 1), false);
+  assert.deepEqual(Object.keys(sessionStorage), []);
+  storages(tab, browser);
+  assert.equal(keepInTab("s", 1), true);
+  assert.deepEqual(Object.keys(tab), [PREFIX + "link", PREFIX + "s"]);
+  // Nor is it one as any other where another page took the mark away.
+  tab.removeItem(PREFIX + "link");
+  assert.equal(isOutdated(), true);
+  keepInTab("s", 2);
+  assert.equal(isOutdated(), false);
+  keepTab(ALL);
+});
+
+test("in the tab of a link the pilot forgets as in any other", async () => {
+  keepSome();
+  openByLink();
+  keepCurrency("CHF");
+  countFlights(2, true);
+  assert.equal(flightsCounted(), 2);
+  keepUser("theirs", true);
+  assert.equal(forgetUser(), true);
+  assert.equal(keptUser().name, "");
+  assert.equal(PREFIX + "simbrief-user" in browser, false);
+  assert.equal(await forgetEverything(), true);
+  assert.deepEqual(Object.keys(browser), []);
+  assert.deepEqual(Object.keys(tab), []);
+  keepTab(ALL);
 });
 
 test("everything of the page is forgotten, nothing of another one's", async () => {

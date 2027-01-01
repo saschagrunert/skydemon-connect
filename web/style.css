@@ -216,8 +216,10 @@ small {
   outline-offset: 2px;
 }
 
-/* Only where the page starts, see focusTitle: nothing to press. */
-h1:focus {
+/* Only where the page starts, see focusTitle, and where it asks: nothing to
+   press. */
+h1:focus,
+.told.linked:focus {
   outline: none;
 }
 
@@ -950,6 +952,7 @@ main {
 .settling.anew :is(.tiles, .outlook) > *,
 .settling .last,
 .settling .try,
+.settling .told.linked button,
 .settling [data-do^="close-"] {
   pointer-events: none;
 }
@@ -6384,6 +6387,7 @@ button.tile:active {
   .bar,
   .tiles,
   .told.brief,
+  .told.linked,
   .unfold::after,
   .top .tabs,
   .top .wide,

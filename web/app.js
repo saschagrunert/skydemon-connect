@@ -7,7 +7,7 @@
  */
 
 /** @import { Air, Listing } from "./planner.d.ts" */
-/** @import { App, FlightState, LastFlight, Notice, PageName, State, View } from "./page/types.d.ts" */
+/** @import { App, FilesOpened, FlightState, LastFlight, Notice, Opening, PageName, State, View } from "./page/types.d.ts" */
 
 import { checkAir, tellLack } from "./page/air.js";
 import { aircraftView } from "./page/aircraft.js";
@@ -25,12 +25,7 @@ import {
 } from "./page/device.js";
 import { fill, find, h, hold, refill } from "./page/dom.js";
 import { watchErrors, watchTaps } from "./page/errors.js";
-import {
-  fileFields,
-  openLinked,
-  watchDrops,
-  watchPicks,
-} from "./page/files.js";
+import { fileFields, watchDrops, watchPicks } from "./page/files.js";
 import { focusTitle, keepingPlace, watchKeys } from "./page/focus.js";
 import {
   closeSheet,
@@ -43,9 +38,15 @@ import {
   wireFrame,
 } from "./page/frame.js";
 import { keepOpen, outdate, recallLast, reopenLast } from "./page/last.js";
-import { hasLast, lastWith } from "./page/lastkept.js";
+import { hasLast, keptOf, lastWith, readOnce } from "./page/lastkept.js";
 import { titleOf } from "./page/lastwords.js";
 import { hasFiles } from "./page/link.js";
+import {
+  isLinkComing,
+  linkNotice,
+  openLinked,
+  tapLast,
+} from "./page/linked.js";
 import { LoadError, notLoaded } from "./page/load.js";
 import { drawn } from "./page/pace.js";
 import { isBrief, nb, noticeBox } from "./page/parts.js";
@@ -57,7 +58,13 @@ import { hasLooked } from "./page/since.js";
 import { isLooked } from "./page/sincewords.js";
 import { importLatest, isImporting } from "./page/simbrief.js";
 import { isOpeningExample, startView } from "./page/start.js";
-import { keepInTab, keptInTab } from "./page/store.js";
+import {
+  isByLink,
+  isOutdated,
+  keepInTab,
+  keptInTab,
+  takeNext,
+} from "./page/store.js";
 import { number } from "./page/text.js";
 import { addWind } from "./page/windsheet.js";
 
@@ -155,6 +162,9 @@ const app = {
   get isReopening() {
     return isReopening && state.flight !== "" && !state.example;
   },
+  get isReady() {
+    return !isReopening;
+  },
   get isOwn() {
     return session.isOwn;
   },
@@ -189,24 +199,18 @@ const app = {
   },
 
   async open(sources, step = () => {}, isAlone = () => false) {
-    await reopened;
-    let lost = "";
-    /** @type {Parameters<Session["open"]>[2]} */
-    const took = (list, replaced) => {
-      // Not for new files alone: what the page has of the others holds.
-      if (isGone(state.list, list)) {
-        // With the files the state is of, as a reload may come next.
-        session.keep();
-        lost = app.relist(list, replaced) || lost;
-        void apart(app.draw);
-      }
-    };
-    const files = await session
-      .open(sources, step, took, isAlone)
-      .catch(tellNotStarted);
-    state.example &&= session.isExample;
-    lost = app.relist(files.list, files.replaced) || lost;
-    return { ...files, shown: flightBefore(files, state.flight), lost };
+    const opening = await openBy((took) =>
+      session.open(sources, step, took, isAlone),
+    );
+    return /** @type {Opening} */ (opening);
+  },
+
+  openLinked: (sources, isAsked, step) =>
+    openBy((took) => session.openLinked(sources, isAsked, step, took)),
+
+  async recallAircraft() {
+    await session.recallAircraft();
+    app.relist(session.planner?.ask("list", {}) ?? state.list);
   },
 
   contentOf: (file) => session.contentOf(file),
@@ -359,6 +363,34 @@ const app = {
   closeSheet,
 };
 
+/**
+ * Has the page go on with files as the session opens them: null where it
+ * opened none, as the pilot is to be asked first.
+ *
+ * @param {(took: NonNullable<Parameters<Session["open"]>[2]>) =>
+ *   Promise<FilesOpened | null>} open
+ * @returns {Promise<Opening | null>}
+ */
+async function openBy(open) {
+  await reopened;
+  let lost = "";
+  const files = await open((list, replaced) => {
+    // Not for new files alone: what the page has of the others holds.
+    if (isGone(state.list, list)) {
+      // With the files the state is of, as a reload may come next.
+      session.keep();
+      lost = app.relist(list, replaced) || lost;
+      void apart(app.draw);
+    }
+  }).catch(tellNotStarted);
+  if (!files) {
+    return null;
+  }
+  state.example &&= session.isExample;
+  lost = app.relist(files.list, files.replaced) || lost;
+  return { ...files, shown: flightBefore(files, state.flight), lost };
+}
+
 // ---- What is shown
 
 /** Puts right what the state can't be, e.g. a flight that was closed. */
@@ -484,6 +516,9 @@ function waitsFor() {
 const said = {
   notice: /** @type {Notice | null} */ (null),
   box: /** @type {HTMLElement | null} */ (null),
+  /** What there is to say of a link, above both, see linked.js. */
+  linked: /** @type {Notice | null} */ (null),
+  linkBox: /** @type {HTMLElement | null} */ (null),
   busy: h("p", { class: "busy", role: "status" }),
 };
 
@@ -503,6 +538,12 @@ function showNotice() {
         app.draw();
       });
     leaveSoon(notice);
+  }
+  const linked = linkNotice(app);
+  if (linked !== said.linked) {
+    said.linked = linked;
+    said.linkBox = linked && noticeBox(linked, null);
+    said.linkBox?.classList.add("linked");
   }
   const busy = waitsFor();
   refill(
@@ -528,7 +569,7 @@ function showNotice() {
   const coming = document.querySelector("#main .coming");
   const isSaid = coming !== null || state.page !== "start" || busy !== OPENING;
   const line = busy && isSaid ? said.busy : null;
-  hold(place, coming ? [said.box] : [said.box, line]);
+  hold(place, [said.linkBox, said.box, coming ? null : line]);
   if (coming) {
     hold(coming, [line]);
   }
@@ -788,7 +829,11 @@ function showStep(event, isOpen = false, notice = null) {
       );
       return;
     }
-    const last = flightOf(state.list, flight) ? null : lastWith(flight);
+    // One kept isn't opened beside those of a link, nor in their place.
+    const last =
+      isByLink() || isLinkComing() || flightOf(state.list, flight)
+        ? null
+        : lastWith(flight);
     if (last) {
       void stepAfter(event, openAgain(last), () => showStep(event, true));
       return;
@@ -858,6 +903,18 @@ function followAddress(event) {
     openLinked(app, takeLinked());
   } else if (!steppedBySheet(event)) {
     showStep(event);
+  }
+}
+
+/**
+ * Has the page be loaded anew where the browser's Back shows it as it was
+ * left, and another one was in its tab since that opened a link, or kept it.
+ *
+ * @param {PageTransitionEvent} event
+ */
+function comeBack({ persisted }) {
+  if (persisted && isOutdated()) {
+    location.reload();
   }
 }
 
@@ -1152,6 +1209,9 @@ const keepPage = async () => {
 async function start() {
   takeState(keptInTab(KEPT));
   const linked = takeLinked();
+  // Another link may have come before the page began anew for that.
+  const wasNext = takeNext();
+  const next = linked || isByLink() ? "" : wasNext;
 
   const wanted = pageOfAddress();
   state.page = wanted;
@@ -1182,6 +1242,7 @@ async function start() {
     () => watchDrops(app),
     () => onRoomChange(() => app.draw()),
     () => addEventListener("popstate", followAddress),
+    () => addEventListener("pageshow", comeBack),
     () => document.addEventListener("visibilitychange", showAge),
     () => addEventListener("online", showAge),
     // Safari shows a finger that a button is pressed only where a page
@@ -1212,6 +1273,13 @@ async function start() {
   haveReopened();
   // The last flights can be tapped by then, as ever.
   app.drawLate();
+  if (next) {
+    await readOnce;
+    const last = keptOf(next);
+    if (last) {
+      tapLast(app, last);
+    }
+  }
 }
 
 void start();
