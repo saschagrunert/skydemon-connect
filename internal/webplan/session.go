@@ -184,9 +184,11 @@ type place struct {
 	// Reports is whether it is likely to have METARs and TAFs: a large or
 	// medium airport with an ICAO code.
 	Reports bool
-	// Served is whether it is a VOR in service: of the other radio aids some
-	// have long been closed.
+	// Served is whether it is a radio aid in service: of the others some have
+	// long been closed.
 	Served bool
+	// Fix is whether it is a waypoint of instrument flight.
+	Fix bool
 	// Code is e.g. "EDKB", Name e.g. "Bonn-Hangelar".
 	Code, Name string
 	Lat, Lon   float64

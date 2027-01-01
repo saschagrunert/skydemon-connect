@@ -31,13 +31,21 @@ const testAirports = `{"_id":"a","name":"Field","icaoCode":"EDXA"},` +
 func openaipFolder(t *testing.T, points, airports string, sectors ...string) string {
 	t.Helper()
 
+	return testFolder(t, `{"fetched":"2026-06-20","items":[`, `]}`,
+		map[string]string{
+			"reporting-points.json": points, "airports.json": airports,
+			"fis.json": strings.Join(sectors, ","),
+		})
+}
+
+// testFolder is a folder with the files, each between before and behind.
+func testFolder(t *testing.T, before, behind string, files map[string]string) string {
+	t.Helper()
+
 	dir := t.TempDir()
 
-	for name, items := range map[string]string{
-		"reporting-points": points, "airports": airports, "fis": strings.Join(sectors, ","),
-	} {
-		err := os.WriteFile(filepath.Join(dir, name+".json"),
-			[]byte(`{"fetched":"2026-06-20","items":[`+items+`]}`), 0o600)
+	for name, text := range files {
+		err := os.WriteFile(filepath.Join(dir, name), []byte(before+text+behind), 0o600)
 		if err != nil {
 			t.Fatal(err)
 		}

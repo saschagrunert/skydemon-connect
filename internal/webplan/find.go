@@ -219,8 +219,18 @@ func (p *Planner) candidates(text string) []candidate {
 func (p *Planner) eachPoint(take func(one *place)) {
 	known := func(lat, lon float64, kind PointKind, code, name string) {
 		take(&place{
-			Kind: kind, Code: code, Name: name, Lat: lat, Lon: lon,
-			Small: false, Reports: false, ElevationFt: nil, Runways: "", Country: "", Fields: "",
+			Kind:        kind,
+			Code:        code,
+			Name:        name,
+			Lat:         lat,
+			Lon:         lon,
+			Small:       false,
+			Reports:     false,
+			Fix:         false,
+			ElevationFt: nil,
+			Runways:     "",
+			Country:     "",
+			Fields:      "",
 		})
 	}
 
