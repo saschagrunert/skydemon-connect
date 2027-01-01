@@ -55,6 +55,7 @@ func (k *pick) asOpened(w *wanted) bool {
 
 	return r.File.SimBrief == nil && !r.File.isMade() && w.Craft == nil &&
 		sameLevels(w.Route, was) && w.Route.CruiseProfile == was.CruiseProfile &&
+		slices.Equal(w.Route.Loads, was.Loads) &&
 		(!w.Alone || was.Selected || !slices.Contains(k.Changed, QuestionRoute))
 }
 
@@ -79,7 +80,7 @@ func (k *pick) wanted() *wanted {
 		return out
 	}
 
-	out.Route.Aircraft, out.Route.Loads = r.Route.Aircraft, r.Route.Loads
+	out.Route.Aircraft, out.Route.Loads = r.Route.Aircraft, k.fileLoads()
 
 	return out
 }
@@ -132,7 +133,7 @@ func (k *pick) fileName(simulatorOnly bool) string {
 	var parts []string
 
 	for _, question := range []Question{
-		QuestionRoute, QuestionAltitude, QuestionPower, QuestionAircraft,
+		QuestionRoute, QuestionAltitude, QuestionPower, QuestionAircraft, changedLoads,
 	} {
 		if !slices.Contains(k.Changed, question) ||
 			question == QuestionRoute && name != head.Title {
@@ -182,6 +183,8 @@ func (k *pick) pickedText(question Question) string {
 		return k.Taken.Power
 	case QuestionAircraft:
 		return k.craftName()
+	case changedLoads:
+		return k.loadedText()
 	case QuestionRoute:
 		return routeNames(k.Flight.Routes)[slices.Index(k.Flight.Routes, k.Route)]
 	}

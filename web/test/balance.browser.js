@@ -13,6 +13,7 @@ import {
   MOVING,
   PC,
   PHONE,
+  act,
   answers,
   changed,
   load,
@@ -53,9 +54,6 @@ const maximum = (kg) => (text) =>
 /** The route with all of the changes. */
 const changedRoute = (...changes) =>
   changed(THERE, (text) => changes.reduce((all, one) => one(all), text));
-
-const HELP =
-  "Change people, baggage or fuel in SkyDemon, then open the route here again.";
 
 /**
  * A flight of each state: what the pilot saved, what is said below the
@@ -109,7 +107,7 @@ const STATES = {
       [2551, 1097],
       [2547, 1053],
     ],
-    fine: [HELP],
+    fine: [],
     amber: 3,
     told: "is outside it, 2 mm too far aft",
     out: ["wb-on", "wb-way"],
@@ -126,7 +124,7 @@ const STATES = {
       [2552, 1115],
       [2562, 1071],
     ],
-    fine: [HELP],
+    fine: [],
     amber: 2,
     told: "is outside it, 2 mm too far aft",
     out: ["wb-on", "wb-way"],
@@ -138,7 +136,7 @@ const STATES = {
     tile: "red +17 kg",
     number: "17 kg",
     said: "17 kg over the maximum",
-    fine: [HELP],
+    fine: [],
     places: [
       [2512, 1167],
       [2511, 1156],
@@ -162,7 +160,7 @@ const STATES = {
       [2511, 1156],
       [2506, 1112],
     ],
-    fine: [HELP],
+    fine: [],
     amber: 3,
     told: "is outside it, 17 kg too heavy",
     out: ["wb-way"],
@@ -174,7 +172,7 @@ const STATES = {
     tile: "red +32 mm",
     number: "32 mm",
     said: "5 kg over the maximum Outside, 32 mm too far aft Past the limit from the start.",
-    fine: [HELP],
+    fine: [],
     places: [
       [2582, 1155],
       [2581, 1144],
@@ -200,7 +198,7 @@ const STATES = {
       [2548, 1089],
       [2545, 1045],
     ],
-    fine: [HELP],
+    fine: [],
     told: "may be outside it, 5 mm too far aft",
   },
   unknown: {
@@ -236,7 +234,6 @@ const STATES = {
     tile: "red +300 kg",
     said: "300 kg over the maximum",
     fine: [
-      HELP,
       "Balance not checked. Its maximum weight is below all of its balance limits in SkyDemon.",
     ],
   },
@@ -904,7 +901,7 @@ browserTest(
 );
 
 browserTest(
-  "what to do about it is said once, also of a flight short of fuel",
+  "a flight out of balance and short of fuel leads to what changes both",
   PC,
   async ({ page, url }) => {
     await fly(page, url, [
@@ -914,7 +911,9 @@ browserTest(
     const all = (await page.locator(".cards").innerText()).replace(/\s+/g, " ");
     assert.match(all, /too far aft/);
     assert.match(all, /\d L short for the trip Empty after/);
-    assert.equal(all.split(HELP).length - 1, 1, all);
+    // Both lead to what changes it.
+    await act(page, "load-fuel").waitFor();
+    await act(page, "load-weight").waitFor();
   },
 );
 

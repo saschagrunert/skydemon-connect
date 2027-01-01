@@ -186,9 +186,7 @@ browserTest(
       await verdict(page),
       "2.6 L below the minimum Covers all but part of the final reserve.",
     );
-    await card(page)
-      .getByText(/^Change people, baggage or fuel in SkyDemon/)
-      .waitFor();
+    await act(page, "load-fuel").waitFor();
     // Up to the line the fuel ends in, all are covered.
     assert.deepEqual(await keys(page), {
       ...covered,
@@ -924,9 +922,7 @@ browserTest(
         "23.5 L below the minimum. Without refuelling after EDKB-EDFE: " +
         "9.4 L above the minimum.",
     );
-    await card(page)
-      .getByText(/^Change people, baggage or fuel/)
-      .waitFor();
+    await act(page, "load-fuel").waitFor();
     assert.match(await row(page, "5,500 ft").textContent(), /7\.5 L short/);
   },
 );

@@ -61,7 +61,7 @@ list.flights[0].id "tf#1.1"
 list.flights[0].known true
 list.flights[0].offersBack false
 list.flights[0].otherPower false
-list.flights[0].planned {"aircraft":"a#2","altitude":"planned","power":"65 %","route":"f#1.1"}
+list.flights[0].planned {"aircraft":"a#2","altitude":"planned","loads":null,"power":"65 %","route":"f#1.1"}
 list.flights[0].questions ["altitude","power","route","aircraft"]
 list.flights[0].routes[0].aircraft {"from":"route","id":"a#2","name":"Diamond DA40D","registration":"D-EXXX"}
 list.flights[0].routes[0].alternate null
@@ -116,7 +116,7 @@ list.flights[1].id "tf#7.1"
 list.flights[1].known true
 list.flights[1].offersBack false
 list.flights[1].otherPower false
-list.flights[1].planned {"aircraft":"a#2","altitude":"planned","power":"65 %","route":"f#7.1"}
+list.flights[1].planned {"aircraft":"a#2","altitude":"planned","loads":null,"power":"65 %","route":"f#7.1"}
 list.flights[1].questions ["altitude","power","aircraft"]
 list.flights[1].routes[0].aircraft {"from":"route","id":"a#2","name":"Diamond DA40D","registration":"D-EXXX"}
 list.flights[1].routes[0].alternate null
@@ -143,7 +143,7 @@ list.flights[2].id "ts#8.1"
 list.flights[2].known true
 list.flights[2].offersBack true
 list.flights[2].otherPower false
-list.flights[2].planned {"aircraft":"a#2","altitude":"planned","power":"65 %","route":"s#8.1"}
+list.flights[2].planned {"aircraft":"a#2","altitude":"planned","loads":null,"power":"65 %","route":"s#8.1"}
 list.flights[2].questions ["altitude","power","aircraft"]
 list.flights[2].routes[0].aircraft {"from":"file","id":"a#2","name":"Diamond DA40D","registration":"D-EXXX"}
 list.flights[2].routes[0].alternate {"coded":true,"id":"EDFM","name":"","near":""}
@@ -170,7 +170,7 @@ list.flights[3].id "ts#9.1"
 list.flights[3].known false
 list.flights[3].offersBack true
 list.flights[3].otherPower false
-list.flights[3].planned {"aircraft":"","altitude":"planned","power":"","route":"s#9.1"}
+list.flights[3].planned {"aircraft":"","altitude":"planned","loads":null,"power":"","route":"s#9.1"}
 list.flights[3].questions ["altitude","aircraft"]
 list.flights[3].routes[0].aircraft {"from":null,"id":null,"name":"","registration":"N123AB"}
 list.flights[3].routes[0].alternate {"coded":true,"id":"KCCC","name":"","near":""}
@@ -563,9 +563,20 @@ plan.known.book {"landingM":750,"takeoffM":650}
 plan.known.by "By the DA40 D's handbook, revision 5"
 plan.known.maxKg 1150
 plan.known.own {"landingM":0,"takeoffM":0}
+plan.loading.full 154
+plan.loading.hasTanks true
+plan.loading.kgPerUnit 0.84
+plan.loading.least 43.1
+plan.loading.most 192.9
+plan.loading.places[0] {"kg":80,"name":"Pilot"}
+plan.loading.places[1] {"kg":78,"name":"Front Passenger"}
+plan.loading.places[2] {"kg":0,"name":"Row 1 Left"}
+plan.loading.places[3] {"kg":0,"name":"Row 1 Right"}
+plan.loading.places[4] {"kg":12,"name":"Baggage"}
+plan.loading.tanks 74
 plan.minima {"ceilingFt":1500,"ownCeiling":false,"ownVisibility":false,"visibilityM":5000}
 plan.notes []
-plan.picks {"aircraft":"a#2","altitude":"planned","power":"65 %","route":"f#1.1"}
+plan.picks {"aircraft":"a#2","altitude":"planned","loads":null,"power":"65 %","route":"f#1.1"}
 plan.planned {"cost":164,"left":46.9,"leftMin":169,"minutes":41,"takeoffKg":1050,"trip":13.1}
 plan.points[0] {"coded":true,"extra":false,"fieldFt":197,"ft":197,"id":"EDKB","kind":"Aerodrome","left":60,"leg":null,"min":0,"name":"Bonn-Hangelar","nameless":false,"near":"","procedure":null}
 plan.points[1].coded true
@@ -761,9 +772,20 @@ plan.known.book {"landingM":0,"takeoffM":0}
 plan.known.by ""
 plan.known.maxKg 1111
 plan.known.own {"landingM":0,"takeoffM":0}
+plan.loading.full 154.5
+plan.loading.hasTanks true
+plan.loading.kgPerUnit 0.7185
+plan.loading.least 53.1
+plan.loading.most 230.4
+plan.loading.places[0] {"kg":80,"name":"Pilot"}
+plan.loading.places[1] {"kg":78,"name":"Front Passenger"}
+plan.loading.places[2] {"kg":0,"name":"Rear Left"}
+plan.loading.places[3] {"kg":0,"name":"Rear Right"}
+plan.loading.places[4] {"kg":12,"name":"Baggage"}
+plan.loading.tanks 112.5
 plan.minima {"ceilingFt":1500,"ownCeiling":false,"ownVisibility":false,"visibilityM":5000}
 plan.notes []
-plan.picks {"aircraft":"a#4","altitude":"6500","power":"65 %","route":"f#1.1"}
+plan.picks {"aircraft":"a#4","altitude":"6500","loads":null,"power":"65 %","route":"f#1.1"}
 plan.planned {"cost":164,"left":46.9,"leftMin":169,"minutes":41,"takeoffKg":1050,"trip":13.1}
 plan.points[0] {"coded":true,"extra":false,"fieldFt":197,"ft":197,"id":"EDKB","kind":"Aerodrome","left":105,"leg":null,"min":0,"name":"Bonn-Hangelar","nameless":false,"near":"","procedure":null}
 plan.points[1].coded true
@@ -862,7 +884,7 @@ trip.flights[0].left 46.9
 trip.flights[0].maxKg 1150
 trip.flights[0].minutes 41
 trip.flights[0].outside []
-trip.flights[0].picks {"aircraft":"a#2","altitude":"planned","power":"65 %","route":"f#1.1"}
+trip.flights[0].picks {"aircraft":"a#2","altitude":"planned","loads":null,"power":"65 %","route":"f#1.1"}
 trip.flights[0].room[0] {"by":20,"limit":"forward","min":0}
 trip.flights[0].room[1] {"by":100,"limit":"heavy","min":0}
 trip.flights[0].room[2] {"by":259,"limit":"light","min":41}
@@ -880,7 +902,7 @@ trip.flights[1].left 25.4
 trip.flights[1].maxKg 1150
 trip.flights[1].minutes 42
 trip.flights[1].outside []
-trip.flights[1].picks {"aircraft":"a#2","altitude":"planned","power":"65 %","route":"f#7.1"}
+trip.flights[1].picks {"aircraft":"a#2","altitude":"planned","loads":null,"power":"65 %","route":"f#7.1"}
 trip.flights[1].room[0] {"by":24,"limit":"forward","min":0}
 trip.flights[1].room[1] {"by":118,"limit":"heavy","min":0}
 trip.flights[1].room[2] {"by":241,"limit":"light","min":42}
@@ -1084,12 +1106,13 @@ plan.known.book {"landingM":750,"takeoffM":650}
 plan.known.by "By the DA40 D's handbook, revision 5"
 plan.known.maxKg 1150
 plan.known.own {"landingM":0,"takeoffM":0}
+plan.loading null
 plan.minima {"ceilingFt":1500,"ownCeiling":false,"ownVisibility":false,"visibilityM":5000}
 plan.notes[0] {"check":false,"code":"aircraft","text":"Your Diamond DA40D (D-EXXX), by SimBrief's registration."}
 plan.notes[1] {"check":false,"code":"cruise","text":"Cruise profile: 65 %, 115 kt at 4,500 ft, closest to SimBrief's 120 kt and 17.9 L/h."}
 plan.notes[2] {"check":false,"code":"fuel","text":"Fuel and payload from SimBrief: 60 kg (71.4 L) plus its 6 L unusable, 1 passenger of 80 kg besides the pilot, 10 kg of baggage."}
 plan.notes[3] {"check":false,"code":"alternate","text":"SimBrief's alternate EDFM is the route's alternate."}
-plan.picks {"aircraft":"a#2","altitude":"planned","power":"65 %","route":"s#8.1"}
+plan.picks {"aircraft":"a#2","altitude":"planned","loads":null,"power":"65 %","route":"s#8.1"}
 plan.planned {"cost":164,"left":50.3,"leftMin":181,"minutes":41,"takeoffKg":1053,"trip":13.1}
 plan.points[0] {"coded":true,"extra":false,"fieldFt":197,"ft":197,"id":"EDKB","kind":"Aerodrome","left":63.4,"leg":null,"min":0,"name":"Bonn-Hangelar","nameless":false,"near":"","procedure":null}
 plan.points[1].coded true
@@ -1446,11 +1469,12 @@ plan.known.book {"landingM":0,"takeoffM":0}
 plan.known.by ""
 plan.known.maxKg 0
 plan.known.own {"landingM":0,"takeoffM":0}
+plan.loading null
 plan.minima {"ceilingFt":0,"ownCeiling":false,"ownVisibility":false,"visibilityM":0}
 plan.notes[0] {"check":true,"code":"aircraft","text":"SimBrief planned it for N123AB of type BE36, which none of your aircraft here is. Open its file to see time and fuel."}
 plan.notes[1] {"check":false,"code":"procedures","text":"SimBrief's SID ALPHA2 and STAR DELTA3 are counted here. Load them in the avionics."}
 plan.notes[2] {"check":false,"code":"alternate","text":"SimBrief's alternate KCCC is the route's alternate."}
-plan.picks {"aircraft":"","altitude":"planned","power":"","route":"s#9.1"}
+plan.picks {"aircraft":"","altitude":"planned","loads":null,"power":"","route":"s#9.1"}
 plan.planned null
 plan.points[0] {"coded":true,"extra":false,"fieldFt":null,"ft":null,"id":"KAAA","kind":"Aerodrome","left":null,"leg":null,"min":null,"name":"","nameless":false,"near":"","procedure":null}
 plan.points[1].coded true

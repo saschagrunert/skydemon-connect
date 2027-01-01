@@ -6,6 +6,7 @@
  * @import {
  *   Aircraft,
  *   Airfield,
+ *   Change,
  *   FieldPick,
  *   FieldPicks,
  *   Flight,
@@ -22,6 +23,7 @@
 
 import { isBlown } from "../draw/scene.js";
 import { QUESTIONS } from "./planner.js";
+import { fuel as fuelText, weight } from "./text.js";
 
 const MINUTE = 60_000;
 
@@ -175,16 +177,22 @@ export const laterIn = (totals, flight, route) =>
  * @param {App} app
  * @param {Flight} flight
  * @param {TripTotals | null} totals its trip's
+ * @param {PartialPicks} [picks] others than those of the page
  */
-export function planOf(app, flight, totals) {
+export function planOf(
+  app,
+  flight,
+  totals,
+  picks = app.flightState(flight.id).picks,
+) {
   if (!app.planner) {
     throw new Error("no planner yet");
   }
   const did = app.flightState(flight.id);
-  const { route = flight.planned.route } = did.picks;
+  const { route = flight.planned.route } = picks;
   return app.planner.ask("plan", {
     flight: flight.id,
-    picks: did.picks,
+    picks,
     fields: fieldPicks(flight, did),
     goingOnKg: laterIn(totals, flight.id, route)?.takeoffKg ?? null,
     air: did.air,
@@ -199,7 +207,51 @@ export function planOf(app, flight, totals) {
  * @param {PartialPicks} b
  */
 export const samePicks = (a, b) =>
-  QUESTIONS.every((question) => a[question] === b[question]);
+  QUESTIONS.every((question) => a[question] === b[question]) &&
+  loadsKey(a) === loadsKey(b);
+
+/**
+ * What is loaded otherwise than in the route, to compare it, "" for nothing.
+ *
+ * @param {PartialPicks} picks
+ */
+export const loadsKey = ({ loads }) =>
+  loads
+    ? JSON.stringify([
+        ...[loads.name, loads.registration, loads.fuel],
+        ...loads.payload.map(({ name, kg }) => [name, kg]),
+      ])
+    : "";
+
+/**
+ * Picks that were kept, without loads that are none: another version of the
+ * page may have had them otherwise, and Go refuses these.
+ *
+ * @param {PartialPicks} picks
+ * @returns {PartialPicks}
+ */
+export function soundPicks({ loads, ...picks }) {
+  const isSound =
+    typeof loads === "object" &&
+    loads !== null &&
+    typeof loads.name === "string" &&
+    typeof loads.registration === "string" &&
+    (loads.fuel === null || Number.isFinite(loads.fuel)) &&
+    Array.isArray(loads.payload) &&
+    loads.payload.every(
+      (one) =>
+        typeof one === "object" &&
+        one !== null &&
+        typeof one.name === "string" &&
+        Number.isInteger(one.kg),
+    );
+  if (!isSound) {
+    return picks;
+  }
+  const { name, registration, fuel, payload } = loads;
+  const own = payload.map(({ name, kg }) => ({ name, kg }));
+  return { ...picks, loads: { name, registration, fuel, payload: own } };
+}
 
 /**
  * The picks of a plan as taken, without those that are as planned.
@@ -217,20 +269,32 @@ export const picksOf = ({ changed, picks }) =>
  * @param {State} state
  */
 export function flownKey({ flight, flights }) {
-  const { altitude, power, route, aircraft } = flights[flight]?.picks ?? {};
-  return JSON.stringify([flight, altitude, power, route, aircraft]);
+  const picks = flights[flight]?.picks ?? {};
+  const { altitude, power, route, aircraft } = picks;
+  const loads = loadsKey(picks);
+  return JSON.stringify([flight, altitude, power, route, aircraft, loads]);
 }
 
 /**
  * What is picked of a question, as the drawing names it, e.g. "6,500 ft"
- * or "via GIESN".
+ * or "via GIESN", or of the loads, e.g. "95 L, 160 kg aboard".
  *
  * @param {App} app
  * @param {Flight} flight
  * @param {Plan} plan
- * @param {Question} question
+ * @param {Change} question
  */
 export function pickedName(app, flight, plan, question) {
+  if (question === "loads") {
+    const { fuel = null, payload = [] } = plan.picks.loads ?? {};
+    const kg = payload.reduce((sum, one) => sum + one.kg, 0);
+    return [
+      fuel !== null && fuelText(fuel, flight.fuelUnit).replace(".0", ""),
+      payload.length > 0 && `${weight(kg)} aboard`,
+    ]
+      .filter(Boolean)
+      .join(", ");
+  }
   if (question === "altitude") {
     return plan.flown.name;
   }

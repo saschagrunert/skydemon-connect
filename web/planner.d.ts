@@ -651,7 +651,29 @@ export interface Picks {
   route: string;
   /** Aircraft.id, "" for a flight without a known one. */
   aircraft: string;
+  /**
+   * What the pilot loads otherwise than the route, null for nothing. A plan of
+   * SimBrief's has SimBrief's loads.
+   */
+  loads: LoadPicks | null;
 }
+
+/** The fuel, the people and the baggage picked, for one aircraft's places. */
+export interface LoadPicks {
+  /**
+   * Whose places they are, see Aircraft: another one picked has the people and
+   * the baggage on its own places, as it has the route's, and its usual fuel.
+   */
+  name: string;
+  registration: string;
+  /** What is in all tanks, in Flight.fuelUnit, null as it is without. */
+  fuel: number | null;
+  /** All of Loading.places, empty as they are without. */
+  payload: Load[];
+}
+
+/** What is picked otherwise than planned. */
+export type Change = Question | "loads";
 
 /**
  * Picks to ask for. One left out is as planned, and so is one the flight
@@ -1362,8 +1384,8 @@ export interface Plan {
   flight: string;
   /** The picks as taken. */
   picks: Picks;
-  /** The questions picked otherwise than planned. */
-  changed: Question[];
+  /** What is picked otherwise than planned. */
+  changed: Change[];
   /** The flight itself, as in choices: the same path where drawn there. */
   flown: Choice;
   /**
@@ -1390,6 +1412,8 @@ export interface Plan {
    * or unit.
    */
   weight: Weight | null;
+  /** null without a known aircraft, and for a plan of SimBrief's. */
+  loading: Loading | null;
   /**
    * null without a known aircraft, or with flown.limit "wind", see its
    * missing for the rest.
@@ -2064,9 +2088,9 @@ export interface Fuel {
   /**
    * Whose amount it is: "route", as the route has it, or, where it has
    * none or for another aircraft, "usual", what SkyDemon puts in this
-   * aircraft's tanks for a new route, or "full".
+   * aircraft's tanks for a new route, or "full". "picked" is LoadPicks.fuel.
    */
-  from: "route" | "usual" | "full";
+  from: "route" | "usual" | "full" | "picked";
   /**
    * What is in the tanks at the start: usable and unusable, which is that of
    * all tanks together, also of an empty one.
@@ -2096,6 +2120,30 @@ export interface Empty {
   min: number;
   /** NM still to go. */
   toGo: number;
+}
+
+/** What can be loaded into the aircraft, fuel in Flight.fuelUnit. */
+export interface Loading {
+  /** All places for people and baggage, as they are loaded. */
+  places: Load[];
+  /** Whether it has tanks to fill, by a unit that is known. */
+  hasTanks: boolean;
+  /** What is in them all, also what can't be used, null where nobody knows. */
+  tanks: number | null;
+  /** What they hold, null where that isn't known. */
+  full: number | null;
+  /**
+   * What the flight needs in them with its reserves, which may be more than
+   * they hold: null where that isn't known, see Choice.needed.
+   */
+  least: number | null;
+  /**
+   * What the maximum weight leaves for it beside the people and the baggage,
+   * below 0 for no fuel at all, null where that isn't known.
+   */
+  most: number | null;
+  /** What a unit of it weighs, 0 where that isn't known. */
+  kgPerUnit: number;
 }
 
 /** The weights, in kg. Where they are in the aircraft is Plan.balance. */

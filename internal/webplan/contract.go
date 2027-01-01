@@ -390,6 +390,30 @@ type Picks struct {
 	Power    string `json:"power"`
 	Route    string `json:"route"`
 	Aircraft string `json:"aircraft"`
+	// Loads is what the pilot loads otherwise than the route, nil for nothing.
+	Loads *LoadPicks `json:"loads"`
+}
+
+// LoadPicks are the fuel in all tanks, in Flight.FuelUnit, and the people and
+// the baggage on the places of the aircraft of the name and the registration:
+// nil and none for those of the route.
+type LoadPicks struct {
+	Name         string   `json:"name"`
+	Registration string   `json:"registration"`
+	Fuel         *float64 `json:"fuel"`
+	Payload      []Load   `json:"payload"`
+}
+
+// Loading is what can be loaded into an aircraft, fuel in Flight.FuelUnit: the
+// most of it is what the maximum weight leaves, below 0 for none.
+type Loading struct {
+	Places    []Load   `json:"places"`
+	HasTanks  bool     `json:"hasTanks"`
+	Tanks     *float64 `json:"tanks"`
+	Full      *float64 `json:"full"`
+	Least     *float64 `json:"least"`
+	Most      *float64 `json:"most"`
+	KgPerUnit float64  `json:"kgPerUnit"`
 }
 
 // ProblemCode is why a call failed.
@@ -864,6 +888,7 @@ type Plan struct {
 	Procedures []PlanProcedure `json:"procedures"`
 	Fuel       *Fuel           `json:"fuel"`
 	Weight     *Weight         `json:"weight"`
+	Loading    *Loading        `json:"loading"`
 	Balance    *Balance        `json:"balance"`
 	Fields     []PlanField     `json:"fields"`
 	Asks       []ReportAsk     `json:"asks"`
@@ -1106,6 +1131,8 @@ const (
 	FuelFromRoute FuelFrom = "route"
 	FuelFromUsual FuelFrom = "usual"
 	FuelFromFull  FuelFrom = "full"
+	// FuelFromPicked is what the pilot picked, see LoadPicks.
+	FuelFromPicked FuelFrom = "picked"
 )
 
 // Fuel is a flight's fuel. Its units are flightplan's, see

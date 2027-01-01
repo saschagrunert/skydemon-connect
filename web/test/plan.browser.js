@@ -140,10 +140,10 @@ browserTest(
       "Fuel 37.1 L Balance – Runways +60 m Weather Add",
     );
     await page.getByText("SkyDemon has no fuel for this aircraft").waitFor();
-    // What it needs is known all the same.
+    // What it needs is known all the same, and so the pilot can say it.
     assert.match(
       await allOf(page.locator(".card.oil")),
-      /^Fuel 37\.1 L needed Nobody knows what is in the tanks\. Taxi 8\.0 L .* Minimum 37\.1 L$/,
+      /^Fuel Change the fuel 37\.1 L needed Nobody knows what is in the tanks\. Taxi 8\.0 L .* Minimum 37\.1 L$/,
     );
     assert.match(
       await textOf(page.locator(".legs tbody tr").last()),
@@ -1166,10 +1166,6 @@ browserTest(
       /1,170 kg 20 kg over the maximum balance outside$/,
     );
     await page.locator(".cards").getByText("Over the maximum").waitFor();
-    const change = page
-      .locator(".cards")
-      .getByText(/^Change people, baggage or fuel in SkyDemon, then open/);
-    await change.waitFor();
 
     // The reserves say more than for how long it lasts.
     const mark = page.locator(".nums .dot.red");
@@ -1195,7 +1191,6 @@ browserTest(
       .locator(".cards")
       .getByText(/Empty after 30\smin, 23\sNM before EDFE/)
       .waitFor();
-    assert.equal(await change.count(), 1);
 
     await fly(page, url, await changed(THERE, load("Main Fuel Tank", 12)));
     await page.locator(".cards").getByText("Empty at the takeoff.").waitFor();

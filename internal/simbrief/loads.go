@@ -341,7 +341,7 @@ const (
 	unitsText     = "SimBrief's plan gives its fuel and weights in units that can't be read"
 )
 
-// fillTanks puts p's fuel into a's tanks of out, see pour, at most what
+// fillTanks puts p's fuel into a's tanks of out, see Fill, at most what
 // they hold, and says how much: in SimBrief's units and, where they
 // differ, in those SkyDemon shows the aircraft's fuel in. SimBrief's
 // fuel is usable fuel, while SkyDemon's tanks hold their unusable fuel
@@ -367,7 +367,7 @@ func fillTanks(p *Plan, a *flightplan.Aircraft, out []route.Load) loaded {
 	l := loaded{took: fuelTook(p.Fuel.Kg, usable, p.Pounds, a)}
 	amount := usable + a.FuelUnusable
 
-	if left := pour(out, a.Capacities, amount); left >= unfitted {
+	if left := Fill(out, a.Capacities, amount); left >= unfitted {
 		l.notes = append(l.notes, "SimBrief's fuel is more than the tanks hold: they are full, "+
 			fuelText(amount-left, a)+".")
 	}
@@ -393,11 +393,11 @@ func fuelTook(kg, usable float64, pounds bool, a *flightplan.Aircraft) string {
 // lastWord is the last word of s, a unit of an amount, e.g. L of "150 L".
 func lastWord(s string) string { return s[strings.LastIndexByte(s, ' ')+1:] }
 
-// pour puts amount of fuel into the tanks of out, of capacities, by
+// Fill puts amount of fuel into the tanks of out, of capacities, by
 // kind, see tankRank, and returns what is left: of each kind, see
 // pourKind, until none is left. The fuel of a tank holds its unusable
 // fuel, as SkyDemon's own full tanks do.
-func pour(out []route.Load, capacities []float64, amount float64) float64 {
+func Fill(out []route.Load, capacities []float64, amount float64) float64 {
 	var tanks []int
 
 	for i, l := range out {

@@ -66,10 +66,15 @@ async function addWayBack(app, flight, plan) {
     app.tell(notMade(wrong[0]?.problem?.code));
     return;
   }
-  const { aircraft, power } = plan.picks;
-  if (aircraft !== back.planned.aircraft) {
-    // One that isn't the route's own is picked for all of a trip.
-    app.flightState(back.id).picks = { aircraft, power };
+  const { aircraft, power, loads } = plan.picks;
+  const isOther = aircraft !== back.planned.aircraft;
+  if (isOther || loads) {
+    // One that isn't the route's own is picked for all of a trip, and the same
+    // people fly back, with the same fuel until the pilot says otherwise.
+    app.flightState(back.id).picks = {
+      ...(isOther && { aircraft, power }),
+      ...(loads && { loads }),
+    };
   }
   if (app.flightState(flight.id).air) {
     // Here already or not: the way there leaves as it is counted.

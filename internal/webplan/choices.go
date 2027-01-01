@@ -191,7 +191,7 @@ func (p *Planner) choiceOf(s *sums) Choice {
 	from, to := elevations(picked.Flight)
 
 	out := Choice{
-		Plan:       len(picked.Changed) == 0 && !picked.Flight.Head.OtherPower,
+		Plan:       picked.asPlanned() && !picked.Flight.Head.OtherPower,
 		Dist:       tenth(s.NM[last]),
 		Elev:       [2]int{from, to},
 		Levels:     s.Levels,

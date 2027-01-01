@@ -49,7 +49,9 @@ export const overOf = (weight) =>
  * @typedef {object} About
  * @property {FuelUnit} unit the flight's
  * @property {HTMLElement} picture the place of the envelope, see mountGravity
- * @property {string} change what to do where it is too heavy or outside
+ * @property {string} change what to do where it is too heavy or outside, ""
+ *   where the card leads there
+ * @property {Child} load the way to change it, null where there is none
  * @property {boolean} inHours whether the flight's times are, see isInHours
  * @property {GoingOn | null} goingOn how it is without refuelling, see About
  *   of fuel.js
@@ -68,7 +70,7 @@ export const overOf = (weight) =>
 export function weightCard(
   app,
   plan,
-  { unit, picture, change, inHours, goingOn },
+  { unit, picture, change, load, inHours, goingOn },
 ) {
   const { weight, balance, flown } = plan;
   if (!weight) {
@@ -94,10 +96,15 @@ export function weightCard(
     tag: "section",
     of: "card kg",
     head: (open) => [
-      h("h2", null, open("Weight and balance")),
+      h(
+        "div",
+        { class: "over" },
+        h("h2", null, open("Weight and balance")),
+        load,
+      ),
       over > 0 && warningPart("red", `${weightText(over)} over the maximum`),
       isOut && warningPart(verdict.mark, verdict.first, verdict.second),
-      (over > 0 || isOut) && h("p", { class: "fine" }, change),
+      (over > 0 || isOut) && change && h("p", { class: "fine" }, change),
       over === 0 && !isOut && insidePart(weight, balance),
       verdict?.mark === "open" &&
         h(

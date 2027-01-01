@@ -35,7 +35,8 @@ envelope, each with its weight">
   [trips and the way back](#trips-and-the-way-back),
   [the highest ground](#the-highest-ground), [the map](#the-map), [cost](#cost)
 - [Fuel and reserves](#fuel-and-reserves)
-- [Weight and balance](#weight-and-balance)
+- [Weight and balance](#weight-and-balance):
+  [change the loading](#change-the-loading)
 - [Takeoff and landing](#takeoff-and-landing):
   [METAR and TAF](#metar-and-taf), [weather minima](#weather-minima),
   [crosswind limit](#crosswind-limit)
@@ -69,10 +70,10 @@ envelope, each with its weight">
     **Send by Email** on Android, save the file, and open it here. An
     aircraft shared by itself, as an `.aircraft` file, opens as well. An
     iPhone or iPad can do it [in one tap](#from-the-share-sheet).
-  - To change people, baggage, fuel or the route, do so in SkyDemon and
-    open the file here again. Under the same name it takes the place of
-    the one before, and what you picked stays. **Keep both** brings the
-    older one back, to compare them.
+  - To change the route, do so in SkyDemon and open the file here again.
+    Under the same name it takes the place of the one before, and what you
+    picked stays. **Keep both** brings the older one back, to compare them.
+    Fuel, people and baggage you can [change here](#change-the-loading).
 - **Import latest SimBrief plan** asks SimBrief for the plan you
   generated last, by your username or pilot ID. If that fails, the page
   has a link to the plan, to save it and open it as a file.
@@ -525,7 +526,8 @@ that is 0.
   page counts.
 - Where the route has no fuel, nobody has said what is aboard. The page
   counts with the aircraft's usual fuel, or, without that, with full tanks,
-  and says so: **with usual fuel**, **with full tanks**.
+  and says so: **with usual fuel**, **with full tanks**, until you
+  [say what is in them](#change-the-loading).
 - Where the wind is too strong to reach the alternate, nothing is said of
   the reserves either.
 - In **Compare** a red mark is on a choice below the minimum. A ring
@@ -549,9 +551,7 @@ beyond it. What is over a limit stands first on the card, with a red mark.
   takeoff to the landing. Past that, the page tells with how much fuel left
   the flight would get outside: think of it before you fly on to another
   airfield.
-- **Not checked** are arms across the aircraft, and other loads than those
-  saved in SkyDemon. To try others, change people, baggage or fuel there and
-  open the route here again.
+- **Not checked** are arms across the aircraft.
 - All tanks are counted as used alike. Where it matters which one you use
   first, the page says so.
 - Where SkyDemon lacks something for it, as the limits or an arm, the page
@@ -568,6 +568,30 @@ beyond it. What is over a limit stands first on the card, with a red mark.
 
 It goes by the limits and the arms your aircraft has in SkyDemon, so it is
 as right as they are. It is no replacement for the aircraft's own handbook.
+
+### Change the loading
+
+**Change**, on the cards **Fuel** and **Weight and balance**, opens the fuel
+in the tanks and the weight on each seat and in each baggage area. The fuel
+above the minimum, the takeoff weight and the balance follow as you type. The
+flight itself changes once you tap **Apply**.
+
+- **Minimum needed** fills in what the flight needs with its reserves, with
+  the fuel in the tanks that can't be used, and **Full tanks** all they hold.
+  **Up to max. weight** is there where full tanks are too heavy: the most fuel
+  these people and this baggage leave room for.
+- Too heavy, it says what helps: with how much fuel the flight fits, and how
+  far that is above the minimum, or, where not even the minimum fits, how much
+  people and baggage have to lose.
+- The main tanks are filled first, then the others, the left one as the right
+  one. Fill them the same way in the simulator.
+- **Save for SkyDemon** writes what you entered into the new file, and **Plan
+  in SimBrief**, a link you send and the way back take it along. **As in
+  SkyDemon** and **Back to the plan** undo it.
+- Another aircraft you pick gets the people and the baggage on its own seats,
+  and its usual fuel.
+- A SimBrief plan has its people and fuel from SimBrief: change them there.
+  Empty weight, limits and arms are the aircraft's: change them in SkyDemon.
 
 ## Takeoff and landing
 
@@ -713,9 +737,10 @@ a limit nothing is marked.
   altitude once you opened it. An airfield on the way goes by its position,
   and so does a radio aid, unless a [file or a plan](#names-of-waypoints)
   you opened names it: SimBrief refuses a route with a name it doesn't know.
-- **Save for SkyDemon** saves the route with what you picked as a file. It
-  is a new one: your own file stays as it is. On a PC, open it from
-  Downloads in SkyDemon. On an iPhone or iPad, the share sheet opens: choose
+- **Save for SkyDemon** saves the route with what you picked as a file, with
+  the [loading](#change-the-loading) you entered. It is a new one: your own
+  file stays as it is. On a PC, open it from Downloads in SkyDemon. On an
+  iPhone or iPad, the share sheet opens: choose
   [your shortcut to SkyDemon](#open-in-skydemon) there. A browser that shares
   no files saves it instead: tap it in Downloads, then the share icon, and
   choose SkyDemon. On an Android tablet or phone, tap it in Downloads.

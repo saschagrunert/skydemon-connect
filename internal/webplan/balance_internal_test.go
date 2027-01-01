@@ -281,7 +281,7 @@ func TestSeatingKept(t *testing.T) {
 	}
 
 	// What is kept is what is told.
-	from.Seatings[from.Craft] = seating{Piloted: false, Placed: true}
+	from.Seatings[sitting{Craft: from.Craft}] = seating{Piloted: false, Placed: true}
 
 	if got := balancetest.Said(planOf(t, p, 0, Picks{}).Balance); !strings.Contains(got, "pilot") {
 		t.Errorf("without a pilot by what is kept: %s", got)
