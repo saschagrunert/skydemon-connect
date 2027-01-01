@@ -66,6 +66,7 @@ func TestAnswers(t *testing.T) {
 	ask("skydemon", FlightArg{Flight: mine, Picks: picked, Now: now})
 	ask("simbriefLink", SimBriefLinkArg{Flight: mine, Picks: picked, Now: now})
 	ask("flightPlan", SimBriefLinkArg{Flight: mine, Picks: picked, Now: now})
+	ask("chartsRoute", GroundArg{Flight: mine, Picks: picked})
 	ask("send", SendArg{Flight: mine, Picks: map[string]Picks{mine: picked}})
 	ask(
 		"send",
@@ -81,6 +82,7 @@ func TestAnswers(t *testing.T) {
 		ask("plan", FlightArg{Flight: f.Head.ID, Now: now})
 		ask("simbriefLink", SimBriefLinkArg{Flight: f.Head.ID, Now: now})
 		ask("flightPlan", SimBriefLinkArg{Flight: f.Head.ID, Now: now})
+		ask("chartsRoute", GroundArg{Flight: f.Head.ID})
 		ask("send", SendArg{Flight: f.Head.ID})
 		ask("starter", FileArg{f.Routes[0].File.Head.ID})
 		ask("aircraft", AircraftPageArg{

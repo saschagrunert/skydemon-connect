@@ -1357,6 +1357,12 @@ type FlightPlan struct {
 	Aboard           *int     `json:"aboard"`
 }
 
+// ChartsRoute is a flight's route as text for Navigraph Charts.
+type ChartsRoute struct {
+	Text  string `json:"text"`
+	Coded bool   `json:"coded"`
+}
+
 // SentFlight is a flight, or a trip, to send as a link.
 type SentFlight struct {
 	Flights       int      `json:"flights"`

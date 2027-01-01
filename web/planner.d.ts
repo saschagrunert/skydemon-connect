@@ -214,6 +214,8 @@ export interface Calls {
    * with it. Problems: gone, wind-gone, no-callsign.
    */
   flightPlan: { arg: SimBriefLinkArg; answer: FlightPlan };
+  /** The flight's route as text for Navigraph Charts. Problem: gone. */
+  chartsRoute: { arg: GroundArg; answer: ChartsRoute };
   /**
    * Reads a file of airports, bytes in, see internal/webplan's
    * airports.go: the page's own after the first drawing, or the example's
@@ -2608,6 +2610,17 @@ export interface FlightPlan {
    */
   enduranceMin: number | null;
   aboard: number | null;
+}
+
+/** A flight's route as text, to paste into Navigraph Charts. */
+export interface ChartsRoute {
+  /** From end to end, e.g. "EDKB DCT 503338N0071029E DCT EDFE". */
+  text: string;
+  /**
+   * Whether both ends are ICAO codes: else one is a position, which Charts may
+   * not take.
+   */
+  coded: boolean;
 }
 
 /**

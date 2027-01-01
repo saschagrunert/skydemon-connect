@@ -482,7 +482,8 @@ nothing is marked. The runway taken stays the same.
   Downloads in SkyDemon. On an iPhone or iPad, the share sheet opens: choose
   [your shortcut to SkyDemon](#open-in-skydemon) there.
 - **Send or file**, below these or at the foot of the page, has the
-  [link](#send-it-as-a-link) and the [flight plan](#file-it).
+  [link](#send-it-as-a-link), the [flight plan](#file-it) and the
+  [route for Navigraph Charts](#in-navigraph-charts).
 
 On a phone the first two are called **To SimBrief** and **Save file**. Once
 you used one, its button has a tick and the time: a tap does it again.
@@ -534,6 +535,18 @@ has as VFR and IFR is written as IFR: whether it is Y or Z the route doesn't
 tell, and the page says so. What the form has otherwise is in
 [Filing on VATSIM](flight-plans.md#filing-on-vatsim), when it leaves in
 [the exact rules](rules.md#vatsims-form).
+
+### In Navigraph Charts
+
+**Copy for Navigraph Charts** copies the route as text, e.g.
+`EDKB DCT 503338N0071029E DCT EDFE`. In Charts, open or make a flight, tap the
+pen at the top right of its route, paste the text in place of what is there,
+and press **Done**.
+
+Your reporting points, towns and own waypoints are positions there, without
+their names: tap one in Charts to keep it as a user waypoint with a name. The
+altitudes don't go along. Charts wants an ICAO code at both ends: the page says
+where one has none.
 
 ## Aircraft
 
