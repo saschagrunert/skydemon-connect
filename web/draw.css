@@ -39,6 +39,7 @@
      flight, and what is as high as that, or higher. */
   --fd-hills: #413a31;
   --fd-rim: #8a7860;
+  --fd-masts: rgb(138 120 96 / 28%);
   --fd-steep: rgb(255 194 74 / 30%);
   /* The sky from sunset on, and once the civil twilight is over, too. */
   --fd-dusk: rgb(84 104 214 / 13%);
@@ -88,6 +89,7 @@
     --fd-headwind: #3a4350;
     --fd-hills: #e2d9ca;
     --fd-rim: #8f7c62;
+    --fd-masts: rgb(143 124 98 / 22%);
     --fd-steep: rgb(224 142 0 / 40%);
     --fd-dusk: rgb(44 62 160 / 8%);
     --fd-night: rgb(44 62 160 / 15%);
@@ -327,6 +329,12 @@
 
 .fd-hills path {
   fill: var(--fd-hills);
+}
+/* Masts and wind turbines on the hills, as high as the highest around. */
+.fd-hills .fd-masts {
+  fill: var(--fd-masts);
+  stroke: var(--fd-rim);
+  stroke-dasharray: 1 3;
 }
 .fd-hills .fd-rim {
   fill: none;

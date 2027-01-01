@@ -138,7 +138,11 @@ export function writeLeasts(table, points) {
         h(
           "span",
           { class: classes("least", leg.levelFt < leg.leastFt && "low") },
-          h("span", { class: "sr" }, "1,000\u00a0ft above the ground is\u00a0"),
+          h(
+            "span",
+            { class: "sr" },
+            "1,000\u00a0ft above the highest near it is\u00a0",
+          ),
           h("span", { "aria-hidden": "true" }, "≥\u2009"),
           inFeet(leg.leastFt, levels),
         ),

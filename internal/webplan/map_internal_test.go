@@ -214,10 +214,10 @@ func TestMapHeight(t *testing.T) {
 	p := New("test")
 	corner, tile := terrain.Corner{Lat: 40, Lon: 0}, new(terrain.Tile)
 
-	for i := range tile {
+	for i := range tile.Cells {
 		if col := i % terrain.Side; col >= 100 {
 			// Land from 5° east on, higher and higher.
-			tile[i] = uint16(min(10*(col-99), 100))
+			tile.Cells[i] = uint16(min(10*(col-99), 100))
 		}
 	}
 

@@ -14,10 +14,18 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/terrain"
 )
 
-// hill is made-up ground around a position.
+// hill is made-up ground around a position, or an obstacle there.
 type hill struct {
 	Lat, Lon float64
 	Ft       int
+	Mast     bool
+}
+
+// mast is an obstacle where the hill is.
+func mast(h hill) hill {
+	h.Mast = true
+
+	return h
 }
 
 // onSecond and onThird are hills beside the middle of the second and of the
@@ -37,9 +45,15 @@ func testTerrain(tb testing.TB, hills ...hill) []byte {
 	corner, tile := terrain.Corner{Lat: 40, Lon: 0}, new(terrain.Tile)
 
 	for _, h := range hills {
+		if h.Mast {
+			tile.Put(corner, h.Lat, h.Lon, float64(h.Ft))
+
+			continue
+		}
+
 		row := int((h.Lat - float64(corner.Lat)) * terrain.PerDegree)
 		col := int((h.Lon - float64(corner.Lon)) * terrain.PerDegree)
-		tile[row*terrain.Side+col] = uint16(h.Ft / terrain.UnitFt)
+		tile.Cells[row*terrain.Side+col] = uint16(h.Ft / terrain.UnitFt)
 	}
 
 	data, err := terrain.Encode(corner, tile)
@@ -56,7 +70,10 @@ func terrainText(got PlanTerrain) string {
 		return "-"
 	}
 
-	return fmt.Sprintf("%d ft, %d above to %d", *got.Highest, got.Tightest.Above, got.Tightest.To)
+	mark := func(isObstacle bool) string { return map[bool]string{true: " mast"}[isObstacle] }
+
+	return fmt.Sprintf("%d ft%s, %d above%s to %d", *got.Highest, mark(got.Obstacle),
+		got.Tightest.Above, mark(got.Tightest.Obstacle), got.Tightest.To)
 }
 
 func TestTerrain(t *testing.T) {
@@ -96,6 +113,26 @@ func TestTerrain(t *testing.T) {
 		"moved": {
 			levels: steps, picks: Picks{Altitude: "4500"}, hills: []hill{onThird(2600)},
 			want: "2600 ft, 1900 above to 3",
+		},
+		"a mast higher than the hills": {
+			levels: even, hills: []hill{onSecond(2900), mast(onThird(3250))},
+			want: "3300 ft mast, 1200 above mast to 3",
+		},
+		"a mast as high as a hill": {
+			levels: even, hills: []hill{mast(onSecond(2900)), onThird(2900)},
+			want: "2900 ft, 1600 above mast to 2",
+		},
+		"a mast and a hill as high on a leg": {
+			levels: even, hills: []hill{mast(onSecond(2900)), onSecond(2900)},
+			want: "2900 ft, 1600 above to 2",
+		},
+		"a hill higher than the mast nearest to the altitude": {
+			levels: steps, hills: []hill{mast(onSecond(3800)), onThird(2400)},
+			want: "3800 ft mast, 1100 above to 3",
+		},
+		"a mast too far off": {
+			levels: even, hills: []hill{onSecond(2500), mast(farOff(4000))},
+			want: "2500 ft, 2000 above to 2",
 		},
 		"flight levels": {
 			levels: "FL65/FL65/FL65/FL65/FL65", hills: []hill{onSecond(3900)},
@@ -240,12 +277,28 @@ func TestTerrainDrawn(t *testing.T) {
 		got.Ft[last] != *flight.To.ElevationFt {
 		t.Errorf("%v", got.Ft)
 	}
+
+	if got.Hills != nil {
+		t.Errorf("hills of their own: %v", got.Hills)
+	}
+
 	// Only what is near to its one hill, whose cell is 3 NM high.
 	from := got.NM[slices.Index(got.Ft, 2900)]
 	for i, ft := range got.Ft[1:last] {
 		if ft == 2900 && got.NM[i+1]-from > 2*terrainWithinNM+3 {
 			t.Errorf("%d ft from %.1f to %.1f NM", ft, from, got.NM[i+1])
 		}
+	}
+
+	_, err = p.readTerrain(None{}, testTerrain(t, onSecond(2900), mast(onThird(3800))))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got = ask()
+	if len(got.Hills) != len(got.NM) || slices.Max(got.Ft) != 3800 ||
+		slices.Max(got.Hills) != 2900 {
+		t.Errorf("with a mast: %+v", got)
 	}
 
 	_, err = p.groundOf(GroundArg{Flight: "t9", Picks: Picks{}})
@@ -260,7 +313,7 @@ func TestTerrainDrawnFewer(t *testing.T) {
 	all := make([]below, 0, 12)
 	for i, ft := range []int{100, 200, 700, 300, 400, 500, 900, 600, 0, 0, 800, 150} {
 		// The first leg ends after 4 NM.
-		all = append(all, below{NM: float64(i), Ft: ft, Leg: min(i/5, 1)})
+		all = append(all, below{NM: float64(i), Ft: ft, Hill: ft, Leg: min(i/5, 1)})
 	}
 
 	for most, want := range map[int]Ground{
@@ -426,8 +479,8 @@ func TestTerrainOfFarthestWay(t *testing.T) {
 		}
 
 		hills := new(terrain.Tile)
-		for i := range hills {
-			hills[i] = hillsFt / terrain.UnitFt
+		for i := range hills.Cells {
+			hills.Cells[i] = hillsFt / terrain.UnitFt
 		}
 
 		for _, corner := range terrain.Corners() {

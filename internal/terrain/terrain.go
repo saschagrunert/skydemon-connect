@@ -52,8 +52,9 @@ const (
 	// cornerBytes are the tile's corner behind it, a byte for its latitude and
 	// one for its longitude, in Degrees.
 	cornerBytes = 2
-	// mostBytes is more than a file has: a value takes two bytes at most.
-	mostBytes = len(magic) + cornerBytes + 2*Side*Side + 1
+	// mostBytes is more than a file has: a value takes two bytes at most, and an
+	// obstacle six.
+	mostBytes = len(magic) + cornerBytes + 2*Side*Side + 6*(mostObstacles+1)
 )
 
 var (
@@ -94,18 +95,26 @@ func Corners() []Corner {
 	return out
 }
 
-// Tile are the cells of a tile, in rows from the south, each from the west,
-// in UnitFt: 0 is the sea, or below it.
-type Tile [Side * Side]uint16
+// Tile is the ground of a tile, and what stands on it.
+type Tile struct {
+	// Cells are in rows from the south, each from the west, in UnitFt: 0 is the
+	// sea, or below it.
+	Cells [Side * Side]uint16
+	// Obstacles are those known, see Put, none for most of the world.
+	Obstacles []Obstacle
+}
 
 // Encode is the file of c's tile: how much each cell differs from what
-// those before it let expect, as most differ little.
+// those before it let expect, as most differ little, and after them the
+// obstacles, each by how far its cell is from the one before.
 func Encode(c Corner, tile *Tile) ([]byte, error) {
 	raw := append([]byte(magic), byte(c.Lat/Degrees), byte(c.Lon/Degrees)) //nolint:gosec // -9 to 8
 
-	for i, v := range tile {
+	for i, v := range &tile.Cells {
 		raw = binary.AppendVarint(raw, int64(v)-int64(tile.expected(i)))
 	}
+
+	raw = appendObstacles(raw, tile.Obstacles)
 
 	var out bytes.Buffer
 
@@ -132,12 +141,12 @@ func (t *Tile) expected(i int) uint16 {
 	case row == 0 && col == 0:
 		return 0
 	case row == 0:
-		return t[i-1]
+		return t.Cells[i-1]
 	case col == 0:
-		return t[i-Side]
+		return t.Cells[i-Side]
 	}
 
-	return (t[i-1] + t[i-Side]) / 2 //nolint:mnd // their average
+	return (t.Cells[i-1] + t.Cells[i-Side]) / 2 //nolint:mnd // their average
 }
 
 // Decode reads a file, gzipped or not.
@@ -159,7 +168,7 @@ func Decode(data []byte) (Corner, *Tile, error) {
 	rest = rest[cornerBytes:]
 	tile := new(Tile)
 
-	for i := range tile {
+	for i := range tile.Cells {
 		more, n := binary.Varint(rest)
 		if n <= 0 {
 			return Corner{}, nil, errFormat
@@ -170,11 +179,12 @@ func Decode(data []byte) (Corner, *Tile, error) {
 			return Corner{}, nil, errValue
 		}
 
-		tile[i], rest = uint16(v), rest[n:]
+		tile.Cells[i], rest = uint16(v), rest[n:]
 	}
 
-	if len(rest) > 0 {
-		return Corner{}, nil, errFormat
+	tile.Obstacles, err = obstaclesOf(rest)
+	if err != nil {
+		return Corner{}, nil, err
 	}
 
 	return corner, tile, nil
@@ -242,7 +252,7 @@ func (g Ground) Highest(lat, lon, within float64, missing func(Corner)) int {
 				continue
 			}
 
-			for _, units := range tile[i : i+cells] {
+			for _, units := range tile.Cells[i : i+cells] {
 				highest = max(highest, units)
 			}
 		}

@@ -150,8 +150,11 @@ WEB_EXAMPLE = internal/webplan/testdata/example
 # pages.yml fetches it before, with the repository's secret OPENAIP_API_KEY: in a
 # step of its own, so that nothing else sees the key, see fetchopenaip.
 OPENAIP_DIR := $(BUILD_DIR)/openaip
-# DFS's waypoints and radio aids of Germany, likewise, which need no key.
+# DFS's waypoints, radio aids and obstacles of Germany, likewise, which need no
+# key.
 DFS_DIR := $(BUILD_DIR)/dfs
+# The ground with the obstacles on it, see genobstacles.
+WEB_TERRAIN := $(BUILD_DIR)/terrain
 
 # OurAirports' lists of airfields, radio aids and runways, in the public
 # domain, which name the points of SkyDemon's routes on the planner's page, as
@@ -432,9 +435,11 @@ $(WEB_AIRSPACE)/N40E000.gz: $$(WEB_AIRSPACE_SOURCES) $(OPENAIP_AIRSPACES)
 # in a new checkout, and adds the one folder of what is published.
 .PHONY: web
 web: web-wasm web-airports web-airspace places ## Build the planner's page into build/web (needs curl)
+	$(HOST_GO) run ./internal/terrain/genobstacles web/terrain $(WEB_TERRAIN) $(wildcard $(DFS_DIR)/obstacles.xml)
 	$(HOST_GO) run ./internal/webplan/gensite $(WEB_DIR) '$(VERSION)' web \
 		$(PLANNER_WASM)=planner.wasm $(WASM_EXEC)=wasm_exec.js $(WEB_AIRPORTS)=airports.txt \
-		$(PLACES)=places.bin.gz $(WEB_AIRSPACE)=airspace $(WEB_FONTS)=fonts $(WEB_EXAMPLE)=example NOTICE.md=notice.txt
+		$(PLACES)=places.bin.gz $(WEB_AIRSPACE)=airspace \
+		$(WEB_TERRAIN)=terrain $(WEB_FONTS)=fonts $(WEB_EXAMPLE)=example NOTICE.md=notice.txt
 
 # On this PC only, with the types and in the folder GitHub Pages has it.
 WEB_PORT ?= 8080

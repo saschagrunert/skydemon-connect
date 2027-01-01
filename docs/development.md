@@ -198,7 +198,9 @@ wiring of the packages below into the tray's run and the console's.
   it made them of Copernicus DEM GLO-90,
   [as Amazon has it](https://registry.opendata.aws/copernicus-dem/):
   `go run ./internal/terrain/genterrain web/terrain`. That reads about
-  70 GB, so it is only for another format.
+  70 GB, so it is only for another format. `make web` has `genobstacles` put
+  DFS's obstacles into them, in `build/terrain`, where `make web-dfs` fetched
+  them.
 - `internal/testutil`: helpers the tests share.
 - `internal/throttle`: spaces the requests to openAIP and GeoNames.
 - `internal/tray`: the tray icon and menu; its logic is portable, and
@@ -274,7 +276,7 @@ such as `make version` and `make last-release`.
 | `make places`            | builds only `places.bin.gz`, the towns, of GeoNames' cities500                                     | curl                                                                             |
 | `make web`               | builds [the planner's page](#the-planners-page) into `build/web`                                   | Go and curl                                                                      |
 | `make web-openaip`       | fetches openAIP's points, radio aids, frequencies and airspace for it, into `build/openaip`        | Go and an openAIP API key as `OPENAIP_API_KEY`                                   |
-| `make web-dfs`           | fetches DFS's waypoints and radio aids of Germany for it, into `build/dfs`                         | Go                                                                               |
+| `make web-dfs`           | fetches DFS's waypoints, radio aids and obstacles of Germany for it, into `build/dfs`              | Go                                                                               |
 | `make web-serve`         | builds it and shows it on this PC, `http://127.0.0.1:8080/skydemon-connect/`                       | Go, curl and node 20.11 or newer                                                 |
 | `make test-web`          | builds it and tests it in Chromium, WebKit and Firefox                                             | Go, curl and podman                                                              |
 | `make web-pictures`      | builds it and takes its pictures, `docs/images/web` and `web/social.png`                           | Go, curl and podman                                                              |
@@ -497,10 +499,10 @@ smaller), openAIP's reporting points, radio aids and frequencies, and DFS's
 waypoints and radio aids of Germany, if `make web-openaip` and `make web-dfs`
 fetched them before, the towns' `places.bin.gz` as the release zip has it
 (`make places` alone), which the page loads only
-for a route with a town, the ground of `web/terrain`, of which it loads the
-files a flight goes over, mostly one or two, and up to six more for its map,
-openAIP's airspace, if that was fetched, too, in tiles of the same size
-(`make web-airspace` alone),
+for a route with a town, the ground of `web/terrain`, with DFS's obstacles in
+it if they were fetched, of which it loads the files a flight goes over, mostly
+one or two, and up to six more for its map, openAIP's airspace, if that was
+fetched, too, in tiles of the same size (`make web-airspace` alone),
 the Inter of the screenshots, and what
 `internal/webplan/gensite` makes of them with `web/`:
 
@@ -635,9 +637,9 @@ Before it builds the page, once a day, it runs `make web-openaip`:
 aids, its airports with their frequencies and its airspace, that of the flight
 information services with theirs, of the whole world, into `build/openaip`, in
 some fifteen minutes: the airspace alone is over half a gigabyte. `make web-dfs`
-fetches [DFS's data sets](https://aip.dfs.de/datasets/) of Germany's waypoints
-and radio aids, with `internal/webplan/fetchdfs`, into `build/dfs`. Where it
-can't get all of one of them, `tools/ci/fetch.sh` takes what it got up to a week
+fetches [DFS's data sets](https://aip.dfs.de/datasets/) of Germany's waypoints,
+radio aids and obstacles, with `internal/webplan/fetchdfs`, into `build/dfs`.
+Where it can't get all of one of them, `tools/ci/fetch.sh` takes what it got up to a week
 before, and the run warns. Without that, as after a change of the fetching, the
 run fails, and the page published before stays. openAIP's API key is the
 repository's secret `OPENAIP_API_KEY`: that step alone gets it, and sends it in a

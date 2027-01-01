@@ -1518,7 +1518,7 @@ function uncheckedWords(app, flight, plan, spaces) {
     isCounted(plan) &&
       plan.fields.some(({ sums }) => !sums.ends[0]?.needM) &&
       "runways, ",
-    // The ground alone is no check of what stands on it.
+    // The ground, and the obstacles known, are no check of what stands on it.
     plan.terrain.highest === null ? "terrain" : "obstacles",
     !isKnown && (isPartly ? ", airspace on a part of the way" : ", airspace"),
     ".",

@@ -37,6 +37,8 @@ import {
   shiftWords,
 } from "./words.js";
 
+/** @typedef {ReturnType<typeof import("./hills.js").leastOver>} Over */
+
 /**
  * What the sentence says of a flight as it is shown, its forms, the
  * longest first.
@@ -44,11 +46,10 @@ import {
  * @param {DrawnFlight} flight
  * @param {Scene} scene
  * @param {DrawnPicks} picks
- * @param {number | null} [above] how far the pick is above the ground, see
- *   aboveGround
+ * @param {Over} [over] how far the pick is above the ground, see leastOver
  * @returns {Words[]}
  */
-export function sentenceOf(flight, scene, picks, above = null) {
+export function sentenceOf(flight, scene, picks, over = null) {
   if (!flight.known) {
     return [
       "Without its aircraft: no climb, times or fuel",
@@ -58,7 +59,7 @@ export function sentenceOf(flight, scene, picks, above = null) {
   return (
     whatIsWrong(flight, scene) ??
     atAirfields(scene) ??
-    nearGround(above) ??
+    nearGround(over) ??
     tooHigh(scene) ??
     besidePlan(flight, scene, picks) ??
     bestInWind(flight, scene) ??
@@ -206,19 +207,21 @@ function atAirfields({ pick }) {
  * That the pick is lower than the ground, or hardly higher: before what its
  * altitude saves.
  *
- * @param {number | null} above
+ * @param {Over} over
  * @returns {Words[] | null}
  */
-export function nearGround(above) {
-  const mark = groundMark(above);
-  if (above === null || !mark) {
+export function nearGround(over) {
+  const mark = over && groundMark(over.above);
+  if (!mark) {
     return null;
   }
+  const { above, isObstacle } = over;
+  const what = isObstacle ? "obstacle" : "ground";
   const by = `${number(Math.abs(above))} ft`;
   const how =
     above > 0 ? `Only ${by} above` : above < 0 ? `${by} below` : "As low as";
-  return ["the highest ground within 5 NM", "the highest ground", "ground"].map(
-    (what) => mark(`${how} ${what}`),
+  return [`the highest ${what} within 5 NM`, `the highest ${what}`, what].map(
+    (words) => mark(`${how} ${words}`),
   );
 }
 

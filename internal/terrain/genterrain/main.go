@@ -182,7 +182,7 @@ func put(tiles map[terrain.Corner]*terrain.Tile, lat, lon int, cells *degree) {
 	for i, v := range cells {
 		row := (lat-south)*terrain.PerDegree + i/terrain.PerDegree
 		col := (lon-west)*terrain.PerDegree + i%terrain.PerDegree
-		tile[row*terrain.Side+col] = v
+		tile.Cells[row*terrain.Side+col] = v
 	}
 }
 

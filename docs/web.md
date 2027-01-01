@@ -366,18 +366,21 @@ flight drawn above the hills, and the way back as the second flight of a trip">
 
 The drawing has the ground as hills below the flight's line: at each place of
 the way the highest within 5 NM of it, so also what is beside you, and
-`▲ 2,900 ft` at the highest of all. What is less than 1,000 ft below the
-altitude of the leg is amber, and red where it is as high as that or higher.
-The altitudes to pick from have a triangle or a cross in a ring for the same.
+`▲ 2,900 ft` at the highest of all. Wind turbines, masts and other obstacles
+in Germany stand on them with a dotted edge, with `Λ 3,100 ft` where the
+highest is one. What is less than 1,000 ft below the altitude of the leg is
+amber, and red where it is as high as that or higher. The altitudes to pick
+from have a triangle or a cross in a ring for the same.
 
 At the **Legs**, `≥ 2,900` below an altitude is 1,000 ft above the highest
-ground of that leg, amber where you plan to be lower.
+ground or obstacle of that leg, amber where you plan to be lower.
 
 **It is a hint, not a check**: that nothing is marked doesn't make an altitude
 safe, and `≥` is no minimum safe altitude. Look at the chart.
 
-- **Masts, wind turbines and cables** mostly aren't in the data, and a sharp
-  summit can be a few hundred feet higher than it has.
+- **Obstacles** are only those the German air navigation service, DFS, lists:
+  few lower than 100 m, and none outside Germany. Of cables it has hardly any.
+- **A sharp summit** can be a few hundred feet higher than the data has it.
 - **Flight levels** are taken as altitudes. With a QNH below 1013 you are
   lower than that, about 30 ft for each hPa, and in cold air lower still, also
   at an altitude.
@@ -872,7 +875,8 @@ Germany's radio aids and waypoints of instrument flight from
 [DFS](https://aip.dfs.de/datasets/), © DFS Deutsche Flugsicherung GmbH, under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and those of
 towns from [GeoNames](https://www.geonames.org), © GeoNames, under
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The wind, the
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Germany's obstacles
+are DFS's, too. The wind, the
 clouds and the height of 0 °C are
 [weather data by Open-Meteo.com](https://open-meteo.com/), under the same
 licence. METARs and TAFs are those of NOAA's Aviation Weather Center, by

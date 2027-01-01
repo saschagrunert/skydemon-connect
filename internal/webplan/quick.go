@@ -110,14 +110,15 @@ func quickFile(r *flightplan.Route, c *craft, text string) ([]byte, error) {
 }
 
 // quickLevels are the altitudes of the legs of r, which the page makes, in an
-// aircraft of the ceiling, 0 for one not known: for each the lowest VFR cruising
-// level of its direction, as ICAO has them, that is clearFt above the highest
-// ground within terrainWithinNM of it and quickAboveFt above the lower of the
-// two airfields, and above the one it begins or ends at. It doesn't go down for
-// a short way, see withoutDips. The direction is the true track, as the page has
-// no magnetic variation: nearly north or south, the magnetic track, which the
-// rule goes by, may ask for the other level, which the docs say. The second are
-// the files of the ground it lacks: without them all is above both airfields.
+// aircraft of the ceiling, 0 for one not known: for each the lowest VFR
+// cruising level of its direction, as ICAO has them, that is clearFt above the
+// highest ground or obstacle within terrainWithinNM of it and quickAboveFt
+// above the lower of the two airfields, and above the one it begins or ends at.
+// It doesn't go down for a short way, see withoutDips. The direction is the
+// true track, as the page has no magnetic variation: nearly north or south, the
+// magnetic track, which the rule goes by, may ask for the other level, which
+// the docs say. The second are the files of the ground it lacks: without them
+// all is above both airfields.
 func (p *Planner) quickLevels(r *flightplan.Route, ceilingFt int) ([]int, []string) {
 	last := len(r.Points) - 1
 	line := &flight{Head: Flight{
@@ -142,7 +143,7 @@ func (p *Planner) quickLevels(r *flightplan.Route, ceilingFt int) ([]int, []stri
 
 		least := field + quickAboveFt
 		if ground != nil {
-			least = max(least, ground[leg]+clearFt)
+			least = max(least, ground[leg].Ft+clearFt)
 		}
 
 		a, b := &r.Points[leg], &r.Points[leg+1]

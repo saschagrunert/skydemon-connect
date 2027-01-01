@@ -121,16 +121,18 @@ limits and outline, with fewer corners. openAIP gives no warranty for its data,
 which isn't for navigation. The source contains none of it: the test data is
 made up.
 
-And it has the waypoints of instrument flight and the radio aids of Germany, of
-the [data sets of DFS](https://aip.dfs.de/datasets/), © DFS Deutsche
-Flugsicherung GmbH, under
+And it has the waypoints of instrument flight, the radio aids and the obstacles
+of Germany, of the [data sets of DFS](https://aip.dfs.de/datasets/), © DFS
+Deutsche Flugsicherung GmbH, under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), not covered by
-SkyDemonConnect's Apache License 2.0. They are fetched as the page is published,
-and modified: reduced to the ident and the position, rounded to 0.0001 degrees,
-of each waypoint with a name of five letters, and to each VOR's and NDB's ident,
-name, no longer all in capitals, and position, rounded to 0.001 degrees, or to its
-being in service where another list has it, too. They come without a warranty. The
-source contains none of them: the test data is made up.
+SkyDemonConnect's Apache License 2.0. They are fetched as the page is
+published, and modified: reduced to the ident and the position, rounded to
+0.0001 degrees, of each waypoint with a name of five letters, and to each VOR's
+and NDB's ident, name, no longer all in capitals, and position, rounded to
+0.001 degrees, or to its being in service where another list has it, too, and
+to the height above the sea of the highest obstacle in each hundredth of a
+degree, rounded up to 100 ft, in the files of the ground. They come without a
+warranty. The source contains none of them: the test data is made up.
 
 The planner in the browser and the source contain the highest ground of
 each cell of a twentieth of a degree, the files of `web/terrain`, produced
