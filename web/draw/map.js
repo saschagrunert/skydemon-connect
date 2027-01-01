@@ -251,7 +251,7 @@ const areaElement = ({ polygons, isLook, isAbout }, at) =>
     },
     ...polygons.map((rings) =>
       svg("path", {
-        class: "fd-area",
+        class: "fd-notam-area",
         d: rings.map((ring) => through(ring.map(at)) + "Z").join(""),
       }),
     ),
