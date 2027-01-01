@@ -1,7 +1,7 @@
 /**
  * The sheet a flight is sent and filed from: the link, which another page
- * opens as the flight it is, with who is told before, VATSIM's form and the
- * ICAO flight plan.
+ * opens as the flight it is, with who is told before, VATSIM's form, the ICAO
+ * flight plan and the route for Navigraph Charts.
  */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -133,6 +133,7 @@ browserTest(
       "Send as a link 2 flights",
     );
     await sheet(page).getByText("Flight plan of EDFE-EDKB").waitFor();
+    await sheet(page).getByText("Route of EDFE-EDKB").waitFor();
     const sent = await shared(page);
     assert.equal(sent.title, "EDKB-EDFE-EDKB");
     await tap(page, "close");
@@ -215,7 +216,7 @@ browserTest(
 );
 
 browserTest(
-  "the link and the ICAO flight plan are copied, and VATSIM's form is a link",
+  "the link, the flight plan and the route are copied, VATSIM's form is a link",
   PC,
   async ({ page, url }) => {
     await fakeClipboard(page);
@@ -231,7 +232,14 @@ browserTest(
     await act(page, "copy-plan")
       .getByText("type in endurance 3 h 36 min and 2 aboard")
       .waitFor();
-    const [link, plan] = await copied(page);
+    await tap(page, "copy-route");
+    await act(page, "copy-route").getByText("Route copied 12:00Z").waitFor();
+    const [link, plan, route] = await copied(page);
+    assert.equal(
+      route,
+      "EDKB DCT 504149N0071833E DCT 502703N0074818E DCT 500317N0083236E DCT EDFE",
+    );
+    assert.equal(await sheet(page).getByText("Charts may not").count(), 0);
     assert.ok(link.startsWith(url + "#open="), link);
     assert.equal(
       plan,
@@ -289,7 +297,27 @@ browserTest(
       .waitFor();
     assert.equal(await act(page, "vatsim").count(), 0);
     assert.equal(await act(page, "copy-plan").count(), 0);
+    await act(page, "copy-route").getByText("Navigraph Charts").waitFor();
     assert.equal(await textOf(page.locator(".seen li").first()), "Pilot 80 kg");
+  },
+);
+
+browserTest(
+  "a route from a field without a code is copied, and said to be one",
+  PHONE,
+  async ({ page, url }) => {
+    await fakeClipboard(page);
+    const field = await changed(ROUTE, (text) =>
+      text.replace(/Start="[^"]*"/, 'Start="N503000.00 E0073500.00"'),
+    );
+    await page.goto(url);
+    await open(page, field);
+    await page.locator(".facts").waitFor();
+    await openSheet(page);
+    await sheet(page).getByText("without an ICAO code at both ends").waitFor();
+    await tap(page, "copy-route");
+    await act(page, "copy-route").getByText("Route copied 12:00Z").waitFor();
+    assert.match((await copied(page)).join(), /^503000N0073500E DCT .* EDFE$/);
   },
 );
 
@@ -307,5 +335,6 @@ browserTest(
     await sheet(page).getByText("without the aircraft's figures").waitFor();
     await sheet(page).getByText("Not known: wake category (L)").waitFor();
     await sheet(page).getByText("SimBrief's own prefile has these").waitFor();
+    await sheet(page).getByText("own SimBrief import has these").waitFor();
   },
 );

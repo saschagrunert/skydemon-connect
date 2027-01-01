@@ -1,7 +1,7 @@
 /**
  * The sheet a flight leaves the page by, but to SimBrief and SkyDemon: as a
- * link to this page, which holds all of it and of its trip, and as a flight
- * plan for VATSIM or any other network.
+ * link to this page, which holds all of it and of its trip, as a flight plan
+ * for VATSIM or any other network, and as a route for Navigraph Charts.
  */
 
 /**
@@ -31,7 +31,7 @@ import { clock, counted, listed, weight, zulu, zuluOfDay } from "./text.js";
 const LABEL = "Send or file";
 
 /** What can be copied in the sheet. */
-/** @typedef {"link" | "plan"} Copied */
+/** @typedef {"link" | "plan" | "route"} Copied */
 
 /** What was done in the sheet since it was opened. */
 let did = nothing();
@@ -65,7 +65,7 @@ export const sendButton = (app) =>
         () => did.said,
       );
     },
-    { class: "quiet", small: "as a link, on VATSIM" },
+    { class: "quiet", small: "link, VATSIM, Navigraph Charts" },
   );
 
 /** The button is another than the one the sheet was opened from. */
@@ -90,6 +90,7 @@ function panel(app) {
       h("h2", null, LABEL),
       linkPart(app, shown.flight, shown.plan),
       planPart(app, shown.flight, shown.plan),
+      routePart(app, shown.flight, shown.plan),
       did.isRefused &&
         h(
           "p",
@@ -299,6 +300,23 @@ function seenPart({ flights, aboard, registrations }) {
   );
 }
 
+/**
+ * The heading of a part with the flight shown alone: above it may be all of a
+ * trip.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {string} what
+ */
+const headingOf = (app, flight, what) =>
+  h(
+    "h3",
+    null,
+    tripOf(app.state.list, flight.id)
+      ? [`${what} of `, nb(flight.title)]
+      : what,
+  );
+
 // ---- As a flight plan
 
 /**
@@ -321,14 +339,7 @@ function planPart(app, flight, plan) {
       "no-callsign",
     );
   const made = ask();
-  // Above it may be all of a trip.
-  const heading = h(
-    "h3",
-    null,
-    tripOf(app.state.list, flight.id)
-      ? ["Flight plan of ", nb(flight.title)]
-      : "Flight plan",
-  );
+  const heading = headingOf(app, flight, "Flight plan");
   if (!made) {
     return h(
       "section",
@@ -411,3 +422,47 @@ const notesOf = ({ missing }, { procedures }) => [
     ? ["Without airways, SID and STAR: SimBrief's own prefile has these."]
     : []),
 ];
+
+// ---- As a route
+
+/**
+ * The route as text for Navigraph Charts, which a flight without a
+ * registration has too.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
+ */
+function routePart(app, flight, plan) {
+  const made = app.planner?.ask("chartsRoute", {
+    flight: flight.id,
+    picks: picksOf(plan),
+  });
+  return (
+    made &&
+    h(
+      "section",
+      null,
+      headingOf(app, flight, "Route"),
+      button(
+        "copy-route",
+        copyWords("route", "Copy for Navigraph Charts", "Route copied"),
+        () => void copy(app, "route", made.text, "Route copied"),
+        { small: "in Charts, paste it with the pen" },
+      ),
+      !made.coded &&
+        h(
+          "p",
+          { class: "fine look" },
+          dot(),
+          "Charts may not take it without an ICAO code at both ends.",
+        ),
+      plan.procedures.length > 0 &&
+        h(
+          "p",
+          { class: "fine" },
+          "Without airways, SID and STAR: Charts' own SimBrief import has these.",
+        ),
+    )
+  );
+}

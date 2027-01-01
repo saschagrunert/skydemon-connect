@@ -614,6 +614,21 @@ function checkFiled(desk, flight, { picks, flown }) {
   }
 }
 
+/** The route for Navigraph Charts has an ICAO code or a position at each end. */
+function checkCharts(desk, flight, picks) {
+  const said = `${flight.title} ${JSON.stringify(picks)}, for Charts`;
+  const arg = { flight: flight.id, picks };
+  const { text, coded } = desk.ask("chartsRoute", arg);
+  const POSITION = /^\d{6}[NS]\d{7}[EW]$/;
+  const points = text.split(" DCT ");
+  const ends = [points[0], points.at(-1)];
+  assert.ok(points.length > 1, said);
+  for (const point of points) {
+    assert.match(point, /^([A-Z][A-Z\d]{1,4}|\d{6}[NS]\d{7}[EW])$/, said);
+  }
+  assert.equal(coded, !ends.some((end) => POSITION.test(end)), said);
+}
+
 /** Another page with what is sent open, and which flight is to be shown. */
 async function openSent(desk, arg, said) {
   const { answer, bytes } = desk.call("send", arg);
@@ -695,6 +710,7 @@ async function flyAll(t, names, contentOf = read) {
         }
         checkLink(desk, flight, picks);
         checkFiled(desk, flight, plan);
+        checkCharts(desk, flight, picks);
       }
       await checkSent(desk, flight, planOf(desk, flight, {}));
     });
@@ -1499,6 +1515,7 @@ test("every call says what is wrong with it", () => {
     ["trip", { trip: "j1", picks: {}, air: {} }, undefined, "gone"],
     ["simbriefLink", { ...flight, now }, undefined, "gone"],
     ["flightPlan", { ...flight, now }, undefined, "gone"],
+    ["chartsRoute", { flight: "t1", picks: {} }, undefined, "gone"],
     [
       "plan",
       { flight: known, picks: {}, air: gone, now },

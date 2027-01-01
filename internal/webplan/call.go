@@ -105,6 +105,7 @@ func calls() map[string]handler {
 		"simbriefAnswer":  reads((*Planner).simbriefAnswer),
 		"simbriefLink":    plain((*Planner).simbriefLink),
 		"flightPlan":      plain((*Planner).flightPlan),
+		"chartsRoute":     plain((*Planner).chartsRoute),
 		"airports":        reads((*Planner).airports),
 		"towns":           reads((*Planner).towns),
 		"terrain":         reads((*Planner).readTerrain),
