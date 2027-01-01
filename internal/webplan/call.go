@@ -91,6 +91,8 @@ func calls() map[string]handler {
 		"sketch":    plain((*Planner).sketch),
 		"reroute":   writes((*Planner).reroute),
 		"find":      plain((*Planner).find),
+		"routeText": plain((*Planner).routeText),
+		"paste":     writes((*Planner).paste),
 		"names":     plain((*Planner).names),
 		"remember":  plain((*Planner).remember),
 		"mine":      plain((*Planner).takeMine),

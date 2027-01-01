@@ -122,14 +122,11 @@ func (k *pick) toSend() (SkyDemonFile, []byte, error) {
 	}
 
 	r := k.Route
-	switch {
-	case file.Same && (!file.WholeAircraft || r.File.Head.Routes > 1):
+	if file.Same && (!file.WholeAircraft || r.File.Head.Routes > 1) {
 		data, file.WholeAircraft, err = k.alone()
-	case r.File.Direct:
+	} else if _, text := r.File.way(); text != "" {
 		// Who gets it has to know, too, that nobody looked at its airspace.
-		data, err = marked(data, markDirectLine)
-	case r.File.Changed:
-		data, err = marked(data, markChangedRoute)
+		data, err = marked(data, text)
 	}
 
 	if err != nil {
@@ -261,20 +258,17 @@ func joined(files []zipped) ([]byte, error) {
 	return first.with(edits)
 }
 
-// aroundRoutes is what all routes of d share: their aircraft, and whether they
-// are direct lines or changed here.
+// aroundRoutes is what all routes of d share: their aircraft, and how the page
+// made them, see mark.way.
 func (d *document) aroundRoutes() string {
 	var b strings.Builder
 	for _, e := range d.root.all(aircraftElement, referenceElement) {
 		b.Write(d.cut(e))
 	}
 
-	switch is, _ := d.readMark(); {
-	case is.Direct:
-		b.WriteString(markDirectLine)
-	case is.Changed:
-		b.WriteString(markChangedRoute)
-	}
+	is, _ := d.readMark()
+	_, text := is.way()
+	b.WriteString(text)
 
 	return b.String()
 }

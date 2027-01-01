@@ -622,6 +622,7 @@ type Route struct {
 	WayBack   bool             `json:"wayBack"`
 	Direct    bool             `json:"direct"`
 	Changed   bool             `json:"changed"`
+	Pasted    bool             `json:"pasted"`
 }
 
 // SimBriefFigures are SimBrief's own way, time and fuel of its plan, and the
@@ -1364,6 +1365,25 @@ type QuickArg struct {
 type QuickFile struct {
 	Name    string   `json:"name"`
 	Terrain []string `json:"terrain"`
+}
+
+// RouteTextArg is a route as text, as the pilot pasted it.
+type RouteTextArg struct {
+	Text string `json:"text"`
+}
+
+// RouteText is what such a text says.
+type RouteText struct {
+	Points  []RoutePoint `json:"points"`
+	Unknown []string     `json:"unknown"`
+	Whole   bool         `json:"whole"`
+	NM      float64      `json:"nm"`
+}
+
+// PasteArg asks for the route of a text in an aircraft.
+type PasteArg struct {
+	Text     string `json:"text"`
+	Aircraft string `json:"aircraft"`
 }
 
 // RerouteArg is a flight as picked whose route goes by other points, none for

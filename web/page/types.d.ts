@@ -202,6 +202,8 @@ export interface LastPart {
     direct?: boolean;
     /** And of Route.changed. */
     changed?: boolean;
+    /** And of Route.pasted. */
+    pasted?: boolean;
     /** The aircraft's. */
     name: string;
     registration: string;

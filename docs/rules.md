@@ -920,6 +920,18 @@ A point to put into a route:
 20. Five are offered, none of which makes the way over 500 NM longer. It goes
     in where the way gets least longer, at the altitude of the leg there.
 
+A pasted route:
+
+21. A word is a position, a code, or a whole name, also of up to three words. Of
+    those alike airfields without runways come last, then the nearest to the
+    point before counts. One that makes the rest of the way over 500 NM longer
+    is none. The two ends are airfields where there are some of that code.
+22. What looks like an airway, e.g. `Z850`, is none but for a reporting point.
+    `DCT`, `VFR`, `IFR`, speeds and the runway behind an airfield are passed
+    over.
+23. An altitude, e.g. `N0110A045` or `TAU/N0110F065`, is that of the legs behind
+    it, the first also that of those before. One in metres isn't read.
+
 ## When the cockpit is set up
 
 <!-- shared/cockpit.js, power.js, set-again.js, setup-routes.js;

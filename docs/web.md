@@ -22,7 +22,8 @@ with how much more or less it takes, and the weight and balance">
 - [Your first comparison](#your-first-comparison)
 - [Open a route](#open-a-route), [names of waypoints](#names-of-waypoints),
   [from the share sheet](#from-the-share-sheet),
-  [a quick flight](#a-quick-flight), [change the route](#change-the-route)
+  [a quick flight](#a-quick-flight), [paste a route](#paste-a-route),
+  [change the route](#change-the-route)
 - [Compare](#compare): [forecast](#forecast), [night](#night),
   [across a border](#across-a-border), [clouds and 0 °C](#clouds-and-0-c),
   [what changed](#what-changed),
@@ -164,13 +165,33 @@ above the ground.
 airspace**: the real way is longer where it leads around some. Put points into
 it [here](#change-the-route), or plan the route itself in SkyDemon.
 
+### Paste a route
+
+A route you have as text, e.g. from Navigraph Charts or a flight plan, goes in
+the field below the quick flight: `EDKB TAU EDFE`, `EDKB DCT 503338N0071029E
+DCT EDFE`, or the whole message from `(FPL` on. **Open route** makes a flight
+of it, in the aircraft picked, as a quick flight is made.
+
+- It knows airfields and radio aids by code or name, positions, and the points
+  that files you opened have names for. Of two with one code it takes
+  [the one nearest to the point before](rules.md#the-web-planner).
+- It knows no airways, SIDs, STARs or waypoints of instrument flight. Each
+  word it doesn't know stands below the field, and is left out. The first and
+  the last place have to be known.
+- An altitude in it, e.g. `N0110A045`, is taken from there on. Without one, all
+  of the route is at a quick flight's.
+
+**Nobody looked at the airspace of a pasted route**: check it in SkyDemon. What
+**Copy for Navigraph Charts** [copied](#in-navigraph-charts) can be pasted here,
+too.
+
 ### Change the route
 
 **Change**, at the legs, opens the points of the route, with the altitude of
 each leg between them. What the changes add in distance, time and fuel stands
 above, in still air.
 
-- **Add a point** by a code, e.g. `SGB`, by a name, e.g. `Siegerland`, or by a
+- **Add a point** by a code, e.g. `TAU`, by a name, e.g. `Siegerland`, or by a
   position, e.g. `503338N0071029E` or `50.5605, 7.1747`. It knows airfields and
   radio aids, and the points that files you opened have names for. Each one
   found says how much longer the way gets, and goes in where that is least.

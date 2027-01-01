@@ -209,25 +209,34 @@ func (p *Planner) candidates(text string) []candidate {
 		})
 	}
 
-	// What the pilot's own files call a point comes first.
+	p.eachPoint(add)
+
+	return out
+}
+
+// eachPoint gives take all points that have a name or a code, what the pilot's
+// own files call one first.
+func (p *Planner) eachPoint(
+	take func(lat, lon float64, kind PointKind, code, name string, small bool),
+) {
 	for i := range p.known.Own {
 		one := &p.known.Own[i]
-		add(one.Lat, one.Lon, PointUserWaypoint, one.Identifier, one.Name, false)
+		take(one.Lat, one.Lon, PointUserWaypoint, one.Identifier, one.Name, false)
 	}
 
 	for i := range p.known.Points {
 		one := &p.known.Points[i]
-		add(one.Lat, one.Lon, cmp.Or(p.kindOf(one), PointWaypoint), one.Ident, one.Name, false)
+		take(one.Lat, one.Lon, cmp.Or(p.kindOf(one), PointWaypoint), one.Ident, one.Name, false)
 	}
 
-	if p.places != nil {
-		for i := range p.places.All {
-			one := &p.places.All[i]
-			add(one.Lat, one.Lon, one.Kind, one.Code, one.Name, one.Small)
-		}
+	if p.places == nil {
+		return
 	}
 
-	return out
+	for i := range p.places.All {
+		one := &p.places.All[i]
+		take(one.Lat, one.Lon, one.Kind, one.Code, one.Name, one.Small)
+	}
 }
 
 // sought is what is typed, as it is compared: in capitals A-Z and digits, its

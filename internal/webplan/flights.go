@@ -206,7 +206,8 @@ func (r *planned) head() Route {
 		},
 	}
 
-	out.WayBack, out.Direct, out.Changed = r.File.Back != nil, r.File.Direct, r.File.Changed
+	out.WayBack, out.Direct = r.File.Back != nil, r.File.Direct
+	out.Changed, out.Pasted = r.File.Changed, r.File.Pasted
 
 	switch {
 	case r.Route.VFR:

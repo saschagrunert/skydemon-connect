@@ -50,7 +50,9 @@ export function sourceOf(app, flight, together = flightsWith(app, flight)) {
       ? "Way back, added here"
       : first.direct
         ? "Direct line"
-        : "Changed here";
+        : first.pasted
+          ? "Pasted route"
+          : "Changed here";
   }
   if (first.source === "simbrief") {
     const file = list.files.find(({ id }) => id === first.file);

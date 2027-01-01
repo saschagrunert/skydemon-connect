@@ -28,6 +28,7 @@ const AIRCRAFT = [
 /** The calls that make a file. */
 const MAKERS = [
   "keep",
+  "paste",
   "quick",
   "reroute",
   "send",
@@ -1515,6 +1516,7 @@ test("every call says what is wrong with it", () => {
       "gone",
     ],
     ["quick", { ...LINE, aircraft: "a1" }, undefined, "gone"],
+    ["paste", { text: "EDKB EDFE", aircraft: "a1" }, undefined, "gone"],
     ["sketch", { flight: "t1", picks: {}, points: [] }, undefined, "gone"],
     ["reroute", { flight: "t1", picks: {}, points: [] }, undefined, "gone"],
     ["plan", { ...flight, now }, undefined, "gone"],
@@ -1594,6 +1596,31 @@ test("a quick flight is the direct line between two airfields", () => {
   ]) {
     assert.equal(desk.problem("quick", { ...ends, aircraft: id }), code);
   }
+});
+
+test("a pasted route is a flight by the points that are known", () => {
+  const desk = Desk.start();
+  desk.airports();
+  AIRCRAFT.forEach((name) => desk.open(name));
+  const text = "EDKB DCT 503338N0071029E N0110A045 KUMIK SGB Z850 EDFE";
+  const read = desk.ask("routeText", { text });
+  assert.deepEqual([read.whole, read.unknown], [true, ["KUMIK", "Z850"]]);
+  const ids = read.points.map(({ id }) => id);
+  assert.deepEqual(ids, ["EDKB", "503338N0071029E", "SGB", "EDFE"]);
+
+  const [{ id: aircraft }] = desk.ask("list").aircraft;
+  const { answer: made, bytes } = desk.call("paste", { text, aircraft });
+  assert.equal(made.name, "EDKB-EDFE pasted.flightplan");
+  const { list } = desk.open(made.name, bytes);
+  const [flight] = list.flights;
+  assert.equal(flight.routes[0].pasted, true);
+  const { flown, notes } = planOf(desk, flight, {});
+  assert.deepEqual(flown.levels, [4500, 4500, 4500]);
+  near(flown.dist, read.nm, "its way");
+  assert.ok(notes.some(({ code, check }) => code === "direct" && check));
+  checkBack(desk, flight, { picks: {} }, flown.dist);
+  const wrong = { text: "QQQQ EDFE", aircraft };
+  assert.equal(desk.problem("paste", wrong), "bad-call");
 });
 
 test("a changed route is another one of its flight", () => {

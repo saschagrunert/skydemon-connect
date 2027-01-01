@@ -358,8 +358,8 @@ export const routeOf = (flight, plan) =>
  *
  * @param {Route} route
  */
-export const isMade = ({ wayBack, direct, changed }) =>
-  wayBack || direct || changed;
+export const isMade = ({ wayBack, direct, changed, pasted }) =>
+  wayBack || direct || changed || pasted;
 
 /**
  * When a flight leaves: as its wind is for, else by the route picked, null
