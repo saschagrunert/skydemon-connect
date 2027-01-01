@@ -47,6 +47,9 @@ var (
 	airwayRE = regexp.MustCompile(`^[UKST]?[A-Z]\d{1,3}[A-Z]?$`)
 	// behindRE is the runway behind an airfield, as Charts has it: EDKB/29.
 	behindRE = regexp.MustCompile(`^(?:RW)?\d{2}[LCR]?$`)
+	// singleRE is what no code is: a single character but for a letter, as E is the
+	// reporting point of many airfields.
+	singleRE = regexp.MustCompile(`^[^A-Z]?$`)
 	// plainRE are the words between the points that say nothing of them.
 	plainRE = regexp.MustCompile(`^(?:DCT|DIRECT|VIA|VFR|IFR|GAT|OAT)$`)
 	// betweenRE is what parts the words.
@@ -319,20 +322,20 @@ func (t *textReader) takePoint(text string, i, n int) bool {
 }
 
 // pointAt is the point that text is, n words from i on, nil for none: of several
-// of a code or a name the nearest to the point before, but none far off the way.
+// of a code or a name the one that is meant, see nearest, but none far off the way.
 func (t *textReader) pointAt(text string, i, n int) *candidate {
 	lat, lon, ok := positionOf(text)
 	if ok {
 		return &candidate{
 			Point: filePoint(lat, lon, PointWaypoint), Kind: PointWaypoint, Ident: text,
-			Match: matchCode, Small: false, At: 0, MoreNM: 0, Here: false,
+			Match: matchCode, Small: false, Fields: "", At: 0, MoreNM: 0, Here: false,
 		}
 	}
 
 	if field := t.endAt(i, n); field != nil {
 		return &candidate{
 			Point: field.point(), Kind: PointAerodrome, Ident: field.Code,
-			Match: matchCode, Small: field.Small, At: 0, MoreNM: 0, Here: false,
+			Match: matchCode, Small: field.Small, Fields: "", At: 0, MoreNM: 0, Here: false,
 		}
 	}
 
@@ -341,8 +344,9 @@ func (t *textReader) pointAt(text string, i, n int) *candidate {
 	return t.nearest(t.Named[text], !isEnd && airwayRE.MatchString(text))
 }
 
-// nearest is the one of several that is meant, nil for none: the nearest to the
-// point before. What looks like an airway is one but for a reporting point.
+// nearest is the one of several that is meant, nil for none: the nearest, see
+// away, but a reporting point for an airfield of the text before others,
+// as each airfield has an E. What looks like an airway is one but for these.
 func (t *textReader) nearest(all []candidate, isAirway bool) *candidate {
 	var (
 		best  *candidate
@@ -351,18 +355,50 @@ func (t *textReader) nearest(all []candidate, isAirway bool) *candidate {
 
 	for i := range all {
 		one := &all[i]
-		if isAirway && one.Kind != PointReportingPoint {
+		if isAirway && t.fieldsOf(one) != fieldsHere {
 			continue
 		}
 
 		away, ok := t.away(one.Point)
 		if ok && (best == nil || cmp.Or(cmp.Compare(one.Match, best.Match),
-			compareBools(one.Small, best.Small), cmp.Compare(away, least)) < 0) {
+			compareBools(one.Small, best.Small),
+			cmp.Compare(t.fieldsOf(one), t.fieldsOf(best)),
+			cmp.Compare(away, least)) < 0) {
 			best, least = one, away
 		}
 	}
 
 	return best
+}
+
+// ofFields is whether a point is a reporting point for an airfield of the text,
+// the best first.
+type ofFields int
+
+const (
+	fieldsHere ofFields = iota
+	// noFields is any other kind, and one that nobody knows the airfields of.
+	noFields
+	fieldsElsewhere
+)
+
+func (t *textReader) fieldsOf(one *candidate) ofFields {
+	if one.Fields == "" {
+		return noFields
+	}
+
+	fields := strings.Fields(one.Fields)
+
+	if slices.ContainsFunc(t.Words, func(word string) bool {
+		// Without the runway or the altitude behind it.
+		code, _, _ := strings.Cut(word, "/")
+
+		return slices.Contains(fields, code)
+	}) {
+		return fieldsHere
+	}
+
+	return fieldsElsewhere
 }
 
 // endAt is the airfield of the first or the last word, nil for none and for any
@@ -380,11 +416,18 @@ func (t *textReader) endAt(i, n int) *place {
 	return nil
 }
 
-// away is how far one is from the point before, in NM, and whether the way by it
-// to the destination may be meant, see farthestNM.
+// away is how far one is from the point before, in NM, with how much longer it
+// makes the way from there to the destination, as nobody turns back for a point:
+// the least is meant. And whether it may be meant, see farthestNM. The first point
+// is the nearest to the destination.
 func (t *textReader) away(one *flightplan.Point) (float64, bool) {
 	if len(t.Out.Points) == 0 {
-		return 0, true
+		if t.Dest == nil {
+			return 0, true
+		}
+
+		return position.DistanceM(one.Lat, one.Lon, t.Dest.Lat, t.Dest.Lon) /
+			position.MetersPerNM, true
 	}
 
 	before := &t.Out.Points[len(t.Out.Points)-1]
@@ -398,7 +441,7 @@ func (t *textReader) away(one *flightplan.Point) (float64, bool) {
 		*before, {Lat: t.Dest.Lat, Lon: t.Dest.Lon},
 	})
 
-	return away, more <= farthestNM
+	return away + more, more <= farthestNM
 }
 
 // levels has the points before the first altitude at that one.
@@ -444,7 +487,7 @@ type wantedTexts struct {
 
 // want has a text looked for.
 func (w *wantedTexts) want(text string) {
-	if _, has := w.Found[text]; has || len(text) < leastCode {
+	if _, has := w.Found[text]; has || singleRE.MatchString(text) {
 		return
 	}
 
@@ -457,20 +500,19 @@ func (w *wantedTexts) want(text string) {
 }
 
 // take notes a point with the texts that are it.
-func (w *wantedTexts) take(
-	lat, lon float64, kind PointKind, code, name string, small bool,
-) {
+func (w *wantedTexts) take(point *place) {
 	one := candidate{
-		Point: nil, Kind: kind, Ident: cmp.Or(code, name), Match: matchCode, Small: small,
-		At: 0, MoreNM: 0, Here: false,
+		Point: nil, Kind: point.Kind, Ident: cmp.Or(point.Code, point.Name), Match: matchCode,
+		Small: point.Small, Fields: point.Fields, At: 0, MoreNM: 0, Here: false,
 	}
 
-	code = strings.ToUpper(code)
+	code := strings.ToUpper(point.Code)
 	if _, has := w.Found[code]; has {
-		one.Point = filePoint(lat, lon, kind)
+		one.Point = filePoint(point.Lat, point.Lon, point.Kind)
 		w.Found[code] = append(w.Found[code], one)
 	}
 
+	name := point.Name
 	if len(name) < leastName {
 		return
 	}
@@ -485,7 +527,7 @@ func (w *wantedTexts) take(
 	for _, text := range w.Names[[2]byte{capital(name[0]), capital(name[1])}] {
 		word, whole := wordAt(name, ident.Plain(text, ident.MaxName))
 		if text != code && word == 0 && whole {
-			one.Point, one.Match = filePoint(lat, lon, kind), matchName
+			one.Point, one.Match = filePoint(point.Lat, point.Lon, point.Kind), matchName
 			w.Found[text] = append(w.Found[text], one)
 		}
 	}

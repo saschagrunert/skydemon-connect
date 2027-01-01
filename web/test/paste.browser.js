@@ -9,6 +9,7 @@ import {
   CESSNA,
   PC,
   PHONE,
+  act,
   aircraftStored,
   drop,
   flightsKept,
@@ -148,5 +149,40 @@ browserTest(
     const { name, text } = await savedBy(page, () => tap(page, "new-file"));
     assert.equal(name, "EDKB-EDFE pasted.flightplan");
     assert.doesNotMatch(text, /SkyDemonConnect/);
+  },
+);
+
+browserTest(
+  "reporting points are found by their letters, pasted or typed",
+  PHONE,
+  async ({ page, url }) => {
+    const points = [
+      "R\tE\t\t49.9800\t8.7600\t\tEDFE",
+      "R\tE\t\t50.7600\t7.3000\t\tEDKB",
+    ];
+    await page.route("**/airports.txt", async (route) => {
+      const text = await (await route.fetch()).text();
+      const [head, ...lines] = text.trimEnd().split("\n");
+      const latitude = (line) => Number(line.split("\t")[3]);
+      lines.push(...points);
+      lines.sort((a, b) => latitude(a) - latitude(b));
+      const body = [head, ...lines, ""].join("\n");
+      await route.fulfill({ contentType: "text/plain", body });
+    });
+    await again(page, url);
+    await field(page).fill("EDKB EDDF E EDFE");
+    await form(page)
+      .getByText(/^EDKB → EDDF → E \(EDFE\) → EDFE, \d+\u00a0NM$/)
+      .waitFor();
+    await tap(page, "paste");
+    await page.locator(".notes").getByText(NOTE).waitFor();
+    const legs = page.locator(".legs");
+    assert.match(await textOf(legs), / E EDFE .* EDFE Frankfurt-Egelsbach /);
+
+    await tap(page, "change-route");
+    await page.locator("#add-point").fill("e");
+    await act(page, "put-point 0").getByText("EDKB").waitFor();
+    await settled(page);
+    assert.deepEqual(await faults(page, { touch: true }), []);
   },
 );

@@ -166,7 +166,9 @@ browserTest(
     await change(page);
     const own = await way(page);
     await field(page, "Add a point").fill("xqz");
-    await pane(page).getByText("No airfield or radio aid").waitFor();
+    await pane(page)
+      .getByText("No airfield, radio aid or reporting point")
+      .waitFor();
     await page.keyboard.press("Enter");
     assert.ok(await pane(page).isVisible());
     await seek(page, "EDKB", "EDKB");

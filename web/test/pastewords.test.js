@@ -20,6 +20,18 @@ test("a route read is there by its points, a long one by its ends", () => {
   }
 });
 
+test("a reporting point has its airfield beside it", () => {
+  const points = [
+    { id: "EDKB", kind: "Aerodrome", name: "Bonn-Hangelar" },
+    { id: "E", kind: "Reporting point", name: "EDFE EDFH" },
+    { id: "Siegen Nord", kind: "Reporting point", name: "" },
+  ];
+  assert.equal(
+    readAs(read("", { points })),
+    "EDKB → E (EDFE EDFH) → Siegen Nord, 74\u00a0NM",
+  );
+});
+
 test("the words left out are all there, but of very many", () => {
   const words = (count) => Array.from({ length: count }, (_, i) => `W${i}`);
   for (const [unknown, text] of [

@@ -177,8 +177,9 @@ export interface Calls {
   reroute: { arg: RerouteArg; answer: RerouteFile };
   /**
    * The points that may be what the pilot types, a code, a name or a position:
-   * airfields and radio aids, once the airports are read, and what files opened
-   * have names of. Problem: bad-call, for fewer than two points.
+   * airfields, radio aids and reporting points, these also by the airfields they
+   * are for, once the airports are read, and what files opened have names of.
+   * Problem: bad-call, for fewer than two points.
    */
   find: { arg: FindPointsArg; answer: FoundPoints };
 
