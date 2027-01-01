@@ -43,6 +43,11 @@ func (p *Planner) pointsOf(r *planned) []pointName {
 
 		if id := points[i].Ident; id != "" {
 			*one = p.byPlace(point, pointKind(point))
+			if one.ID != id && !isPlace(one.Kind) {
+				// A reporting point beside a fix, which is another one.
+				one.Name = ""
+			}
+
 			one.ID, one.Coded = id, true
 
 			continue
@@ -215,7 +220,9 @@ func (p *Planner) other(point *flightplan.Point, kind PointKind) *NamedPoint {
 }
 
 // called is a point by one, nil for nothing: by its name in full, which for an
-// airfield or a radio aid stands beside its code, else by its ident.
+// airfield or a radio aid stands beside its code, else by its ident. SkyDemon's
+// name of a reporting point is its code, e.g. E, beside which the places read have
+// more.
 func (p *Planner) called(point *flightplan.Point, kind PointKind, one *NamedPoint) pointName {
 	switch {
 	case one == nil:
@@ -226,7 +233,13 @@ func (p *Planner) called(point *flightplan.Point, kind PointKind, one *NamedPoin
 		return pointName{ID: one.Ident, Coded: true, Kind: kind, Name: one.Name}
 	}
 
-	return pointName{ID: one.Name, Coded: true, Kind: kind, Name: ""}
+	out := pointName{ID: one.Name, Coded: true, Kind: kind, Name: ""}
+	if known := p.namedPlace(point, kind); known != nil && known.Kind == kind &&
+		known.Code == one.Name {
+		out.Name = known.inFull()
+	}
+
+	return out
 }
 
 // nameless reports whether SkyDemon's .gpx has a point without a name that can
@@ -277,7 +290,7 @@ func (p *Planner) byIdent(point *flightplan.Point, kind PointKind, one *NamedPoi
 
 	for _, as := range []PointKind{out.Kind, PointRadioAid} {
 		if known := p.places.at(point.Lat, point.Lon, as); known != nil && known.Code == id {
-			out.Kind, out.Name = as, known.Name
+			out.Kind, out.Name = as, known.inFull()
 
 			break
 		}
@@ -288,12 +301,34 @@ func (p *Planner) byIdent(point *flightplan.Point, kind PointKind, one *NamedPoi
 
 // byPlace names a point by the places read.
 func (p *Planner) byPlace(point *flightplan.Point, kind PointKind) pointName {
-	known := p.places.at(point.Lat, point.Lon, kind)
+	known := p.namedPlace(point, kind)
 	if known == nil || known.Code == "" {
 		return unnamed(kind)
 	}
 
-	return pointName{ID: known.Code, Coded: true, Kind: kind, Name: known.Name}
+	return pointName{ID: known.Code, Coded: true, Kind: known.Kind, Name: known.inFull()}
+}
+
+// namedPlace is the place read that a point of the kind is, nil for none. A
+// reporting point that SkyDemon has as Unknown, as in a route made elsewhere, is
+// a waypoint else, and has to be at the point itself: another waypoint may be
+// beside one.
+func (p *Planner) namedPlace(point *flightplan.Point, kind PointKind) *place {
+	known := p.places.at(point.Lat, point.Lon, kind)
+	if known != nil || kind != PointWaypoint {
+		return known
+	}
+
+	// As the Windows app has it with openAIP's.
+	const withinM = 100
+
+	known = p.places.at(point.Lat, point.Lon, PointReportingPoint)
+	if known == nil ||
+		position.DistanceM(point.Lat, point.Lon, known.Lat, known.Lon) > withinM {
+		return nil
+	}
+
+	return known
 }
 
 // byTown names a town by GeoNames.

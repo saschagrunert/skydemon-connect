@@ -656,3 +656,54 @@ browserTest(
     assert.equal(await page.locator(".perf").getByText("planned").count(), 0);
   },
 );
+
+browserTest(
+  "reporting points are named without the .gpx, in full where there is no room",
+  PHONE,
+  async ({ page, url }) => {
+    const points = [
+      "R\tBRIDGE AT THE MADE UP TOWN\t\t50.0548\t8.5434\t\tEDFE",
+      "R\tE1\t\t50.6970\t7.3091\t\tEDKB EDFE",
+    ];
+    await page.route("**/airports.txt", async (route) => {
+      const text = await (await route.fetch()).text();
+      const [head, ...lines] = text.trimEnd().split("\n");
+      const latitude = (line) => Number(line.split("\t")[3]);
+      lines.push(...points);
+      lines.sort((a, b) => latitude(a) - latitude(b));
+      const body = [head, ...lines, ""].join("\n");
+      await route.fulfill({ contentType: "text/plain", body });
+    });
+    await page.goto(url);
+    await open(page, THERE);
+    const rows = page.locator(".legs tbody tr");
+    await rows.nth(1).getByText("EDKB EDFE").waitFor();
+    await settled(page);
+    const said = (row) =>
+      row.locator("td:first-child").evaluate((cell) => {
+        const more = cell.querySelector("span");
+        const { content, textTransform } = getComputedStyle(more, "::before");
+        return [
+          cell.querySelector("b").textContent,
+          content === "none" ? "" : more.dataset.name,
+          more.textContent,
+          textTransform,
+          getComputedStyle(more).textTransform,
+        ];
+      });
+    assert.deepEqual((await said(rows.nth(1))).slice(0, 3), [
+      "E1",
+      "",
+      "EDKB EDFE",
+    ]);
+    const long = "BRIDGE AT THE MADE UP TOWN";
+    assert.deepEqual(await said(rows.nth(3)), [
+      long,
+      long,
+      "EDFE",
+      "none",
+      "none",
+    ]);
+    assert.deepEqual(await faults(page, { cuts: true }), []);
+  },
+);

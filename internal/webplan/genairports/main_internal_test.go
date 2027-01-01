@@ -47,14 +47,14 @@ func testRunway(ident, feet, surface, closed, lower, higher string) string {
 		at(higher) + "\n"
 }
 
-// made is the file made of the lists, and what run tells of it.
-func made(t *testing.T, airports, navaids, runways string) (string, string) {
+// made is the file made of the lists and of openAIP's in folder, and what run tells of it.
+func made(t *testing.T, airports, navaids, runways, folder string) (string, string) {
 	t.Helper()
 
 	dir := t.TempDir()
 	from := &lists{
 		Airports: filepath.Join(dir, "a.csv"), Navaids: filepath.Join(dir, "n.csv"),
-		Runways: filepath.Join(dir, "r.csv"),
+		Runways: filepath.Join(dir, "r.csv"), Points: folder,
 	}
 	out := filepath.Join(dir, "o")
 
@@ -114,15 +114,20 @@ func TestRun(t *testing.T) {
 			testRunway("EDXA", "4593", "ASP", "0", "08,371,84,", "26,385,264,768")+
 			testRunway("EDXC", "2000", "GRS", "0", "18,,,", "36,,,")+
 			testRunway("EDXD", "2000", "GRS", "1", "18,,,", "36,,,")+
-			testRunway("EDXH", "50", "CON", "0", "H1,,,", ",,,"))
+			testRunway("EDXH", "50", "CON", "0", "H1,,,", ",,,"),
+		// South of the radio aid, but not by as many digits as it has.
+		openaipFolder(t, testPoint("NOVEMBER 1", "7.12344,50.44996", "a")+","+
+			testPoint("Made Up Town", "7.1,50.6")+","+testPoint("", "7.1,50.6"), testAirports))
 
 	want := `airports	2026-06-20
 M	FAXX	South	-10.500	-7.123	197		XX
 H	EDXH	Roof	50.200	7.100	197		XX
 A	EDXD	Twice	50.301	7.100	197		XX
 A	X1	Local	50.400	7.100	197
+R	N1		50.4500	7.1234		EDXA
 V	XYZ	Test	50.450	7.200	` + `
 A	EDXB	Middle	50.500	7.100	197		XX
+R	Made Up Town		50.6000	7.1000	` + `
 A	EDXA	North Field	51.000	7.100	197	08 1400 asphalt 4 4  234,08R 670 grass 6  120 190	XX
 `
 	if got != want {
@@ -130,7 +135,8 @@ A	EDXA	North Field	51.000	7.100	197	08 1400 asphalt 4 4  234,08R 670 grass 6  12
 	}
 
 	if !strings.HasPrefix(told, "genairports: 6 airfields, 1 of them likely to have METARs, "+
-		"and 1 radio aids of 2026-06-20, 11 lines left out; 3 runways, 2 left out; airports.csv SHA-256 ") {
+		"and 1 radio aids of 2026-06-20, 11 lines left out; 3 runways, 2 left out; "+
+		"2 reporting points, 1 left out; airports.csv SHA-256 ") {
 		t.Errorf("told %s", told)
 	}
 
@@ -171,7 +177,7 @@ func TestRunErrors(t *testing.T) {
 		dir := t.TempDir()
 		from := &lists{
 			Airports: filepath.Join(dir, "a"), Navaids: filepath.Join(dir, "n"),
-			Runways: filepath.Join(dir, "r"),
+			Runways: filepath.Join(dir, "r"), Points: filepath.Join(dir, "none"),
 		}
 		out := filepath.Join(dir, "o")
 

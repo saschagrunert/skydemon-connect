@@ -782,7 +782,9 @@ ask it for anything.
   it can't send a file or read one.
 - **How it is published.** By `pages.yml`, from `main` alone, built and
   tested with read-only rights: only the job that hands the finished files
-  to GitHub Pages may write there. Each of the page's files but
+  to GitHub Pages may write there. One step of it alone gets the API key that
+  openAIP's data is fetched with: the key is neither in the page nor in the
+  repository. Each of the page's files but
   `index.html`, `sw.js`, the manifest and the pictures is in a folder
   named by the hash of them all, so that no two versions mix. The folder
   of the version

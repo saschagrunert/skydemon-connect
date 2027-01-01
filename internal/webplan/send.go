@@ -529,13 +529,15 @@ func (p *Planner) namesOfRoute(r *planned) []gpxPoint {
 }
 
 // everywhere reports whether every page calls a point by an ID: by its town, or
-// by the places read, but for the example's own, which no other page has.
+// by the places read, but for the example's own, which no other page has, and the
+// reporting points, which a page of another day may have otherwise.
 func (p *Planner) everywhere(point *flightplan.Point, kind PointKind, id string) bool {
 	if id == p.byTown(point, kind).ID {
 		return true
 	}
 
-	return (p.places == nil || !p.places.Example) && id == p.byPlace(point, kind).ID
+	return isPlace(kind) && (p.places == nil || !p.places.Example) &&
+		id == p.byPlace(point, kind).ID
 }
 
 // sentAs is a point by its name one as a .gpx of SkyDemon's has it.

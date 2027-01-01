@@ -190,7 +190,7 @@ function cells(point, flight, { levels, isWindy, before, inHours }) {
       symbol(point.kind),
       h("b", null, point.id),
       point.name
-        ? h("span", null, point.name)
+        ? h("span", { "data-name": point.id, class: "named" }, point.name)
         : h(
             "span",
             {

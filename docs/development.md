@@ -269,6 +269,7 @@ such as `make version` and `make last-release`.
 | `make bundle`            | builds the release zip, with `SimConnect.dll` and `places.bin.gz`                                  | curl, unzip and `msiextract` from msitools                                       |
 | `make places`            | builds only `places.bin.gz`, the towns, of GeoNames' cities500                                     | curl                                                                             |
 | `make web`               | builds [the planner's page](#the-planners-page) into `build/web`                                   | Go and curl                                                                      |
+| `make web-openaip`       | fetches openAIP's reporting points for it, into `build/openaip`                                    | Go and an openAIP API key as `OPENAIP_API_KEY`                                   |
 | `make web-serve`         | builds it and shows it on this PC, `http://127.0.0.1:8080/skydemon-connect/`                       | Go, curl and node 20.11 or newer                                                 |
 | `make test-web`          | builds it and tests it in Chromium, WebKit and Firefox                                             | Go, curl and podman                                                              |
 | `make web-pictures`      | builds it and takes its pictures, `docs/images/web` and `web/social.png`                           | Go, curl and podman                                                              |
@@ -487,7 +488,8 @@ WebAssembly, `cmd/web`, with all that is worked out in `internal/webplan`.
 `wasm_exec.js` of the same Go (`make web-wasm` alone), the airports of
 OurAirports' newest lists, with their runways of `runways.csv`
 (`make web-airports` alone, which `internal/webplan/genairports` makes
-smaller), the towns' `places.bin.gz`
+smaller) and openAIP's reporting points, if `make web-openaip` fetched them
+before, the towns' `places.bin.gz`
 as the release zip has it (`make places` alone), which the page loads only
 for a route with a town, the ground of `web/terrain`, of which it loads the
 files a flight goes over, mostly one or two, and up to six more for its map,
@@ -600,10 +602,10 @@ make test-web WEB_TESTS=web/test/draw.browser.js DRAW_SWEEP=full
 `pages.yml` publishes the page from `main` to GitHub Pages when an input
 of it changed since the version that is published, which the page tells in
 its head. Weekly, on Wednesday, and on demand (`gh workflow run pages`) it
-does so whatever changed, for the newest airports and towns. It doesn't
-wait for `ci`, which tested the page in the pull request and does again on
-`main`: it only tries that the page starts and opens files, and publishes
-only `main`'s newest commit. What it asks of the page's address is in
+does so whatever changed, for the newest airports, reporting points and
+towns. It doesn't wait for `ci`, which tested the page in the pull request and
+does again on `main`: it only tries that the page starts and opens files, and
+publishes only `main`'s newest commit. What it asks of the page's address is in
 `tools/ci/page.sh`:
 
 - `keep` puts the folder of the version published so far beside the new
@@ -614,6 +616,19 @@ only `main`'s newest commit. What it asks of the page's address is in
   the new folder, also where it is of the same version as the one before,
   and compares each file. It prints how `planner.wasm` comes: compressed,
   or the page starts slowly.
+
+Before it builds the page, once a day, it runs `make web-openaip`:
+`internal/webplan/fetchopenaip` fetches openAIP's reporting points and the
+codes of its airports, of the whole world, into `build/openaip`, in two
+minutes. Where it can't get them all the run fails, and the page published
+before stays. The API key is the repository's secret `OPENAIP_API_KEY`: that
+step alone gets it, and sends it in a request's header. Without the folder, as
+in CI, `make web` makes the page without reporting points. To see it with
+them, run `OPENAIP_API_KEY=… make web-openaip` with a key of your own, see
+[Names from openAIP](names.md#names-from-openaip), then `make web`. To try a
+change of the fetching with the repository's key, run
+`gh workflow run pages --ref <branch>`, which builds and tries that branch's
+page and publishes nothing.
 
 `TestKeep` and `TestCheck` of `gensite` run it against a server of their
 own, on Linux. The repository's Settings → Pages → Source has to be
