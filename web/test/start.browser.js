@@ -4,6 +4,7 @@
  * and what is said where the Go part doesn't come.
  */
 import assert from "node:assert/strict";
+import { withAirspace } from "./airspaces.js";
 import { browserTest } from "./browsers.js";
 import { TODAY } from "./date.js";
 import { faults } from "./measures.js";
@@ -490,9 +491,14 @@ for (const late of ["style/base.css", "draw.css"]) {
     PC,
     async ({ page, url }) => {
       const texts = page.locator(".hero svg text");
-      /** The drawing's words, each with its place. */
+      /**
+       * The drawing's words, each with its place, once the ground and the
+       * airspace are in it, which come after the flight, with words of theirs.
+       */
       const words = async () => {
         await page.waitForLoadState();
+        await page.locator(".draw .fd-hills path").first().waitFor();
+        await page.locator(".draw path.fd-space").first().waitFor();
         await settled(page);
         return texts.evaluateAll((all) =>
           all.map((one) => {
@@ -501,6 +507,8 @@ for (const late of ["style/base.css", "draw.css"]) {
           }),
         );
       };
+      // Of its own, as only the page published has any.
+      await withAirspace(page);
       await page.goto(url);
       await open(page, ROUTE);
       await page.locator(".facts").waitFor();
