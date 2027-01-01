@@ -799,7 +799,11 @@ browserTest(
       const shown = await page
         .locator(".legs td.alt:not(.as-before)")
         .allInnerTexts();
-      assert.deepEqual(shown.join(" ").match(/\d,\d{3}/g), levels);
+      // Each before the least one, which stands below it.
+      assert.deepEqual(
+        shown.flatMap((text) => text.match(/\d,\d{3}/) ?? []),
+        levels,
+      );
     };
     await fly(page, url, THERE, RHINE);
     await question.getByText("Route").click();

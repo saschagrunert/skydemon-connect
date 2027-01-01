@@ -92,8 +92,9 @@ tablet brings it along. One saved on the PC often only names it, and a
 SimBrief plan never has it: open its file once, from SkyDemon's folder
 `Aircraft` on a PC or shared from a tablet or phone, and the page keeps it.
 
-Under **Legs** stand each point's altitude, the length of the leg to it and
-**Over**: how long after the takeoff you are there, e.g. `+17 min`, as in the
+Under **Legs** stand each point's altitude, below it the least one by
+[the ground](#the-highest-ground) near the leg, e.g. `≥ 2,900`, the length of
+the leg to it and **Over**: how long after the takeoff you are there, e.g. `+17 min`, as in the
 [pilot log](efb.md#the-pilot-log) of the EFB app.
 
 **A SimBrief plan** is for the simulator only. Its own time and fuel stand
@@ -184,8 +185,9 @@ of it, in the aircraft picked, as a quick flight is made.
 - It knows no airways, SIDs, STARs or waypoints of instrument flight. Each
   word it doesn't know stands below the field, and is left out. The first and
   the last place have to be known.
-- An altitude in it, e.g. `N0110A045`, is taken from there on. Without one, all
-  of the route is at a quick flight's.
+- An altitude in it, e.g. `N0110A045`, is taken from there on. Without one,
+  each leg is at the lowest VFR cruising level that is high enough above the
+  ground near it.
 
 **Nobody looked at the airspace of a pasted route**: check it in SkyDemon. What
 **Copy for Navigraph Charts** [copied](#in-navigraph-charts) can be pasted here,
@@ -358,8 +360,11 @@ the way the highest within 5 NM of it, so also what is beside you, and
 altitude of the leg is amber, and red where it is as high as that or higher.
 The altitudes to pick from have a triangle or a cross in a ring for the same.
 
+At the **Legs**, `≥ 2,900` below an altitude is 1,000 ft above the highest
+ground of that leg, amber where you plan to be lower.
+
 **It is a hint, not a check**: that nothing is marked doesn't make an altitude
-safe. Look at the chart.
+safe, and `≥` is no minimum safe altitude. Look at the chart.
 
 - **Masts, wind turbines and cables** mostly aren't in the data, and a sharp
   summit can be a few hundred feet higher than it has.

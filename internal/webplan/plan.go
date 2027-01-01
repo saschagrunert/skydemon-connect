@@ -14,8 +14,8 @@ func (p *Planner) plan(arg FlightArg) (Plan, error) {
 		return Plan{}, err
 	}
 
-	figures := p.figuresOf(picked)
-	now := time.UnixMilli(arg.Now)
+	figures, now := p.figuresOf(picked), time.UnixMilli(arg.Now)
+	terrain, ground := p.terrainOf(s)
 	fields, reporter := p.fieldsOf(s, arg.Fields, arg.GoingOnKg, figures, now)
 	s.Fields, s.CrossLimitKt = fields, figures.CrossLimitKt
 
@@ -25,7 +25,7 @@ func (p *Planner) plan(arg FlightArg) (Plan, error) {
 		Changed:      picked.Changed,
 		Flown:        p.choiceOf(s),
 		Still:        s.still(),
-		Points:       p.planPoints(s),
+		Points:       p.planPoints(s, ground),
 		Procedures:   picked.Route.planProcedures(s.Way),
 		Weight:       s.Weight,
 		Balance:      s.Balance,
@@ -35,7 +35,7 @@ func (p *Planner) plan(arg FlightArg) (Plan, error) {
 		CrossLimitKt: s.CrossLimitKt,
 		Minima:       p.minimaOf(picked.Route.Head.Rules),
 		Rate:         p.rateOf(picked.Craft),
-		Terrain:      p.terrainOf(s),
+		Terrain:      terrain,
 		Notes:        notesOf(s, now),
 	}
 
@@ -82,8 +82,9 @@ func (p *Planner) asPlanned(picked *pick) (*Totals, error) {
 }
 
 // planPoints are the points of s, for the table of legs. What is left at
-// each is the usable fuel at the takeoff less what is burned, both as shown.
-func (p *Planner) planPoints(s *sums) []PlanPoint {
+// each is the usable fuel at the takeoff less what is burned, both as shown;
+// ground is the highest of each leg, nil for not loaded.
+func (p *Planner) planPoints(s *sums, ground []int) []PlanPoint {
 	names := p.pointsOf(s.Pick.Route)
 	out := make([]PlanPoint, len(names))
 
@@ -101,6 +102,9 @@ func (p *Planner) planPoints(s *sums) []PlanPoint {
 
 		if i > 0 {
 			one.Leg = s.legTo(i)
+			if ground != nil {
+				one.Leg.LeastFt = new(leastAbove(ground[i-1]))
+			}
 		}
 
 		if s.Flown != nil {
@@ -140,6 +144,7 @@ func (s *sums) legTo(i int) *Leg {
 		FlightLevel: s.Units[i-1] == LevelFlightLevel,
 		// One altitude picked for all legs has no change on the way.
 		LevelAtEnd: s.Way[i].LevelAtEnd && s.Pick.LevelFt == 0,
+		LeastFt:    nil,
 		Minutes:    nil,
 		Wind:       nil,
 	}

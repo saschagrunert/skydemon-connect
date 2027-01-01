@@ -251,9 +251,9 @@ func TestQuickBackOfOwnRoute(t *testing.T) {
 	testOpen(t, p, "own.flightplan", []byte(own))
 
 	line := p.flights[0].Routes[0]
-	if level, lacks := p.quickLevel(line.Route, 0); level != 3500 || len(lacks) > 0 ||
-		line.Route.Points[1].LevelFt != level {
-		t.Fatalf("%d ft by the rule, lacking %q, of %+v", level, lacks, line.Route)
+	if levels, lacks := p.quickLevels(line.Route, 0); levels[0] != 3500 || len(lacks) > 0 ||
+		line.Route.Points[1].LevelFt != levels[0] {
+		t.Fatalf("%v by the rule, lacking %q, of %+v", levels, lacks, line.Route)
 	}
 
 	if got := addBack(t, p, 0, Picks{}).Routes[0].Route; got.Points[1].LevelFt != 3500 {
@@ -515,6 +515,47 @@ func TestQuickMark(t *testing.T) {
 	} {
 		if f := testOpen(t, New("dev"), "it", []byte(text)); f.Direct != want {
 			t.Errorf("%s: %t", text, f.Direct)
+		}
+	}
+}
+
+func TestWithoutDips(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		levels []int
+		along  []float64
+		want   []int
+	}{
+		"a short one": {
+			[]int{5500, 3500, 5500}, []float64{0, 30, 50, 80}, []int{5500, 5500, 5500},
+		},
+		"a long one": {
+			[]int{5500, 3500, 5500}, []float64{0, 30, 51, 80}, []int{5500, 3500, 5500},
+		},
+		"to the lower of both sides": {
+			[]int{9500, 3500, 5500}, []float64{0, 30, 40, 80}, []int{9500, 5500, 5500},
+		},
+		"of several legs": {
+			[]int{7500, 3500, 5500, 3500, 7500},
+			[]float64{0, 30, 35, 40, 45, 80},
+			[]int{7500, 7500, 7500, 7500, 7500},
+		},
+		"one in another": {
+			[]int{9500, 3500, 5500, 3500, 7500},
+			[]float64{0, 30, 35, 40, 45, 80},
+			[]int{9500, 7500, 7500, 7500, 7500},
+		},
+		"in the other direction": {
+			[]int{7500, 2500, 7500}, []float64{0, 30, 40, 80}, []int{7500, 6500, 7500},
+		},
+		"at the start and the end": {
+			[]int{3500, 5500, 3500}, []float64{0, 5, 10, 15}, []int{3500, 5500, 3500},
+		},
+		"none": {[]int{3500}, []float64{0, 5}, []int{3500}},
+	} {
+		if got := withoutDips(tc.levels, tc.along); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: %v", name, got)
 		}
 	}
 }

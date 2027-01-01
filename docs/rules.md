@@ -840,7 +840,10 @@ What it compares:
 5. A quick flight is at the lowest VFR cruising level of the true track, odd
    thousands and 500 ft to the east, even ones to the west, 1,000 ft above the
    highest ground within 5 NM and 2,000 ft above the airfields, as far as the
-   ceiling allows.
+   ceiling allows. So is each leg of a pasted route without altitudes, above its
+   own ground, the lower airfield and the one it starts or ends at. It climbs
+   before a higher leg and descends after it, but not for less than 20 NM
+   between two higher ones.
 6. **Since** tells changes from 2 minutes or 2 L on.
 
 What it counts:
@@ -907,7 +910,8 @@ The ground:
 17. It is Copernicus DEM GLO-90's, in cells of 3 by about 2 NM in Central
     Europe. Each counts by its highest place, rounded up to 100 ft, as soon as
     a part of it is within 5 NM, near an airfield only what is nearer to you
-    than that is. A way longer than 12,000 NM has none.
+    than that is. A way longer than 12,000 NM has none. The least altitude of a
+    leg is 1,000 ft above that, rounded up to 100 ft.
 18. The words, the hills' colours and the marks of the altitudes go by the
     altitudes of the legs, or how high the flight gets where that is lower.
     The line itself is amber less than 1,000 ft above the hills and red below

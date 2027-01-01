@@ -272,7 +272,11 @@ browserTest(
       const shown = await page
         .locator(".legs td.alt:not(.as-before)")
         .allInnerTexts();
-      assert.deepEqual(shown.join(" ").match(/\d,\d{3}/g), levels);
+      // Each before the least one, which stands below it.
+      assert.deepEqual(
+        shown.flatMap((text) => text.match(/\d,\d{3}/) ?? []),
+        levels,
+      );
     };
     const asPlanned = ["1,500", "2,500", "3,500"];
     const higher = ["2,500", "3,500", "4,500"];

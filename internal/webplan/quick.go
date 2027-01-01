@@ -22,6 +22,12 @@ const (
 	// quickAboveFt is the least a quick flight is above its airfields: a
 	// usual altitude for a short one, where the ground asks for no more.
 	quickAboveFt = 2000
+	// dipNM is the longest way that isn't worth going down for between two
+	// higher legs: a light aircraft takes about half of it to get down by 2,000
+	// ft and up again.
+	dipNM = 20
+	// sameWayFt is how far apart the VFR cruising levels of a direction are.
+	sameWayFt = 2 * levelStepFt
 	// halfCircle is where the tracks of the other direction begin, in degrees.
 	halfCircle = 180
 )
@@ -87,16 +93,22 @@ func (p *Planner) quickRoute(c *craft, points []flightplan.Point) *flightplan.Ro
 }
 
 // quickMade is the file of r in c, called title, where the page made it as
-// kind says. Without an altitude it gets quickLevel's.
+// kind says. Without an altitude it gets those of quickLevels.
 func (p *Planner) quickMade(
 	r *flightplan.Route, c *craft, title string, kind mark,
 ) (QuickFile, []byte, error) {
 	var files []string
 
 	if r.LevelFt == 0 {
-		r.LevelFt, files = p.quickLevel(r, c.Plane.Flown.CeilingFt)
-		for i := range r.Points[1:] {
-			r.Points[i+1].LevelFt = r.LevelFt
+		var levels []int
+
+		levels, files = p.quickLevels(r, c.Plane.Flown.CeilingFt)
+		r.LevelFt = levels[0]
+
+		for i, ft := range levels {
+			r.Points[i+1].LevelFt = ft
+			// Down only once the higher ground is behind, and up before it.
+			r.Points[i+1].LevelAtEnd = i > 0 && ft < levels[i-1]
 		}
 	}
 
@@ -136,38 +148,83 @@ func quickFile(r *flightplan.Route, c *craft, text string) ([]byte, error) {
 	return data, nil
 }
 
-// quickLevel is the altitude r, which the page makes, is flown at by an aircraft
-// of the ceiling, 0 for one not known: the lowest VFR cruising level of its
-// direction, as ICAO has them, that is clearFt above the highest ground within
-// terrainWithinNM and quickAboveFt above its airfields. The direction is from
-// the first airfield to the last, or to the next point where these are the same.
-// It is the true track, as the page has no magnetic variation: nearly north or
-// south, the magnetic track, which the rule goes by, may ask for the other
-// level, which the docs say. The second are the files of the ground it lacks:
-// without them only the airfields count.
-func (p *Planner) quickLevel(r *flightplan.Route, ceilingFt int) (int, []string) {
-	start, end := &r.Points[0], &r.Points[len(r.Points)-1]
-	line := &flight{Head: Flight{From: p.airfield(start), To: p.airfield(end)}}
-	from, to := elevations(line)
-	fields := max(from, to, 0)
-	least := fields + quickAboveFt
+// quickLevels are the altitudes of the legs of r, which the page makes, in an
+// aircraft of the ceiling, 0 for one not known: for each the lowest VFR cruising
+// level of its direction, as ICAO has them, that is clearFt above the highest
+// ground within terrainWithinNM of it and quickAboveFt above the lower of the
+// two airfields, and above the one it begins or ends at. It doesn't go down for
+// a short way, see withoutDips. The direction is the true track, as the page has
+// no magnetic variation: nearly north or south, the magnetic track, which the
+// rule goes by, may ask for the other level, which the docs say. The second are
+// the files of the ground it lacks: without them all is above both airfields.
+func (p *Planner) quickLevels(r *flightplan.Route, ceilingFt int) ([]int, []string) {
+	last := len(r.Points) - 1
+	line := &flight{Head: Flight{
+		From: p.airfield(&r.Points[0]), To: p.airfield(&r.Points[last]),
+	}}
+	from, dest := elevations(line)
+	way := &planned{Route: r}
 
-	ground, files := p.groundBelow(&pick{Flight: line, Route: &planned{Route: r}})
-	for _, one := range ground {
-		least = max(least, one.Ft+clearFt)
+	all, files := p.groundBelow(&pick{Flight: line, Route: way})
+	ground := legGround(all)
+	levels := make([]int, last)
+
+	for leg := range levels {
+		field := max(min(from, dest), 0)
+		if leg == 0 || ground == nil {
+			field = max(field, from)
+		}
+
+		if leg == last-1 || ground == nil {
+			field = max(field, dest)
+		}
+
+		least := field + quickAboveFt
+		if ground != nil {
+			least = max(least, ground[leg]+clearFt)
+		}
+
+		a, b := &r.Points[leg], &r.Points[leg+1]
+		_, track := position.RhumbLine(a.Lat, a.Lon, b.Lat, b.Lon)
+		levels[leg] = cruisingLevel(track, least, field+clearFt, ceilingFt)
 	}
 
-	if near(start, end) {
-		end = &r.Points[1]
+	along, _ := way.lengths()
+
+	return withoutDips(levels, along), files
+}
+
+// withoutDips are levels, of legs between the points along the way, without going
+// down and up again within dipNM: a leg there is at the highest level of its
+// direction that isn't above the lower of the two around.
+func withoutDips(levels []int, along []float64) []int {
+	out := slices.Clone(levels)
+
+	for before, high := range levels {
+		// The highest since, which only a higher one makes a dip of.
+		highest := 0
+
+		for after := before + 1; after < len(levels) && highest < high &&
+			along[after]-along[before+1] <= dipNM; after++ {
+			if levels[after] <= highest {
+				continue
+			}
+
+			highest = levels[after]
+
+			for leg := before + 1; leg < after; leg++ {
+				if up := min(high, highest) - out[leg]; up > 0 {
+					out[leg] += up / sameWayFt * sameWayFt
+				}
+			}
+		}
 	}
 
-	_, track := position.RhumbLine(start.Lat, start.Lon, end.Lat, end.Lon)
-
-	return cruisingLevel(track, least, fields+clearFt, ceilingFt), files
+	return out
 }
 
 // lineBack is the altitude of the way back of picked where that is a direct
-// line still at the level of its own direction: what quickLevel gives the
+// line still at the level of its own direction: what quickLevels gives the
 // other one, in the aircraft flown. 0 is for any other route, whose way back
 // keeps its altitudes: also for a line at another altitude, picked now or
 // written into its file when it was added or sent, and for one whose ground
@@ -183,20 +240,20 @@ func (p *Planner) lineBack(picked *pick) int {
 		ceiling = picked.Craft.Plane.Flown.CeilingFt
 	}
 
-	there, lacks := p.quickLevel(r.Route, ceiling)
-	if len(lacks) > 0 || r.Route.Points[1].LevelFt != there {
+	there, lacks := p.quickLevels(r.Route, ceiling)
+	if len(lacks) > 0 || r.Route.Points[1].LevelFt != there[0] {
 		return 0
 	}
 
 	back := *r.Route
 	back.Points = []flightplan.Point{r.Route.Points[1], r.Route.Points[0]}
 
-	level, lacks := p.quickLevel(&back, ceiling)
+	levels, lacks := p.quickLevels(&back, ceiling)
 	if len(lacks) > 0 {
 		return 0
 	}
 
-	return level
+	return levels[0]
 }
 
 // cruisingLevel is the lowest VFR cruising level of a track that isn't below
@@ -205,9 +262,8 @@ func (p *Planner) lineBack(picked *pick) int {
 // not below lowest.
 func cruisingLevel(track float64, least, lowest, ceiling int) int {
 	const (
-		apart = 2 * levelStepFt
-		east  = levelStepFt + roundFt
-		west  = apart + roundFt
+		east = levelStepFt + roundFt
+		west = sameWayFt + roundFt
 	)
 
 	level := east
@@ -216,15 +272,15 @@ func cruisingLevel(track float64, least, lowest, ceiling int) int {
 	}
 
 	for level < least {
-		level += apart
+		level += sameWayFt
 	}
 
 	if ceiling <= 0 {
 		return level
 	}
 
-	for level > ceiling && level-apart >= lowest {
-		level -= apart
+	for level > ceiling && level-sameWayFt >= lowest {
+		level -= sameWayFt
 	}
 
 	if level > ceiling {
