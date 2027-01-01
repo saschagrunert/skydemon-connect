@@ -23,7 +23,7 @@ func (p *Planner) chartsRoute(arg GroundArg) (ChartsRoute, error) {
 		return ChartsRoute{}, fmt.Errorf("the route for Navigraph Charts: %w", err)
 	}
 
-	return ChartsRoute{Text: made.Text, URL: made.URL, App: made.App, Coded: made.Coded}, nil
+	return ChartsRoute{URL: made.URL, App: made.App, Coded: made.Coded}, nil
 }
 
 // chartsCodes are planCodes' of r, which is from a pick of the route from, and

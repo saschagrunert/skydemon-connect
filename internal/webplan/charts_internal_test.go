@@ -1,12 +1,25 @@
 package webplan
 
 import (
+	"net/url"
 	"strings"
 	"testing"
 
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 )
+
+// routeIn is the route in an address of Charts'.
+func routeIn(t *testing.T, address string) string {
+	t.Helper()
+
+	u, err := url.Parse(address)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return u.Query().Get("route")
+}
 
 // Navigraph Charts gets the route of any flight, also as a way back, by a
 // SimBrief plan's own codes, and without a registration.
@@ -53,7 +66,7 @@ func TestChartsRoute(t *testing.T) {
 			got, err := p.chartsRoute(
 				GroundArg{Flight: p.flights[tc.index].Head.ID, Picks: Picks{}},
 			)
-			if err != nil || got.Text != tc.want || !got.Coded {
+			if err != nil || routeIn(t, got.URL) != tc.want || !got.Coded {
 				t.Errorf("%+v, %v, want %q", got, err, tc.want)
 			}
 		})
@@ -77,7 +90,7 @@ func TestChartsRouteUncoded(t *testing.T) {
 	testOpen(t, p, "local.flightplan", []byte(text))
 
 	got, err := p.chartsRoute(GroundArg{Flight: p.flights[0].Head.ID, Picks: Picks{}})
-	if err != nil || got.Coded || got.Text != "505157N0070834E DCT 504922N0063812E" {
+	if err != nil || got.Coded || routeIn(t, got.URL) != "505157N0070834E DCT 504922N0063812E" {
 		t.Errorf("%+v, %v", got, err)
 	}
 }
@@ -154,7 +167,7 @@ func TestChartsRouteNames(t *testing.T) {
 		}
 
 		got, err := p.chartsRoute(GroundArg{Flight: p.flights[0].Head.ID, Picks: Picks{}})
-		if err != nil || got.Text != tc.want || got.Coded == tc.isPosition {
+		if err != nil || routeIn(t, got.URL) != tc.want || got.Coded == tc.isPosition {
 			t.Errorf("%s: %+v, %v, want %q", tc.why, got, err, tc.want)
 		}
 

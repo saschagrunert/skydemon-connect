@@ -122,8 +122,8 @@ wiring of the packages below into the tray's run and the console's.
   files, and knows SkyDemon's Aircraft and Waypoints folders beside
   Routes.
 - `internal/foreflight`: the ForeFlight simulator messages SkyDemon reads.
-- `internal/forms`: makes the ICAO flight plan and the route as text for
-  Navigraph Charts, and fills in VATSIM's flight plan form and SimBrief's
+- `internal/forms`: makes the ICAO flight plan and the route for Navigraph
+  Charts, and fills in VATSIM's flight plan form and SimBrief's
   dispatch page.
 - `internal/gdl90`: the GDL90 messages of the own aircraft, the traffic
   and the weather.

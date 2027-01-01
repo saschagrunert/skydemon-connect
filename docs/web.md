@@ -680,13 +680,8 @@ tell, and the page says so. What the form has otherwise is in
 
 **Open in Navigraph Charts** makes a flight of the route there, VFR or IFR, with
 its altitude and its first alternate. On a phone or tablet it opens Charts' app,
-on a PC Charts in the browser: a line below has the other one. You have to
-be signed in to Charts.
-
-**Copy the route** copies it as text, e.g.
-`EDKB DCT 503338N0071029E DCT NVO DCT EDFE`, for a flight you have in Charts: tap
-the pen at the top right of its route, paste the text in place of what is there,
-and press **Done**.
+on a PC Charts in the browser. Where the app doesn't open, e.g. as you don't have
+it, a line below the button has the browser. You have to be signed in to Charts.
 
 Airfields, radio aids and fixes go by their codes. Your reporting points, towns
 and own waypoints are positions there, without their names: tap one in Charts to
