@@ -643,7 +643,9 @@ flight you open gets its own **by itself**, and newer ones when you come back
 after 6 hours or more, until you **sign out** below them.
 
 - They are sorted by your **airfields**, **On the way**, **Airfields you pass**
-  and **Above you, or for IFR only**. Tap a line to read them.
+  and **Above you, or for IFR only**. Tap a line to read them. Of many on the way
+  those to look at first stand, and the rest is sorted by what it is about, e.g.
+  **Obstacles**.
 - An **amber triangle** is a NOTAM to look at first: an airfield or runway that
   is or may be closed, no fuel, or an active restricted or danger area. With an
   **open ring** it doesn't hold while you are there. A NOTAM without either may
@@ -864,6 +866,8 @@ exact rules are in [The web planner](rules.md#the-web-planner).
 - **Airspace is only a hint**, see [Airspace](#airspace) and
   [NOTAMs](#notams), and of the weather on the way no figure counts more than
   the wind. That an altitude is in the list doesn't say it is allowed or safe.
+
+**Sources**, at the foot of a flight, names whose its data is.
 
 Waypoints are called as in the files and SimBrief plans you
 [opened](#names-of-waypoints). Else the names of airfields and radio aids come

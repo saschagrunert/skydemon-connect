@@ -423,6 +423,11 @@ export interface App {
    */
   nameless(error: unknown): Notice | null;
   /**
+   * Begins to load the names of places, as the pilot is about to open files or
+   * to type a route: see Session.fetchNames.
+   */
+  fetchNames(): void;
+  /**
    * Loads files of the ground, PlanTerrain.files, and then has the page show
    * it, see View.updateTerrain and Session.fetchTerrain.
    */

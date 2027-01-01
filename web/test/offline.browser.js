@@ -113,11 +113,12 @@ browserTest(
     await awake(page);
     const all = await kept(page, server.folder);
     assert.ok(all.some((one) => one.endsWith("/planner.wasm")));
-    assert.ok(all.some((one) => one.endsWith("/airports.txt")));
-    // Only once a route asks for them.
+    // Only once a flight asks for them: the example has airfields of its own.
     assert.ok(
       !all.some((one) =>
-        /\/(places\.bin\.gz|(terrain|airspace)\/.*)$/.test(one),
+        /\/(app-\w+\/airports\.txt|places\.bin\.gz|(terrain|airspace)\/.*)$/.test(
+          one,
+        ),
       ),
     );
 
@@ -167,6 +168,7 @@ browserTest(
     await kept(page, server.folder);
     const first = await size(server.folder);
     await size(server.folder, AIRSPACE);
+    await size(server.folder, "airports.txt");
 
     // Then only the start page of the next versions.
     const see = async (newer) => {
@@ -174,6 +176,7 @@ browserTest(
       await awake(page);
       await kept(page, newer);
       await size(newer, AIRSPACE);
+      await size(newer, "airports.txt");
       return size(newer);
     };
     assert.equal(await see(await server.next()), first);
@@ -259,7 +262,13 @@ browserTest(
       .getByText(/^Loading, (49|50)\s% loaded$/)
       .waitFor();
     assert.ok(isAsked("planner.wasm") && !isAsked("airports.txt"));
+    // A file that is about to be picked is worth them.
     const names = page.waitForRequest(/app-\w+\/airports\.txt$/);
+    const picker = page.waitForEvent("filechooser");
+    await page.locator('.tab[data-do="flights"]').click();
+    await page.locator('main [data-do="open"]:visible').first().click();
+    await picker;
+    assert.ok(!isAsked("airports.txt"));
     release();
     await names;
     await page.getByText("% loaded").waitFor({ state: "detached" });

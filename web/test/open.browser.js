@@ -304,11 +304,21 @@ const AIRPORTS = /app-\w+\/airports\.txt/;
 const gone = (route) => route.fulfill({ status: 404, body: "" });
 
 browserTest(
-  "the airfields' names are there before anything is opened",
+  "the airfields' names come while the pilot looks for a file, not before",
   PC,
   async ({ page, url }) => {
+    let isAsked = false;
+    page.on("request", (request) => {
+      isAsked ||= AIRPORTS.test(request.url());
+    });
     const names = page.waitForResponse(AIRPORTS);
     await page.goto(url);
+    await awake(page);
+    await settled(page);
+    assert.equal(isAsked, false);
+    const picker = page.waitForEvent("filechooser");
+    await act(page, "open").click();
+    await picker;
     await (await names).finished();
     await page.route(AIRPORTS, gone);
     await open(page, THERE);

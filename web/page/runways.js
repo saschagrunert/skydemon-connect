@@ -21,12 +21,7 @@ import { skyPart } from "./minima.js";
 import { classes, dot, goes, link, sign } from "./parts.js";
 import { craftOf } from "./picks.js";
 import { reportsLine } from "./reports.js";
-import {
-  barKey,
-  reportSource,
-  reportsPart,
-  worseWords,
-} from "./reportwords.js";
+import { barKey, reportNote, reportsPart, worseWords } from "./reportwords.js";
 import { openRunway, pickedAt } from "./runwaysheet.js";
 import {
   aboutWords,
@@ -71,7 +66,7 @@ export function runwaysPart(app, flight, plan) {
     h(
       "div",
       { class: "over" },
-      // A way to it from a note, see toRunways of plan.js.
+      // A way to it from a note, see runwaysNote of plannotes.js.
       h("h2", { tabindex: -1 }, "Takeoff and landing"),
       canKeep && !reason && goes("own", "Your own figures", () => openOwn(app)),
     ),
@@ -101,8 +96,8 @@ export function runwaysPart(app, flight, plan) {
           { class: "fine" },
           [
             farWords(fields),
-            ...sourcesOf(fields),
-            reportSource(fields),
+            basisOf(fields),
+            reportNote(fields),
             app.room.big && GUIDE,
           ]
             .filter(Boolean)
@@ -316,11 +311,11 @@ const assumedPart = (app, flight, assumed) =>
   );
 
 /**
- * Whose figures and runways these are.
+ * Whose figures these are.
  *
  * @param {PlanField[]} fields
  */
-function sourcesOf(fields) {
+function basisOf(fields) {
   const [takeoff, landing] = [fields.slice(0, 1), fields.slice(1)].map(
     (some) => some.find(({ sums }) => sums.by)?.sums.by ?? "",
   );
@@ -330,12 +325,7 @@ function sourcesOf(fields) {
     takeoff && landing && takeoff !== landing
       ? `Takeoff ${lower(takeoff)}, landing ${lower(landing)}`
       : takeoff || landing;
-  const hasTheirs = fields.some(({ sums }) =>
-    sums.ends.some(({ own }) => !own),
-  );
-  return [by && `${by}.`, hasTheirs && "Runways by OurAirports."].filter(
-    (words) => words !== false && words !== "",
-  );
+  return by && `${by}.`;
 }
 
 // ---- An airfield

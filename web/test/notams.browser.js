@@ -25,6 +25,8 @@ import {
   tap,
   tappable,
   textOf,
+  unfold,
+  whoseOf,
 } from "./pilot.js";
 import { DAY, FAILED, HOUR, NOW, THERE } from "./skies.js";
 
@@ -119,7 +121,11 @@ notamTest(
     );
     assert.match(
       await textOf(part(page)),
-      /Within 5 NM of the route, as of 13:40Z\. The simulator doesn't know them\. All on the map © EasyVFR · NOTAMbriefing\.com · DYNAM Data API · data from/,
+      /Within 5 NM of the route, as of 13:40Z\. The simulator doesn't know them\. All on NOTAMbriefing\.com /,
+    );
+    assert.match(
+      await whoseOf(page),
+      /NOTAMs © EasyVFR · NOTAMbriefing\.com · DYNAM Data API · data from/,
     );
     // What is opened stays so as the page is drawn again.
     await page.evaluate(() =>
@@ -409,7 +415,8 @@ notamTest(
     ];
     easy.brief = () => briefing(all, { credit: long });
     await again(page);
-    await part(page).locator(".fine a").getByText(long).waitFor();
+    await unfold(page, "sources");
+    await page.locator(".sources").getByText(long).waitFor();
     await openAll();
     await fits("one long word in each");
     easy.brief = () => refused(400, long);
@@ -583,5 +590,45 @@ notamTest(
     );
     assert.equal(await failed(page).count(), 0);
     assert.equal(await inDrawing(page).count(), 0);
+  },
+);
+
+notamTest(
+  "of many on the way those to look at stand, and the rest by what they are about",
+  PHONE,
+  async ({ page, easy }) => {
+    const many = (count, code, name) =>
+      Array.from({ length: count }, (_, i) =>
+        notam(`${name}${i + 1}/26`, "EDGG", `${name} of ${i + 1}.`, { code }),
+      );
+    easy.brief = () =>
+      briefing([
+        ...many(1, "QOBCE", "Crane"),
+        ...many(6, "QWULW", "Drones"),
+        ...many(2, "QRRCA", "Area"),
+        ...many(2, "QOLAS", "Light"),
+      ]);
+    await getAll(page);
+    const way = group(page, "On the way");
+    await way.locator("summary").first().click();
+    assert.equal(await way.locator("li:visible").count(), 2);
+    assert.deepEqual(
+      await way
+        .locator(".kind > summary")
+        .evaluateAll((all) =>
+          all.map((one) => one.textContent.replace(/(\d)\1 /, " $1 ")),
+        ),
+      ["Activities in the air 6 NOTAMs", "Obstacles 3 NOTAMs"],
+    );
+    const kind = way.locator(".kind", { hasText: "Obstacles" });
+    await kind.locator("summary").click();
+    assert.equal(await way.locator("li:visible").count(), 5);
+    assert.deepEqual(await faults(page, { touch: true }), []);
+    // It stays so as the page is drawn again.
+    await page.evaluate(() =>
+      document.dispatchEvent(new globalThis.Event("visibilitychange")),
+    );
+    await settled(page);
+    assert.equal(await way.locator("li:visible").count(), 5);
   },
 );

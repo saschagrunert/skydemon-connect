@@ -96,3 +96,50 @@ func TestSuggestReads(t *testing.T) {
 		t.Errorf("%+v, not %+v", read, got.Found[0])
 	}
 }
+
+// A code that many points share is what is typed only near the way: one far off
+// comes behind what begins with it, by how far that is.
+func TestSuggestShared(t *testing.T) {
+	t.Parallel()
+
+	p, points := findPlanner(t)
+
+	_, err := p.airports(None{}, []byte(strings.Join([]string{
+		"airports\t2026-06-20",
+		"R\tED\t\t46.00000\t4.00000\t\tLFRG",
+		"V\tED\tFar off\t47.00000\t7.00000\t\t",
+		"V\tEDX\tNot shared\t48.00000\t7.00000\t\t",
+		"A\tEDFY\tElz\t50.42500\t8.01000\t699\t",
+		"A\tEDXF\tBehind it\t50.60000\t7.30000\t197\t",
+		"R\tEDX\t\t50.70000\t7.30000\t\tEDXF",
+		"A\tEDKB\tBonn-Hangelar\t50.76876\t7.16393\t197\t",
+		"",
+	}, "\n")))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for text, want := range map[string]string{
+		"EDKB ED": "EDKB EDXF 11, EDKB EDFY 38, EDKB EDX 166, EDKB ED 226",
+		// As the text is read, so without the reporting point of an airfield not in it.
+		"EDKB EDX": "EDKB EDX 166, EDKB EDXF 11",
+	} {
+		if got := suggestedOf(t, p, text, ""); got != want {
+			t.Errorf("%q: %q, not %q", text, got, want)
+		}
+	}
+
+	got, err := p.find(FindPointsArg{Text: "ED", Points: points})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	all := make([]string, len(got.Found))
+	for i, one := range got.Found {
+		all[i] = one.Point.ID
+	}
+
+	if said := strings.Join(all, ", "); said != "EDX, EDFY, EDXF, EDX, ED" {
+		t.Errorf("%q", said)
+	}
+}

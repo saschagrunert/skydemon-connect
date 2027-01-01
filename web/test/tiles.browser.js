@@ -178,7 +178,9 @@ browserTest(
     await page.goto(url);
     await open(page, await exampleFile(THERE));
     await page.locator(".facts").waitFor();
-    assert.equal(await page.locator(".tiles, .unfold, .folded").count(), 0);
+    // But whose the data is.
+    const closed = ":is(.tiles, .unfold, .folded):not(.sources *)";
+    assert.equal(await page.locator(closed).count(), 0);
     assert.ok(await page.locator('.oil[data-part="fuel"] .parts').isVisible());
   },
 );

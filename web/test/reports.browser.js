@@ -12,7 +12,6 @@ import {
   PHONE,
   answered,
   changed,
-  limitsOf,
   open,
   settled,
   showReports,
@@ -20,6 +19,7 @@ import {
   tap,
   tappable,
   textOf,
+  whoseOf,
 } from "./pilot.js";
 import {
   BACK,
@@ -105,8 +105,9 @@ windTest(
     assert.deepEqual([...sky.reports].sort(), ASKED);
     assert.match(
       await sourcesOf(page),
-      / METAR and TAF of NOAA, by metars\.eu, clouds above ground\. A guide: /,
+      / METAR and TAF: clouds above ground\. A guide: /,
     );
+    assert.match(await whoseOf(page), /METAR and TAF NOAA, by metars\.eu /);
 
     // With the airfield's own nothing says whose they are, as they do.
     sky.report = reportsOf({
@@ -221,7 +222,7 @@ windTest(
       await textOf(page.locator(".facts")),
       `${facts}, rain at EDFE`,
     );
-    assert.match(await limitsOf(page), /ICON-D2 at the airfields\./);
+    assert.match(await whoseOf(page), /ICON-D2 at the airfields, /);
 
     // The sheet has the same, and names the wind of a runway that has another.
     await tap(page, "runway-to");

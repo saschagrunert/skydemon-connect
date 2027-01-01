@@ -76,7 +76,7 @@ browserTest(
       .locator(".log")
       .getByText("On VATSIM the stations online differ.")
       .waitFor();
-    const credit = page.getByRole("link", { name: "Frequencies © openAIP" });
+    const credit = page.locator(".sources").getByText("openAIP");
     assert.equal(await credit.getAttribute("href"), "https://www.openaip.net");
 
     for (const width of [320, 390, 820, 1440]) {
@@ -102,6 +102,6 @@ browserTest(
     await page.locator(".legs").waitFor();
     await settled(page);
     assert.equal(await page.locator(".legs .radio").count(), 0);
-    assert.equal(await page.getByText("Frequencies ©").count(), 0);
+    assert.equal(await page.getByText("VATSIM the stations").count(), 0);
   },
 );

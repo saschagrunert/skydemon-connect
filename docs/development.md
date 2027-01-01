@@ -539,23 +539,24 @@ Nothing of the page's Go part may import `net/http`, which would make it
 twice as large: `internal/simbrief` leaves its `Client` out of a build for
 a browser, where the page itself asks SimBrief.
 
-`web/sw.js`, a service worker, has the page start without a connection. It
-keeps `index.html` and the files of its folder in the browser's cache, all but
-`places.bin.gz` and the ground, which it keeps once a route asked for them, of
-later versions too, and drops the version before only once the new one is
-there whole. The page comes from the network, as long as that answers within 3
-seconds, else as kept; a file of a folder, which never changes, as kept. It
-has to stay at its address and to be served by every version from now on: to
-take it back, publish one that unregisters itself, as a browser that has it
-goes on with it. The tests run without it, but for those of
+`web/sw.js`, a service worker, has the page start without a connection. It keeps
+`index.html` and the files of its folder in the browser's cache, all but the
+airports, `places.bin.gz`, the ground and the airspace, which it keeps once a
+flight asked for them, of later versions too, and drops the version before only
+once the new one is there whole. The page comes from the network, as long as
+that answers within 3 seconds, else as kept; a file of a folder, which never
+changes, as kept. It has to stay at its address and to be served by every
+version from now on: to take it back, publish one that unregisters itself, as a
+browser that has it goes on with it. The tests run without it, but for those of
 `offline.browser.js`, which say so with `serviceWorkers: "allow"`: they switch
 the server off, or publish another version beside it.
 
-As Go's part is the largest file, `gensite` writes its size into
-`index.html`, and the page counts what came of it: a file opened, or the
-example tapped, before it is there says so much of it is loaded. The airports
-come only after it. A test sees that with a server that holds a file back
-half way, see `half` in `web/test/serve.js`.
+As Go's part is the largest file, `gensite` writes its size into `index.html`,
+and the page counts what came of it: a file opened, or the example tapped,
+before it is there says so much of it is loaded. The airports come only after
+it, and not before the pilot opens a file or types a route. A test sees that
+with a server that holds a file back half way, see `half` in
+`web/test/serve.js`.
 
 `make test-web` runs `web/test/*.test.js` in node and then
 `web/test/*.browser.js` with `browserTest` of `browsers.js`, each in the

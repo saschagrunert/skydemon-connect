@@ -234,11 +234,6 @@
     line-height: 1.35;
   }
 
-  /* Whose weather it is goes on in the line of what isn't counted. */
-  .limits .apart {
-    display: none;
-  }
-
   /* In one paragraph with what isn't checked, for a line less. */
   .limits,
   .over-ground,
@@ -264,6 +259,34 @@
   .limits .folds::before,
   .limits .folds > p::after {
     content: " ";
+  }
+
+  /* Whose the data is, in one line, without what paper doesn't have. */
+  .sources {
+    margin-top: 2px;
+  }
+
+  .sources .unfold,
+  .sources :is(.folds, dl, dl > div, dd) {
+    display: inline;
+    width: auto;
+    padding: 0;
+    border: 0;
+  }
+
+  .sources .unfold::after {
+    display: inline !important;
+    border: 0;
+    content: ": ";
+  }
+
+  .sources dt,
+  .sources dl > .unprinted {
+    display: none;
+  }
+
+  .sources dd::after {
+    content: ". ";
   }
 
   .over-ground::before {

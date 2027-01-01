@@ -22,7 +22,7 @@ import {
   stopAfter,
   tap,
   textOf,
-  limitsOf,
+  whoseOf,
 } from "./pilot.js";
 import {
   BACK,
@@ -432,8 +432,8 @@ for (const always of [false, true]) {
       const check = async () => {
         await until(page, "counted");
         assert.match(
-          await limitsOf(page),
-          /: GFS on the way, GFS at .*, ICON-D2 at EDFE\./,
+          await whoseOf(page),
+          /: GFS on the way, GFS at .*, ICON-D2 at EDFE, /,
         );
         assert.equal(await notice(page, "No forecast").count(), 0);
         await openSheet(page);

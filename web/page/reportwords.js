@@ -180,18 +180,17 @@ export const barKey = (/** @type {PlanField[]} */ fields) =>
     " ",
   ];
 
+/** Whose the reports are. */
+export const whoseReports = () => ["NOAA, by ", away(METARS_EU, "metars.eu")];
+
 /**
- * Whose the reports are, and what isn't as elsewhere on the page.
+ * What of the reports isn't as elsewhere on the page.
  *
  * @param {PlanField[]} fields
  * @returns {Child}
  */
-export const reportSource = (fields) =>
-  hasReports(fields) && [
-    "METAR and TAF of NOAA, by ",
-    away(METARS_EU, "metars.eu"),
-    ", clouds above ground.",
-  ];
+export const reportNote = (fields) =>
+  hasReports(fields) && "METAR and TAF: clouds above ground.";
 
 /**
  * Whose the METARs are, where there is no TAF.
@@ -199,8 +198,8 @@ export const reportSource = (fields) =>
  * @returns {Child[]}
  */
 export const metarsBy = () => [
-  "METARs of NOAA, by ",
-  away(METARS_EU, "metars.eu"),
+  "METARs of ",
+  whoseReports(),
   ", clouds above ground.",
 ];
 

@@ -804,16 +804,22 @@ export class Session {
     return this.#winds.find(({ read }) => read.id === id)?.read ?? null;
   }
 
+  /** Done once all of the Go part came: nothing starts without that. */
+  get hasCome() {
+    return this.#hasCome;
+  }
+
   /**
    * Begins to load the airports' names, as the Go part knows only positions
-   * of a pilot's file without them. Only behind the Go part, which a slow
-   * connection would else bring later: nothing starts without that.
+   * of a pilot's file without them: a file of over 1 MB, so not before the
+   * pilot is about to open a flight or to type one. Only behind the Go part,
+   * which a slow connection would else bring later.
    *
    * @returns {Promise<void>} done once they came or didn't
    */
   fetchNames() {
     this.#asking ??= this.#hasCome
-      .then(() => load(AIRPORTS, { priority: "low" }))
+      .then(() => this.#loadLate(AIRPORTS, load))
       .then(
         (bytes) => {
           this.#airports = bytes;
@@ -976,15 +982,16 @@ export class Session {
   }
 
   /**
-   * A file for a route, which sw.js is to keep, also where it was asked for
+   * A file for a flight, which sw.js is to keep, also where it was asked for
    * before the first visit's worker was there.
    *
    * @param {string} name
+   * @param {(name: string) => Promise<Uint8Array>} [get]
    */
-  async #loadLate(name) {
+  async #loadLate(name, get = loadUngzipped) {
     const isKept = () => Boolean(navigator.serviceWorker?.controller);
     const wasKept = isKept();
-    const bytes = await loadUngzipped(name);
+    const bytes = await get(name);
     if (!wasKept) {
       this.#late.add(name);
       if (isKept()) {

@@ -354,6 +354,53 @@ const NAMES = new Map([
 /** Those without anything to look at first. */
 const UNLOOKED = new Set([PASSED, APART]);
 
+/** How many of a group stand there without a look at their kinds. */
+const FEW = 8;
+
+/**
+ * What NOTAMs on the way are about, by the subject of their Q-code, those a
+ * flight by sight asks for first at the top.
+ *
+ * @type {[RegExp, string, string][]}
+ */
+const KINDS = [
+  [/^QR/, "areas", "Restricted and danger areas"],
+  [/^QW/, "activities", "Activities in the air"],
+  [/^QO[BL]/, "obstacles", "Obstacles"],
+  [/^QA/, "airspace", "Airspace and routes"],
+  [/^Q[CGINS]/, "radio", "Radio, navigation, services"],
+  [/^Q[FLM]/, "fields", "Airfields"],
+  [/^/, "others", "Others"],
+];
+
+/**
+ * A long group in parts: those to look at first, which stand, and the rest by
+ * what they are about. Of a short one all stand.
+ *
+ * @param {Group} group
+ * @returns {{ first: Item[], kinds: { id: string, name: string, items: Item[] }[] }}
+ */
+export function partsOf({ id, items }) {
+  const rest = items.filter(({ look }) => !look);
+  if (id !== WAY || rest.length <= FEW) {
+    return { first: items, kinds: [] };
+  }
+  const kinds = KINDS.map(([, kind, name]) => ({
+    id: kind,
+    name,
+    items: /** @type {Item[]} */ ([]),
+  }));
+  for (const item of rest) {
+    kinds[KINDS.findIndex(([code]) => code.test(item.notam.code))].items.push(
+      item,
+    );
+  }
+  return {
+    first: items.filter(({ look }) => look),
+    kinds: kinds.filter((kind) => kind.items.length > 0),
+  };
+}
+
 /**
  * Whether a NOTAM is of an airfield alone, not of the airspace around: by its
  * scope, or its Q-code, of what is on the ground there.

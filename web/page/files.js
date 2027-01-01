@@ -79,6 +79,8 @@ export function watchPicks(app, first) {
     const field = fieldOf(event);
     if (field) {
       ask(field);
+      // While they look for the files.
+      app.fetchNames();
     }
   });
   document.addEventListener("cancel", (event) => fieldOf(event) && ask(null));
