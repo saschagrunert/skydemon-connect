@@ -2920,6 +2920,8 @@ export interface ChartsRoute {
   text: string;
   /** Charts' page, which makes a flight of it, with its altitude and alternate. */
   url: string;
+  /** The same in Charts' app, which the page doesn't hand it on to. */
+  app: string;
   /**
    * Whether both ends are codes or idents: else one is a position, which Charts
    * may not take.

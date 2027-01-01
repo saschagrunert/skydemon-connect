@@ -627,7 +627,7 @@ function checkFiled(desk, flight, { picks, flown }) {
 function checkCharts(desk, flight, picks) {
   const said = `${flight.title} ${JSON.stringify(picks)}, for Charts`;
   const arg = { flight: flight.id, picks };
-  const { text, url, coded } = desk.ask("chartsRoute", arg);
+  const { text, url, app, coded } = desk.ask("chartsRoute", arg);
   const POSITION = /^\d{6}[NS]\d{7}[EW]$/;
   const points = text.split(" DCT ");
   const ends = [points[0], points.at(-1)];
@@ -636,6 +636,11 @@ function checkCharts(desk, flight, picks) {
     assert.match(point, /^([A-Z][A-Z\d]{1,4}|\d{6}[NS]\d{7}[EW])$/, said);
   }
   assert.equal(coded, !ends.some((end) => POSITION.test(end)), said);
+  assert.equal(
+    app.replace("navigraph-charts://", "https://charts.navigraph.com/"),
+    url,
+    said,
+  );
   const { origin, pathname, searchParams } = new URL(url);
   assert.equal(
     origin + pathname,

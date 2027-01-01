@@ -674,7 +674,9 @@ tell, and the page says so. What the form has otherwise is in
 ### In Navigraph Charts
 
 **Open in Navigraph Charts** makes a flight of the route there, VFR or IFR, with
-its altitude and its first alternate. You have to be signed in to Charts.
+its altitude and its first alternate. On a phone or tablet it opens Charts' app,
+on a PC Charts in the browser: a line below has the other one. You have to
+be signed in to Charts.
 
 **Copy the route** copies it as text, e.g.
 `EDKB DCT 503338N0071029E DCT NVO DCT EDFE`, for a flight you have in Charts: tap
@@ -755,8 +757,8 @@ What it sends, and to whom:
 - **File on VATSIM** opens VATSIM's form with the flight in its address: the
   route, its altitude, departure and times, and the aircraft with its
   registration, equipment and Mode S address, not who is aboard.
-- **Open in Navigraph Charts** opens Charts' page with the route in its address,
-  with its altitude and first alternate.
+- **Open in Navigraph Charts** opens Charts' app or page with the route in its
+  address, with its altitude and first alternate.
 - **Send as a link** and **Copy the link** send nothing themselves: the
   [link](#send-it-as-a-link) goes where you send it, with who is aboard.
 - **The forecast** asks [Open-Meteo](https://open-meteo.com) for the wind, the
