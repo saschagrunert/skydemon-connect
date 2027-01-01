@@ -24,6 +24,7 @@ import {
   watchPresses,
 } from "./page/device.js";
 import { fill, find, h, hold, refill } from "./page/dom.js";
+import { comeSignedIn, takeReturn } from "./page/easyvfr.js";
 import { watchErrors, watchTaps } from "./page/errors.js";
 import { fileFields, watchDrops, watchPicks } from "./page/files.js";
 import { focusTitle, keepingPlace, watchKeys } from "./page/focus.js";
@@ -67,6 +68,12 @@ import {
 } from "./page/store.js";
 import { number } from "./page/text.js";
 import { addWind } from "./page/windsheet.js";
+
+/**
+ * What EasyVFR sent the pilot back with, before anything looks at the page's
+ * address and its step in the history.
+ */
+const returned = takeReturn();
 
 /** @type {Listing} */
 const NOTHING_OPEN = {
@@ -1253,6 +1260,9 @@ async function start() {
   }
 
   void watchStart();
+  if (returned) {
+    void apart(() => comeSignedIn(returned, app.drawLate));
+  }
   void recallLast(app);
   void drawn()
     .then(() => session.fetchNames())

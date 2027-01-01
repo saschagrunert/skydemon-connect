@@ -205,6 +205,7 @@ const pageGlobals = readonly(
   "cancelAnimationFrame",
   "clearTimeout",
   "console",
+  "crypto",
   "document",
   "fetch",
   "getComputedStyle",

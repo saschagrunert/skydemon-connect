@@ -717,12 +717,23 @@ ask it for anything.
   you turn off **Chart** there: those of the squares that the map has, or that
   you look at on the large one, some 6 to 200 km wide, so it can tell about
   where the flight goes. It gets nothing else. To the requests to SimBrief, to
-  Open-Meteo, to metars.eu and to open flightmaps the browser adds the site it
-  is on, `https://saschagrunert.de`. GitHub sees the requests for the page's
-  files, as for any site: of the flight shown that tells the part of the world,
-  20° by 20°, whose ground the page loads, and after an update those of flights
-  before, where the ground changed. SimBrief, Open-Meteo, metars.eu and open
-  flightmaps see those to them, each with your IP address.
+  Open-Meteo, to metars.eu, to EasyVFR and to open flightmaps the browser adds
+  the site it is on, `https://saschagrunert.de`. GitHub sees the requests for
+  the page's files, as for any site: of the flight shown that tells the part of
+  the world, 20° by 20°, whose ground the page loads, and after an update those
+  of flights before, where the ground changed. SimBrief, Open-Meteo, metars.eu
+  and open flightmaps see those to them, each with your IP address.
+- **The sign-in for NOTAMs.** As you tap **Get NOTAMs** the first time, the page
+  leads to EasyVFR's (`auth.easyvfr.app`), where you sign in: the page never
+  sees your password. What you come back with it turns into an access, by OAuth
+  2.1 with PKCE and a state that only the tab you left from knows; an answer
+  without that state is dropped. The access reads NOTAMs and airspace, and
+  nothing of your account; it lasts up to an hour, and what renews it until you
+  sign out or EasyVFR ends it. Both are sent to EasyVFR alone. With each tap
+  the page asks `dynam.easyvfr.stream` for the NOTAMs along the route's points
+  and around the alternate, for the day of the flight. It gets nothing else of
+  the flight, and is asked for nothing without a tap. **Sign out of EasyVFR**
+  and **Forget everything** delete both here, and ask EasyVFR to end them.
 - **What a link can open.** Anybody can make an address of the page with files
   behind `#open=`, as [a shortcut](docs/web.md#from-the-share-sheet) or [a
   flight sent](docs/web.md#send-it-as-a-link) does. A browser doesn't send
@@ -741,17 +752,19 @@ ask it for anything.
 - **What may run in it.** The page's policy (Content-Security-Policy) lets it
   run only script files of its own site, its service worker among them, none
   written into the page, and load from nowhere but that site,
-  `www.simbrief.com`, `api.open-meteo.com` and `metars.eu`, and pictures, for
-  the chart, from `nwy-tiles-api.prod.newaydata.com`. Of a forecast only
+  `www.simbrief.com`, `api.open-meteo.com`, `metars.eu`,
+  `dynam.easyvfr.stream` and `auth.easyvfr.app`, and pictures, for the chart,
+  from `nwy-tiles-api.prod.newaydata.com`. Of a forecast only
   numbers are read, up to a size; why Open-Meteo refused one is shown as plain
   text, 200 letters of it at most; of a METAR or TAF only its text, printable
   ASCII up to 400 and 1,600 characters, is read, group by group, and shown as
-  plain text; and no redirect is followed. So text in a file, e.g. a route's
-  name, that got into the page as markup could neither run a script nor load
-  anything from elsewhere. A browser that knows Trusted Types is told more:
-  to take no text for markup at all, and none for the address of a script
-  but the service worker's, by the page's one rule for it. The page uses no
-  code of others but Go's.
+  plain text; a NOTAM is shown as plain text, with links to
+  `notambriefing.com` alone; and no redirect is followed. So text in a file,
+  e.g. a route's name, that got into the page as markup could neither run a
+  script nor load anything from elsewhere. A browser that knows Trusted Types is
+  told more: to take no text for markup at all, and none for the address of a
+  script but the service worker's, by the page's one rule for it. The page uses
+  no code of others but Go's.
 - **What it keeps.** Its own files, in the browser's cache, for a service
   worker, `sw.js`, to start the page without a connection: only those GitHub
   Pages served it, none of yours and no answer of another site. It takes the
@@ -769,7 +782,9 @@ ask it for anything.
   with the currency, the lowest ceiling and the least visibility you entered
   as your weather minima, whether each flight gets its forecast by itself, and
   whether the maps have the chart, in its localStorage; of a tab that opened a
-  link, nothing of yours before you tap **Keep**; your SimBrief user,
+  link, nothing of yours before you tap **Keep**; your sign-in with EasyVFR, in
+  its localStorage until you sign out, also from the tab of a link, as you
+  signed in there yourself, but no NOTAM; your SimBrief user,
   what is open, the last twelve forecasts of Open-Meteo's, with those places,
   and the last 24 METARs and TAFs in its sessionStorage, until the tab is
   closed; and that user in its localStorage, too, while **Remember it on this

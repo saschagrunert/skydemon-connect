@@ -69,7 +69,7 @@
   /* The last row has what the right column is higher than the left one. */
   .plan {
     display: grid;
-    grid-template-rows: auto auto auto auto 1fr;
+    grid-template-rows: auto auto auto auto auto 1fr;
     grid-template-columns: minmax(0, 1fr) var(--side);
     column-gap: var(--gap);
   }
@@ -88,11 +88,15 @@
 
   .plan .runways {
     grid-area: 5 / 1;
+  }
+
+  .plan .notams {
+    grid-area: 6 / 1;
     align-self: start;
   }
 
   .plan .side {
-    grid-area: 2 / 2 / 6 / 3;
+    grid-area: 2 / 2 / 7 / 3;
     margin-top: 24px;
   }
 

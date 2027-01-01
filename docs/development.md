@@ -512,7 +512,8 @@ the Inter of the screenshots, and what
 
 The policy in `index.html`'s head refuses inline scripts and styles,
 also a `style="…"` in markup that a script inserts, and any other site
-but SimBrief, Open-Meteo, metars.eu and, for pictures, open flightmaps:
+but SimBrief, Open-Meteo, metars.eu, EasyVFR and, for pictures, open
+flightmaps:
 set a style by the element's `style` in the script. `TestPolicy` holds it
 as it is. The page is for Safari and iPadOS 16 or newer, as older ones
 refuse WebAssembly under that policy, and for other browsers of 2024 or
@@ -553,7 +554,11 @@ those of `firefox.browser.js` in its Firefox: it
 fails for each error or warning in the console, a refusal of the policy
 among them, and lets no request out: a test answers in SimBrief's place, in
 Open-Meteo's with a made-up wind, and in metars.eu's with made-up METARs and
-TAFs, else that there are none, see `weather.js`.
+TAFs, else that there are none, see `weather.js`, and in EasyVFR's with its
+sign-in and made-up NOTAMs, see `notams.js`. EasyVFR knows the page by the
+`CLIENT` of `web/page/easyvfr.js`, which is no secret, and lets a pilot back
+only to the address registered for it, `https://saschagrunert.de/skydemon-connect/`:
+signing in doesn't work from `localhost`.
 With `WEB_COVERAGE=1` Chromium counts the lines of the scripts that the
 tests run, into `build/web-coverage`, with a table by folder and
 `lcov.info` there, see `web/test/coverage.js`. CI shows that table on a

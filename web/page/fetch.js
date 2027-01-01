@@ -1,6 +1,7 @@
 /**
  * The page's requests to others: SimBrief, each for a tap, Open-Meteo, for a
- * tap or as always.js has it, and with that metars.eu, see reports.js.
+ * tap or as always.js has it, and with that metars.eu, see reports.js, and for
+ * NOTAMs EasyVFR, each for a tap, see easyvfr.js.
  */
 
 /** Both may take a while to put an answer together, but not longer, ms. */
@@ -44,17 +45,24 @@ export class FetchFailure extends Error {
  */
 
 /**
+ * What a request sends, and its headers beside Accept.
+ *
+ * @typedef {{ body: string, headers: Record<string, string> }} Post
+ */
+
+/**
  * The answer of an address. It throws a FetchFailure for none, and STOPPED
  * where stop was aborted with that.
  *
  * @param {string} url
  * @param {AbortController} stop
- * @param {{ patience?: number, redirect?: RequestRedirect }} [how] patience
- *   in ms, and what to do where the answer is at another address
+ * @param {{ patience?: number, redirect?: RequestRedirect, post?: Post, isLast?: boolean }} [how]
+ *   patience in ms, what to do where the answer is at another address, what is
+ *   sent there, if anything, and whether it is, even as the page is left
  * @returns {Promise<Answer>}
  */
 export async function answerOf(url, stop, how = {}) {
-  const { patience = PATIENCE, redirect = "follow" } = how;
+  const { patience = PATIENCE, redirect = "follow", post, isLast } = how;
   if (offline()) {
     throw new FetchFailure("offline");
   }
@@ -65,7 +73,9 @@ export async function answerOf(url, stop, how = {}) {
       signal: stop.signal,
       // Nothing more: any other header makes the browser ask first whether
       // it may send it.
-      headers: { Accept: "application/json" },
+      headers: { Accept: "application/json", ...post?.headers },
+      ...(post && { method: "POST", body: post.body }),
+      keepalive: isLast === true,
       cache: "no-store",
       credentials: "omit",
       redirect,

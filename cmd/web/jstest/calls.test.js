@@ -906,6 +906,31 @@ test("a map has the routes of a flight, and the ground once it is read", () => {
   assert.ok(Math.max(...whole.ground.ft) > 1500);
 });
 
+test("the way to ask for NOTAMs along is that of the route picked", () => {
+  const desk = Desk.start();
+  desk.airports();
+  for (const name of filesIn(EXAMPLE, ".flightplan")) {
+    desk.open(name);
+  }
+  const flight = desk
+    .ask("list")
+    .flights.find(({ title }) => title === "EDKB-EDFE");
+  const ends = flight.routes.map(({ id: route }) => {
+    const { ways, alternate } = desk.ask("notamWay", {
+      flight: flight.id,
+      picks: { route },
+    });
+    assert.equal(ways.length, 1);
+    assert.equal(alternate, null);
+    return [ways[0][0], ways[0].at(-1), ways[0].length];
+  });
+  for (const [from, to] of ends) {
+    assert.ok(Math.abs(from.lat - 50.77) < 0.01 && from.lon < 7.2);
+    assert.ok(Math.abs(to.lat - 49.97) < 0.01 && to.lon > 8.6);
+  }
+  assert.ok(new Set(ends.map(([, , points]) => points)).size > 1);
+});
+
 test("a file of SkyDemon's that names the points of a route", () => {
   const desk = Desk.start();
   desk.airports();
@@ -1523,6 +1548,7 @@ test("every call says what is wrong with it", () => {
     ["choices", { ...flight, question: "power" }, undefined, "gone"],
     ["ground", { flight: "t1", picks: {} }, undefined, "gone"],
     ["map", { flight: "t1", aspect: 2 }, undefined, "gone"],
+    ["notamWay", { flight: "t1", picks: {} }, undefined, "gone"],
     ["drawnAir", { ...flight, minutes: 60 }, undefined, "gone"],
     ["trip", { trip: "j1", picks: {}, air: {} }, undefined, "gone"],
     ["simbriefLink", { ...flight, now }, undefined, "gone"],

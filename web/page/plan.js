@@ -58,6 +58,7 @@ import { keepAircraft } from "./keep.js";
 import { fitNames, legAt, legsTable, markLeg, unnamed } from "./legs.js";
 import { loadLink } from "./loadsheet.js";
 import { MapPart } from "./map.js";
+import { notamsPart } from "./notams.js";
 import {
   away,
   classes,
@@ -194,6 +195,7 @@ class PlanPage {
       class: "runways",
       "data-part": "runways",
     });
+    this.notams = h("section", { class: "notams", "data-part": "notams" });
     this.sends = h("section", { class: "sends" }, !this.big && sendButton(app));
     // Kept, so that a pick moves the flight in it.
     this.envelope = h("div");
@@ -215,6 +217,7 @@ class PlanPage {
       this.legs,
       this.side,
       this.runways,
+      this.notams,
       this.sends,
     );
     this.#write();
@@ -492,6 +495,7 @@ class PlanPage {
     );
     fill(this.side, this.#sideParts());
     fill(this.runways, runwaysPart(app, flight, plan));
+    fill(this.notams, notamsPart(app, flight, plan));
   }
 
   updateTerrain() {

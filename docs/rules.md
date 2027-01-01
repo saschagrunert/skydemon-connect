@@ -932,6 +932,24 @@ A pasted route:
 23. An altitude, e.g. `N0110A045` or `TAU/N0110F065`, is that of the legs behind
     it, the first also that of those before. One in metres isn't read.
 
+NOTAMs:
+
+24. They are asked for along the legs, 5 NM to each side, and 5 NM around the
+    alternate: for what is left of today, in UTC, or for the whole days of a
+    flight on another day, seven at most. A departure that is over counts as
+    today's.
+25. None is left out but the lists of NOTAM numbers. Where EasyVFR says that
+    its answer isn't whole, or one can't be read, the page says that some are
+    missing.
+26. One stands with each of your airfields it names, else **On the way**.
+    Apart are those for IFR only, unless a part of your route is IFR, and those
+    that begin 1,000 ft or more above your highest altitude. Flight levels
+    count as altitudes.
+27. The triangle goes by the NOTAM's Q-code, not its text: `QFALC`, `QFAAU`
+    and `QFALV`, `QMRLC` and `QMRAU`, `QFULC` and `QFUAU`, `QRRCA` and
+    `QRDCA`, and all of `QRP` and `QRT` but those that end or cancel one. So a
+    runway closed only at night, or only one of two, has it, too.
+
 ## When the cockpit is set up
 
 <!-- shared/cockpit.js, power.js, set-again.js, setup-routes.js;
