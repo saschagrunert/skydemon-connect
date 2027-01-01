@@ -686,6 +686,7 @@ export function flightOf({
             id === planned[question] && !(lent && question === "aircraft"),
           plan: flight === flown(planned) && !lent,
           plain: plain ?? false,
+          marks: [],
         };
       },
     );
@@ -960,6 +961,54 @@ const HELPS = (ft, nm) => Math.round(4 + ft / 300 + nm / 10);
 /** Against it, and stronger up there. */
 const HINDERS = (ft) => Math.round(-6 - ft / 250);
 
+/** What there is to look at at the airfields, as Choice.marks has it. */
+export const MARKS = {
+  crosswind: {
+    kind: "warning",
+    words: ["crosswind at EDFE", "crosswind", "cross"],
+  },
+  dark: { kind: "known", words: ["lands after sunset", "in the dark", "dark"] },
+  short: { kind: "bad", words: ["EDKB too short", "too short", "rwy"] },
+};
+
+/** How much more of the wind is with the flight at each hour, kt. */
+const HOURLY = [-10, 0, 12, 5];
+
+/**
+ * A flight that can leave at four hours, the second as planned, each with a
+ * wind of its own and its marks: it has all five questions.
+ */
+export function leavingAt(marks = []) {
+  const [hours, flights] = [[], []];
+  for (const [i, more] of HOURLY.entries()) {
+    const flight = flightOf({
+      wind: (ft, nm) => HELPS(ft, nm) + more,
+      aircraft: ["D-EXXX", "D-EYYY"],
+      routes: { "via SGB": VIA_SGB, "via KOBLN": VIA_KOBLN },
+    });
+    flights.push(flight);
+    hours.push({
+      ...flight.choices("altitude", {}).find(({ plan }) => plan),
+      id: String(i),
+      name: `${13 + i}:00Z`,
+      short: `${13 + i}:00`,
+      plan: i === 1,
+      planned: i === 1,
+      marks: marks[i] ?? [],
+    });
+  }
+  const [, flight] = flights;
+  return {
+    ...flight,
+    planned: { ...flight.planned, departure: "1" },
+    questions: [...flight.questions, "departure"],
+    choices: (question, picks) =>
+      question === "departure"
+        ? hours
+        : flights[Number(picks.departure ?? 1)].choices(question, picks),
+  };
+}
+
 /** The same in the wind: with it, against it, calm, and too strong. */
 export const WINDY = {
   helped: flightOf({
@@ -1018,6 +1067,13 @@ export const WINDY = {
     currency: "GBP",
   }),
   storm: flightOf({ wind: () => -140, routes: { "via SGB": VIA_SGB } }),
+  // With all five questions, and something to look at at most hours.
+  hourly: leavingAt([
+    [MARKS.short, MARKS.crosswind, MARKS.dark],
+    [],
+    [MARKS.crosswind, MARKS.dark],
+    [MARKS.dark],
+  ]),
 };
 
 /** The points of a long way, each with a name by its number. */

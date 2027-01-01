@@ -2,8 +2,7 @@
 // group of buttons of which one is on, so the arrows go from one to the
 // next, and Tab past the group.
 
-/** @import { Question } from "../planner.d.ts" */
-/** @import { Frame, Scene } from "./types.d.ts" */
+/** @import { Asked, Frame, Scene } from "./types.d.ts" */
 
 import { clamp } from "./geometry.js";
 import { isTopDown } from "./options.js";
@@ -104,14 +103,12 @@ function keyedChoice(frame, scene, key, at, count) {
  * Listens to the control.
  *
  * @param {HTMLElement} ask
- * @param {(question: Question) => void} turn
+ * @param {(question: Asked) => void} turn
  */
 export function listenToControl(ask, turn) {
   /** @param {Element | null} button */
   const questionOf = (button) =>
-    /** @type {Question | null} */ (
-      button?.getAttribute("data-question") ?? null
-    );
+    /** @type {Asked | null} */ (button?.getAttribute("data-question") ?? null);
   ask.addEventListener("click", (event) => {
     const question = questionOf(closest(event, "button"));
     if (question) {

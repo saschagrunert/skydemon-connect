@@ -99,6 +99,7 @@ func calls() map[string]handler {
 
 		"plan":    plain((*Planner).plan),
 		"choices": plain((*Planner).choices),
+		"hours":   plain(large((*Planner).hours)),
 		"trip":    plain((*Planner).trip),
 
 		"windsRequest": plain((*Planner).windsRequest),

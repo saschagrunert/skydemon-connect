@@ -68,6 +68,14 @@
     white-space: normal;
   }
 
+  .leaves button {
+    color: inherit;
+  }
+
+  .leaves button > .time::after {
+    display: none;
+  }
+
   .leaves > .lands {
     position: static;
     width: auto;

@@ -1,8 +1,8 @@
 // What is shown: the choices of the question asked, the one picked, the
 // plan they are compared with, and what is wrong with one.
 
-/** @import { Choice, FuelUnit, Ground, PartialPicks, Question } from "../planner.d.ts" */
-/** @import { DrawnFlight, Money, Scene, Words } from "./types.d.ts" */
+/** @import { Choice, FuelUnit, Ground } from "../planner.d.ts" */
+/** @import { Asked, DrawnFlight, DrawnPicks, Money, Scene, Words } from "./types.d.ts" */
 /** @import { Marked } from "./words.js" */
 
 import { tenth } from "./geometry.js";
@@ -29,20 +29,31 @@ import {
   warning,
 } from "./words.js";
 
-/** @type {Record<Question, string>} */
+/** @type {Record<Asked, string>} */
 export const QUESTIONS = {
   altitude: "Altitude",
   power: "Power",
   route: "Route",
   aircraft: "Aircraft",
+  departure: "Departure",
 };
+
+/**
+ * The flight as planned beside what is picked: in the same wind, so at the same
+ * departure.
+ *
+ * @param {DrawnPicks} picks
+ * @returns {DrawnPicks}
+ */
+const asPlanned = ({ departure }) =>
+  departure === undefined ? {} : { departure };
 
 /**
  * The questions of a flight. One without a choice of anything is asked for
  * its altitude, the plan's.
  *
  * @param {DrawnFlight} flight
- * @returns {Question[]}
+ * @returns {Asked[]}
  */
 const questionsOf = (flight) =>
   flight.questions.length > 0 ? flight.questions : ["altitude"];
@@ -60,8 +71,8 @@ export const pickOf = (list, id) =>
 
 /**
  * @param {DrawnFlight} flight
- * @param {Question | undefined} asked
- * @param {PartialPicks} picks
+ * @param {Asked | undefined} asked
+ * @param {DrawnPicks} picks
  * @returns {Scene}
  */
 export function sceneOf(flight, asked, picks) {
@@ -74,7 +85,7 @@ export function sceneOf(flight, asked, picks) {
   // the others are compared with one of them, the same whichever is picked.
   const plan =
     own ??
-    flight.choices(question, {}).find((choice) => choice.plan) ??
+    flight.choices(question, asPlanned(picks)).find((choice) => choice.plan) ??
     list.find((choice) => choice.planned) ??
     list[0];
   const others = list.filter((choice) => choice !== pick);
@@ -83,7 +94,10 @@ export function sceneOf(flight, asked, picks) {
   }
   const inHours = isInHours(flight, picks);
   const money = moneyOf(flight, picks);
-  const { windOf } = flight;
+  // As soon as another departure is picked.
+  const windOf = questions.includes("departure")
+    ? pickOf(flight.choices("departure", picks), picks.departure).name
+    : flight.windOf;
   return {
     question,
     list,
@@ -104,8 +118,8 @@ export function sceneOf(flight, asked, picks) {
  * as all of them need, so that no pick moves the page below it.
  *
  * @param {DrawnFlight} flight
- * @param {PartialPicks} picks
- * @returns {{ question: Question, list: Choice[], picks: PartialPicks }[]}
+ * @param {DrawnPicks} picks
+ * @returns {{ question: Asked, list: Choice[], picks: DrawnPicks }[]}
  *   each with the picks it is of, as a scene has them
  */
 export function everyList(flight, picks) {
@@ -129,15 +143,26 @@ export function everyList(flight, picks) {
 }
 
 /**
+ * The lists of everyList as planned, and as picked.
+ *
+ * @param {DrawnFlight} flight
+ * @param {DrawnPicks} picks
+ */
+const bothLists = (flight, picks) => [
+  ...everyList(flight, asPlanned(picks)),
+  ...everyList(flight, picks),
+];
+
+/**
  * Whether the times of a flight are in hours: all of them or none, as two
  * forms beside each other can't be compared at a glance. One of less than an
  * hour among them keeps all in minutes.
  *
  * @param {DrawnFlight} flight
- * @param {PartialPicks} picks
+ * @param {DrawnPicks} picks
  */
 export function isInHours(flight, picks) {
-  const lists = [...everyList(flight, {}), ...everyList(flight, picks)];
+  const lists = bothLists(flight, picks);
   const times = [
     ...lists.flatMap(({ list }) => list.map((choice) => choice.minutes)),
     ...flight.routes.map(({ simbrief }) => simbrief?.minutes ?? null),
@@ -153,11 +178,11 @@ export const WHOLE_FROM = 100;
  * where none of its choices has one.
  *
  * @param {DrawnFlight} flight
- * @param {PartialPicks} picks
+ * @param {DrawnPicks} picks
  * @returns {Money | null}
  */
 export function moneyOf(flight, picks) {
-  const lists = [...everyList(flight, {}), ...everyList(flight, picks)];
+  const lists = bothLists(flight, picks);
   const costs = lists
     .flatMap(({ list }) => list.map(({ cost }) => cost))
     .filter((cost) => cost !== null);
@@ -332,7 +357,8 @@ const signOf = (more) => (more < 0 ? MINUS : more > 0 ? "+" : "±");
 export function besidePlanned(scene, choice, unit) {
   const { plan, inHours } = scene;
   const { minutes, trip } = choice;
-  if (choice.plan || plan.minutes === null || minutes === null) {
+  const isPlan = choice.plan || choice === plan;
+  if (isPlan || plan.minutes === null || minutes === null) {
     return {
       time: { words: shortClock(minutes ?? 0, inHours), isLess: false },
       fuel: { words: fuelText(trip ?? 0, unit), isLess: false },
@@ -546,14 +572,27 @@ export const balanceMark = ({ balance }) =>
  * @param {Words[]} words
  * @returns {Words}
  */
-const inOneLine = (words) => words.reduce((line, one) => rich`${line}, ${one}`);
+export const inOneLine = (words) =>
+  words.reduce((line, one) => rich`${line}, ${one}`);
+
+/** What stands before what there is to look at at an airfield. */
+const MARKS = { bad, warning, known };
+
+/**
+ * What there is to look at at the airfields of a choice, see Choice.marks.
+ *
+ * @param {Pick<Choice, "marks">} choice
+ * @returns {{ mark: Marked, forms: string[] }[]}
+ */
+export const marksOf = ({ marks }) =>
+  marks.map(({ kind, words }) => ({ mark: MARKS[kind], forms: words }));
 
 /**
  * The warnings of a choice in one line, longest first, none for a choice
  * that is right. A weight that is over by the same for all of a list isn't
  * said with each: the sentence says it. Nor is a balance, where that stands
- * alike for all. What is only to know of the fuel comes last. However short,
- * it says of several that there are.
+ * alike for all. What is only to know of the fuel or the airfields comes last.
+ * However short, it says of several that there are.
  *
  * @param {Choice} choice
  * @param {FuelUnit} unit
@@ -582,24 +621,29 @@ export function warningsOf(choice, unit, list, isBrief = false) {
       forms: isAlikeInBalance(choice, list) ? [] : balance,
     },
   ];
+  const marks = marksOf(choice);
   /** @type {{ mark: Marked, forms: string[] }[]} */
-  const wrong = all.filter(({ forms }) => forms.length > 0);
-  const doubts = doubtsBeside(choice, unit, list);
-  if (wrong.length === 0) {
-    return doubts.map(known);
-  }
+  const told = [
+    ...all,
+    ...marks,
+    { mark: known, forms: doubtsBeside(choice, unit, list) },
+  ].filter(({ forms }) => forms.length > 0);
   // One mark for all of them is that of the worst.
-  const worst = wrong.some(({ mark }) => mark === bad) ? bad : warning;
-  if (doubts.length > 0) {
-    wrong.push({ mark: known, forms: doubts });
+  const worst =
+    [bad, warning].find((one) => told.some(({ mark }) => mark === one)) ??
+    known;
+  // What is only to know last.
+  told.sort((a, b) => Number(a.mark === known) - Number(b.mark === known));
+  if (told.length === 0) {
+    return [];
   }
-  const [first, ...others] = wrong;
+  const [first, ...others] = told;
   if (others.length === 0) {
     return first.forms.map(first.mark);
   }
-  const shortest = wrong.map(({ forms }) => formAt(forms, Infinity));
+  const shortest = told.map(({ forms }) => formAt(forms, Infinity));
   return [
-    inOneLine(wrong.map(({ mark, forms }) => mark(forms[0]))),
+    inOneLine(told.map(({ mark, forms }) => mark(forms[0]))),
     inOneLine([
       first.mark(first.forms[0]),
       ...others.map(({ mark, forms }) => mark(forms[1])),
@@ -607,6 +651,7 @@ export function warningsOf(choice, unit, list, isBrief = false) {
     worst([first.forms[0], ...shortest.slice(1)].join(", ")),
     worst(shortest.join(", ")),
     worst(`${shortest[0]}, ${others.length} more`),
+    ...(marks.length > 0 ? [worst(`${shortest[0]} +${others.length}`)] : []),
   ];
 }
 

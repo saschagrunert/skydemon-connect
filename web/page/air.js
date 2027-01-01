@@ -248,6 +248,23 @@ export function windsRequest(app, flight, departure = null, isSame = false) {
   if (!app.planner) {
     throw new Error("no planner yet");
   }
+  return app.planner.ask("windsRequest", {
+    flight: flight.id,
+    departures: ownTimes(app, flight, departure, isSame),
+    now: Date.now(),
+  });
+}
+
+/**
+ * When the flights that leave together do so by the pilot, by Flight.id, as
+ * WindsRequestArg.departures has it.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {number | null} [departure] as windsRequest's
+ * @param {boolean} [isSame] as windsRequest's
+ */
+export function ownTimes(app, flight, departure = null, isSame = false) {
   const { list } = app.state;
   /** @type {Record<string, number>} */
   const departures = {};
@@ -263,11 +280,7 @@ export function windsRequest(app, flight, departure = null, isSame = false) {
       departures[id] = own;
     }
   }
-  return app.planner.ask("windsRequest", {
-    flight: flight.id,
-    departures,
-    now: Date.now(),
-  });
+  return departures;
 }
 
 /**
@@ -599,8 +612,8 @@ export function giveUp(app, { id }) {
  * Counts a forecast for all flights that were asked for together.
  *
  * @param {App} app
- * @param {Winds} winds
- * @param {WindsRequest} request
+ * @param {Pick<Winds, "id">} winds
+ * @param {Pick<WindsRequest, "departures">} request
  * @param {Flight} flight the one shown
  * @param {number | null} departure what the pilot wanted for it
  */
@@ -697,6 +710,23 @@ export function changeDeparture(app, flight, departure) {
   stopWind(REPLACED);
   count(app, winds, request, flight, departure);
   return true;
+}
+
+/**
+ * Counts the same forecast for other departures, for which it is there.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Record<string, number>} departures of all that leave together, by
+ *   Flight.id, as Hours.departures has them
+ */
+export function countAt(app, flight, departures) {
+  const { air } = app.flightState(flight.id);
+  if (air) {
+    stopWind(REPLACED);
+    const departure = departures[flight.id];
+    count(app, { id: air.winds }, { departures }, flight, departure);
+  }
 }
 
 /**

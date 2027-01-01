@@ -87,6 +87,20 @@
   white-space: nowrap;
 }
 
+.leaves button {
+  color: var(--sky);
+  white-space: inherit;
+}
+
+/* A finger has more of it than there is to see, mostly above, but not as far as
+   the middle of the name: below is the button of the forecast. */
+@media (pointer: coarse), (max-width: 44.99em) {
+  .leaves button {
+    padding-block: 16px 9px;
+    margin-block: -16px -9px;
+  }
+}
+
 .lands .sign {
   margin-left: 10px;
 }

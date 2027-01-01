@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { markOf, pickFor, picksOf, samePicks } from "../page/picks.js";
-import { CallError, Planner } from "../page/planner.js";
+import { CallError, Planner, ownPicks } from "../page/planner.js";
 
 const PLANNED = { altitude: "4500", power: "65", route: "r1", aircraft: "a1" };
 const flight = (id, planned = PLANNED) => ({ id, planned, title: id });
@@ -216,4 +216,84 @@ test("picks are the same whichever way they are said", () => {
   assert.deepEqual(picks, { altitude: "6500" });
   assert.ok(samePicks(picks, { altitude: "6500", power: undefined }));
   assert.ok(!samePicks(picks, {}));
+});
+
+/** What the departures of a flight are asked with. */
+const askedHours = (departure, goingOnKg = null) => ({
+  flight: "f",
+  picks: {},
+  fields: {},
+  goingOnKg,
+  air: { winds: "w1", departure },
+  departures: {},
+});
+
+test("the departures are asked for once until the next of them is past", (t) => {
+  const HOUR = 3600_000;
+  const start = Date.UTC(2026, 5, 20, 14);
+  t.mock.timers.enable({ apis: ["Date"], now: start - HOUR / 2 });
+  const go = goPart((name, { now }) => ({
+    choices: [0, 1, 2, 3]
+      .map((i) => ({ id: String(start + i * HOUR) }))
+      .filter(({ id }) => Number(id) >= now),
+    departures: {},
+  }));
+  const planner = new Planner(go);
+  const first = planner.hours(askedHours(start));
+  assert.equal(go.asked[0][1].now, Date.now());
+  assert.equal(planner.hours(askedHours(start)), first);
+  assert.equal(go.asked.length, 1);
+  planner.hours(askedHours(start, 990));
+  assert.equal(go.asked.length, 2);
+
+  t.mock.timers.setTime(start + 1);
+  const second = planner.hours(askedHours(start));
+  assert.equal(second.choices.length, 3);
+  assert.equal(planner.hours(askedHours(start)), second);
+  assert.deepEqual([go.asked.length, planner.hoursAnew], [3, 1]);
+});
+
+for (const name of ["report", "mine"]) {
+  test(`a ${name} leaves the departures as they are where it changes none`, (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: 1000 });
+    let marks = [];
+    const go = goPart((call) =>
+      call === "hours"
+        ? { choices: [{ id: "2000", marks }], departures: {} }
+        : {},
+    );
+    const planner = new Planner(go);
+    const first = planner.hours(askedHours(2000));
+    planner.ask(name, {});
+    assert.equal(planner.hours(askedHours(2000)), first);
+    assert.deepEqual([go.asked.length, planner.hoursAnew], [3, 0]);
+
+    marks = [{ kind: "warning", words: ["crosswind", "crosswind", "cross"] }];
+    planner.ask(name, { aircraft: 1 });
+    assert.deepEqual(planner.hours(askedHours(2000)).choices[0].marks, marks);
+    assert.equal(planner.hoursAnew, 1);
+
+    // Nothing of other files is left to compare with.
+    planner.ask("close", {});
+    assert.notEqual(planner.hours(askedHours(2000)), first);
+    assert.equal(planner.hoursAnew, 1);
+  });
+}
+
+test("the departure picked is the wind's, none of the Go part's picks", () => {
+  const go = goPart(() => ({ choices: [] }));
+  const air = { winds: "w1", departure: 1000 };
+  const picks = { altitude: "6500", departure: "2000" };
+  assert.deepEqual(ownPicks(picks), { altitude: "6500" });
+  const drawn = new Planner(go).drawn(flight("f"), air, "");
+  drawn.choices("altitude", picks);
+  drawn.air(picks, 30);
+  const later = { winds: "w1", departure: 2000 };
+  assert.deepEqual(
+    go.asked.map(([, arg]) => [arg.air, arg.picks]),
+    [
+      [later, { altitude: "6500" }],
+      [later, { altitude: "6500" }],
+    ],
+  );
 });

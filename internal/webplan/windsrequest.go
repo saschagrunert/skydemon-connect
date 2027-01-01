@@ -475,15 +475,7 @@ func (p *Planner) having(all []going, spots []spot) (*string, bool) {
 // that isn't in the order flown with it doesn't count, unless f leaves too
 // early without that, too.
 func (p *Planner) departures(f *flight, own map[string]int64, now time.Time) ([]going, error) {
-	stops := []stop{{Flight: f, Route: f.Routes[0]}}
-
-	for i := range p.trips {
-		if slices.Contains(p.trips[i].Head.Flights, f.Head.ID) {
-			stops = p.trips[i].Stops
-
-			break
-		}
-	}
+	stops := p.stopsWith(f)
 
 	set, inOrder, err := leaving(stops, f, own, now)
 	if err != nil || inOrder {
@@ -508,6 +500,17 @@ func (p *Planner) departures(f *flight, own map[string]int64, now time.Time) ([]
 	}
 
 	return set, nil
+}
+
+// stopsWith are the stops of f's trip, or f alone without one.
+func (p *Planner) stopsWith(f *flight) []stop {
+	for i := range p.trips {
+		if slices.Contains(p.trips[i].Head.Flights, f.Head.ID) {
+			return p.trips[i].Stops
+		}
+	}
+
+	return []stop{{Flight: f, Route: f.Routes[0]}}
 }
 
 // leaving are the departures of stops, each flight once, and whether f's own

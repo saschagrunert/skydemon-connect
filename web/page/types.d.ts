@@ -16,6 +16,7 @@ import type {
   ReportAsk,
   Winds,
 } from "../planner.d.ts";
+import type { Asked } from "../draw/types.d.ts";
 import type { Child } from "./dom.js";
 import type { Answer } from "./fetch.js";
 import type { Planner } from "./planner.js";
@@ -73,7 +74,7 @@ export interface Look {
 /** What the pilot did with a flight. */
 export interface FlightState {
   /** The question the drawing shows, null for its first. */
-  question: Question | null;
+  question: Asked | null;
   /** What is picked otherwise than planned, nothing else. */
   picks: PartialPicks;
   /**

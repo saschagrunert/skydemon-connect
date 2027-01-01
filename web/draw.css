@@ -703,9 +703,14 @@ path.fd-was {
   padding: 0 4px;
   border-radius: 10px;
 }
-/* Names that don't fit are cut, each in as much room. */
+/* Names that don't fit are cut, each in as much room, but not the questions. */
 .fd-questions.fd-tight button {
-  min-width: 0;
+  padding: 0 2px;
+}
+.fd-questions.fd-tight i {
+  width: 0;
+  min-width: calc(100% - 0.15em);
+  margin: 0 0.075em;
 }
 /* The frame belongs to the button: 44 px for a finger. */
 .fd-questions button::before {

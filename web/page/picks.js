@@ -135,7 +135,7 @@ export function unpick(app, flight) {
  * @param {FlightState} did
  * @returns {FieldPicks}
  */
-function fieldPicks({ from, to, routes, planned }, { picks, fields }) {
+export function fieldPicks({ from, to, routes, planned }, { picks, fields }) {
   const id = picks.route ?? planned.route;
   const route = routes.find((one) => one.id === id) ?? routes[0];
   /**

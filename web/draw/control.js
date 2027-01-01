@@ -2,8 +2,8 @@
 // for it, and the way to one more file to compare with. It is HTML, which
 // lays out and cuts its words by itself.
 
-/** @import { Choice, Question } from "../planner.d.ts" */
-/** @import { Frame } from "./types.d.ts" */
+/** @import { Choice } from "../planner.d.ts" */
+/** @import { Asked, Frame } from "./types.d.ts" */
 
 import { QUESTIONS } from "./scene.js";
 import { html, widthOf } from "./svg.js";
@@ -13,9 +13,9 @@ const ADD = ["Add a route", "or aircraft"];
 /**
  * The buttons of the control, the questions in a group of their own.
  *
- * @param {{ question: Question, pick: Choice }[]} picks what is picked for
+ * @param {{ question: Asked, pick: Choice }[]} picks what is picked for
  *   each question
- * @param {Question} asked
+ * @param {Asked} asked
  * @param {((label: string) => HTMLElement)} [adds] makes the field that
  *   opens another file, where one can be added, see Options
  */
