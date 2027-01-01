@@ -143,7 +143,7 @@ browserTest(
     // What it needs is known all the same, and so the pilot can say it.
     assert.match(
       await allOf(page.locator(".card.oil")),
-      /^Fuel Change the fuel 37\.1 L needed Nobody knows what is in the tanks\. Taxi 8\.0 L .* Minimum 37\.1 L$/,
+      /^Fuel Change the fuel 37\.1 L needed Nobody knows what is in the tanks\. Taxi 8\.0 L .* Minimum 37\.1 L Alternates nearby EDDF /,
     );
     assert.match(
       await textOf(page.locator(".legs tbody tr").last()),

@@ -899,6 +899,7 @@ type Plan struct {
 	Loading    *Loading        `json:"loading"`
 	Balance    *Balance        `json:"balance"`
 	Fields     []PlanField     `json:"fields"`
+	Nearby     []Nearby        `json:"nearby"`
 	Asks       []ReportAsk     `json:"asks"`
 	Known      distances.Known `json:"known"`
 	// CrossLimitKt is OwnOf.CrossLimitKt of the aircraft.
@@ -963,6 +964,25 @@ type PlanField struct {
 	CrossForATime *WorseWind `json:"crossForATime"`
 	TempBy        string     `json:"tempBy"`
 	Sky           FieldSky   `json:"sky"`
+}
+
+// Nearby is an airfield to go on to from the destination of a flight without an
+// alternate.
+type Nearby struct {
+	Airfield Airfield `json:"airfield"`
+	NM       float64  `json:"nm"`
+	Track    int      `json:"track"`
+	Minutes  int      `json:"minutes"`
+	Fuel     float64  `json:"fuel"`
+	Wind     bool     `json:"wind"`
+	// Spare, Left and LeftMin are nil where nobody knows them.
+	Spare   *float64 `json:"spare"`
+	Left    *float64 `json:"left"`
+	LeftMin *int     `json:"leftMin"`
+	// LeftM is nil for an aircraft without figures.
+	LeftM   *int `json:"leftM"`
+	LengthM int  `json:"lengthM"`
+	Tight   bool `json:"tight"`
 }
 
 // SkyState is whether there is something to look at in the weather of an

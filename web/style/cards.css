@@ -379,6 +379,74 @@
   margin-top: 8px;
 }
 
+/* The airfields near the destination, beside each other where they have room. */
+.near {
+  margin-top: 14px;
+}
+
+.near h3 {
+  font-size: var(--t5);
+}
+
+.near .fine {
+  margin-top: 8px;
+}
+
+.nearby {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr));
+  gap: 6px 4px;
+  margin-top: 6px;
+}
+
+/* Each figure is as high as those beside it, also below a name of more lines. */
+.nearby li {
+  display: grid;
+  grid-row: span 5;
+  grid-template-rows: subgrid;
+  row-gap: 0;
+  min-width: 0;
+  padding: 6px 6px 7px;
+  border-radius: 8px;
+  background: var(--tonal);
+  color: var(--pale);
+  font-size: var(--t6);
+  line-height: 1.5;
+}
+
+.nearby li > * {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.nearby b {
+  color: var(--ink);
+  font-size: var(--t5);
+}
+
+.nearby .called {
+  display: block;
+  color: var(--dim);
+  line-height: 1.25;
+  white-space: normal;
+  hyphens: auto;
+  overflow-wrap: anywhere;
+}
+
+.nearby svg,
+.nearby .dot {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  margin: 0;
+}
+
+.nearby .pointer {
+  fill: var(--way);
+}
+
 @media (min-width: 45em) {
   .cards {
     display: grid;
