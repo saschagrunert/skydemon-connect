@@ -286,7 +286,7 @@ func (p *Planner) fieldOf(
 	out := PlanField{
 		Role: role, Airfield: *field, Code: "", TempC: nil, QNH: nil, Hint: "", Dry: false,
 		Air: air.told(), Course: nil, Best: "", CrossGustKt: nil, OverCross: nil,
-		At: nil, METAR: nil, TAF: nil, Counted: nil, Worse: nil, ForATime: nil,
+		At: nil, METAR: nil, TAF: nil, Counted: nil, Changes: "", Worse: nil, ForATime: nil,
 		CrossForATime: nil, TempBy: "", Sky: FieldSky{},
 	}
 	if field.Coded {

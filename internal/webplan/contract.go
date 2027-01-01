@@ -1114,6 +1114,7 @@ type PlanField struct {
 	TAF   *FieldReport `json:"taf"`
 	// Counted is one for each of Sums.Ends, too.
 	Counted  []CountedWind `json:"counted"`
+	Changes  string        `json:"changes"`
 	Worse    *WorseWind    `json:"worse"`
 	ForATime *WorseWind    `json:"forATime"`
 	// CrossForATime is that for the crosswind.

@@ -54,6 +54,8 @@ type blows struct {
 	Between *[2]int
 	// By is its name beside the compass, and Whose that in a sentence.
 	By, Whose string
+	// Becomes is by when a TAF's wind has become it, zero for another one.
+	Becomes time.Time
 }
 
 // worst is the weather that counts at an airfield.
@@ -92,7 +94,7 @@ func worstOf(air *airfieldAir, reports *fieldReports) *worst {
 
 	out.Winds = []blows{{
 		Wind: *air.Wind, Any: false, Kt: air.Wind.Kt, Gust: air.gustKt(),
-		Between: nil, By: air.Of.Name, Whose: air.Of.Name,
+		Between: nil, By: air.Of.Name, Whose: air.Of.Name, Becomes: time.Time{},
 	}}
 
 	if out.TAF != nil {
@@ -108,8 +110,15 @@ func worstOf(air *airfieldAir, reports *fieldReports) *worst {
 }
 
 func (w *worst) addTAF(name string) {
-	for _, one := range w.TAF.winds() {
-		w.Winds = append(w.Winds, blowsOf(one, name, "the TAF")...)
+	if w.TAF.Steady != nil {
+		w.Winds = append(w.Winds, blowsOf(w.TAF.Steady.Wind, name, "the TAF")...)
+	}
+
+	for _, part := range w.TAF.Becoming {
+		for _, one := range blowsOf(part.Says.Wind, name, "the TAF") {
+			one.Becomes = part.To
+			w.Winds = append(w.Winds, one)
+		}
 	}
 
 	for _, one := range w.TAF.AtTimes {
@@ -132,6 +141,7 @@ func blowsOf(one *blowing, name, whose string) []blows {
 		Between: one.Between,
 		By:      name,
 		Whose:   whose,
+		Becomes: time.Time{},
 	}}
 }
 
@@ -221,6 +231,7 @@ func (w *worst) hint(model string) string {
 // ask.
 func (w *worst) told(out *PlanField, ask *distances.Field, figures *craftFigures) {
 	out.Counted, out.CrossGustKt = w.counted(out.Sums.Ends)
+	out.Changes = w.changes(out.Sums.Ends)
 	w.toldCross(out, figures.CrossLimitKt)
 
 	if len(w.Winds) == 0 || len(out.Sums.Ends) == 0 {
@@ -280,6 +291,30 @@ func (w *worst) counted(ends []distances.EndSums) ([]CountedWind, []*int) {
 	}
 
 	return all, across
+}
+
+// changes is what is said where the TAF's wind changes meanwhile, and another
+// runway counts that before or after it than the one taken: "" for nothing.
+func (w *worst) changes(ends []distances.EndSums) string {
+	if len(w.Winds) == 0 || len(ends) == 0 {
+		return ""
+	}
+
+	taken := w.on(ends[0].Course)
+
+	for i := range ends {
+		was, next := taken, w.on(ends[i].Course)
+		if next.Becomes.IsZero() {
+			was, next = next, was
+		}
+
+		if was.By == next.By && was.Becomes.IsZero() && !next.Becomes.IsZero() {
+			return "Changes from " + was.text() + " to " + next.text() +
+				" by " + next.Becomes.Format(clockLayout)
+		}
+	}
+
+	return ""
 }
 
 // across is the crosswind that b is on a runway, and that in its gusts, nil for
@@ -480,13 +515,25 @@ func (b *blows) of() string {
 		return "the calm of " + b.Whose
 	}
 
+	return b.Whose + "'s " + b.text()
+}
+
+// text is b alone, e.g. "270° 12 kt".
+func (b *blows) text() string {
+	switch {
+	case b.Kt == 0:
+		return "calm"
+	case b.Any:
+		return knots(b.Kt) + " from any side"
+	}
+
 	// To ten degrees, as the page has a wind.
 	deg := (b.Wind.Deg + tenDegrees/2) / tenDegrees * tenDegrees % position.FullCircle
 	if deg == 0 {
 		deg = position.FullCircle
 	}
 
-	return b.Whose + "'s " + degreesOfWind(deg) + nbsp + knots(b.Kt)
+	return degreesOfWind(deg) + nbsp + knots(b.Kt)
 }
 
 // worseThan is what is said of a runway that needs more than in the model's

@@ -6,11 +6,9 @@
 
 /** @import { CountedWind, EndSums, PlanField } from "../planner.d.ts" */
 
-import { fromText } from "../draw/words.js";
 import { h, s } from "./dom.js";
 import { classes } from "./parts.js";
-import { anySide, gustWords, isTail } from "./runwaywords.js";
-import { number } from "./text.js";
+import { anySide, blowText, gustWords, isTail } from "./runwaywords.js";
 
 /** Its middle, and how far from there its ring is, px. */
 const [X, Y, RING] = [36, 41, 29];
@@ -102,7 +100,7 @@ export const galePart = (wind) =>
         ? "Calm"
         : wind.from === null
           ? anySide(wind)
-          : `${fromText(wind.from)} ${number(wind.kt)}\u00a0kt`,
+          : blowText(wind.from, wind.kt),
     ),
     gustWords(wind),
     // Wider than a space, and gone where the line breaks.

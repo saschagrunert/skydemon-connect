@@ -505,8 +505,9 @@ airport within 30 NM. **A tap on them** opens the texts as sent.
 
 **The worst counts.** Of the forecast, the TAF and the METAR each runway takes
 the wind that is worst for it, and of the METAR also a higher temperature or a
-lower pressure. Beside the compass stands whose wind it is, e.g. `TAF EDDF`. A
-station [too far off](rules.md#the-web-planner) or too much higher or lower is
+lower pressure. Beside the compass stands whose wind it is, e.g. `TAF EDDF`.
+While the TAF's wind turns around, both directions of a runway can have a
+tailwind: its sheet says from what to what it changes. A station [too far off](rules.md#the-web-planner) or too much higher or lower is
 shown, but `not counted`, and so is what is only for a time.
 
 The time, the fuel and the altitudes go by the forecast alone. METARs and TAFs

@@ -234,7 +234,7 @@ windTest(
     const rows = pane.locator(".strip-of");
     assert.match(
       await textOf(rows.filter({ hasText: "08" }).first()),
-      /12 kt tailwind.*, ICON-D2/,
+      /12 kt tailwind, .*in 270° 12 kt ICON-D2/,
     );
     assert.doesNotMatch(
       await textOf(rows.filter({ hasText: "26L" })),
@@ -243,6 +243,50 @@ windTest(
     assert.match(
       await textOf(pane),
       /Each runway counts the worst of ICON-D2, the TAF and a METAR of about that time\./,
+    );
+  },
+);
+
+windTest(
+  "the runways tell of a wind that turns around meanwhile",
+  PHONE,
+  async ({ page, sky }) => {
+    sky.answer = windOf(always(200, 5));
+    await addAll(
+      page,
+      {
+        "taf EDDK":
+          "TAF EDDK 201100Z 2012/2118 14014KT CAVOK BECMG 2013/2016 26020G30KT",
+      },
+      sky,
+    );
+    await tap(page, "runway-from");
+    const pane = sheet(page);
+    const row = (name) => pane.locator(`.strip-of:has([value="${name}"])`);
+    await row("11").click();
+    assert.match(
+      await textOf(pane),
+      / 260° 20 kt, gusts 30 TAF EDDK Changes from 140° 14 kt to 260° 20 kt by 16:00Z Runway 11\. You picked it\./,
+    );
+    // WebKit leaves out the space where a line breaks.
+    assert.match(
+      await textOf(row("11")),
+      /17 kt tailwind, ?10 from the right, 15 in gusts(?!, ?in )/,
+    );
+    assert.match(
+      await textOf(row("29")),
+      /12 kt tailwind, ?7 from the left, ?in 140° 14 kt(?! TAF)/,
+    );
+
+    // The other way round it is the same change.
+    await row("29").click();
+    assert.match(
+      await textOf(pane),
+      / 140° 14 kt TAF EDDK Changes from 140° 14 kt to 260° 20 kt by 16:00Z Runway 29\./,
+    );
+    assert.match(
+      await textOf(row("11")),
+      /15 in gusts, ?in 260° 20 kt(?! TAF)/,
     );
   },
 );
@@ -356,7 +400,7 @@ windTest(
     sky.answer = windOf(always(290, 8));
     const metar = "EDDK 201320Z VRB03G16KT 9999 FEW042 15/08 Q1018";
     await addAll(page, { "metar EDDK": metar }, sky);
-    const row = sheet(page).locator(".strip-of").filter({ hasText: "29" });
+    const row = sheet(page).locator(".strip-of:has([value='29'])");
     await tap(page, "runway-from");
     assert.match(await textOf(row), / 3 kt from any side [\d,]+ m left/);
     await close(page);

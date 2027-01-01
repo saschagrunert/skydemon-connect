@@ -203,6 +203,53 @@ func TestWorst(t *testing.T) {
 	}
 }
 
+// While the TAF's wind changes, the runways may not count the same one of it.
+func TestWorstChanges(t *testing.T) {
+	t.Parallel()
+
+	const turning = "14014KT BECMG 2013/2016 26020G30KT"
+
+	p := openedPlanner(t, opening{Name: exampleFile, With: nil})
+	when := june20(14, 0)
+	isa := func(deg, kt int) *airfieldAir { return airOf(deg, kt, 15, 1018) }
+
+	for _, tc := range []struct {
+		why, pick string
+		air       *airfieldAir
+		metar     string
+		taf       string
+		want      string
+	}{
+		{
+			"turning around", "11", isa(200, 5), "", turning,
+			"Changes from 140° 14 kt to 260° 20 kt by 16:00Z",
+		},
+		{
+			"turning around, the other runway", "29", isa(200, 5), "", turning,
+			"Changes from 140° 14 kt to 260° 20 kt by 16:00Z",
+		},
+		{
+			"from any side", "29", isa(290, 10), "", "VRB03KT BECMG 2013/2016 26020KT",
+			"Changes from 3 kt from any side to 260° 20 kt by 16:00Z",
+		},
+		{
+			"from a calm", "29", isa(290, 10), "", "00000KT BECMG 2013/2016 26020KT",
+			"Changes from calm to 260° 20 kt by 16:00Z",
+		},
+		{"the same for both", "29", isa(20, 30), "", "29010KT BECMG 2013/2016 20010KT", ""},
+		{"not yet", "29", isa(200, 5), "", "14014KT BECMG 2015/2016 26020KT", ""},
+		{"only for a time", "29", isa(200, 5), "", "14014KT TEMPO 2013/2016 26020KT", ""},
+		{"of two sources", "29", isa(260, 20), "14014KT 15/ Q1018", "", ""},
+		{"without any wind", "29", nil, "", turning, ""},
+	} {
+		got := fieldIn(t, p, RoleFrom, &FieldPick{End: tc.pick}, tc.air,
+			reportsOf(t, when, "201350Z", tc.metar, tc.taf))
+		if text := spaced(got.Changes); text != tc.want {
+			t.Errorf("%s: %q, not %q", tc.why, text, tc.want)
+		}
+	}
+}
+
 // countedText is what a field tells of its runway, see TestWorst.
 func countedText(f *PlanField) string {
 	end := &f.Sums.Ends[0]

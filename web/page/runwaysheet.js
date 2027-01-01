@@ -42,6 +42,7 @@ import {
   m,
   needed,
   otherCross,
+  otherWind,
   runwayName,
   sentence,
   tailDot,
@@ -261,7 +262,13 @@ function airPart(field, lead) {
         "div",
         { class: "aired" },
         compass(field, wind),
-        h("div", null, galePart(wind), lead),
+        h(
+          "div",
+          null,
+          galePart(wind),
+          field.changes && h("p", { class: "note" }, field.changes),
+          lead,
+        ),
       )
     : lead;
 }
@@ -352,7 +359,6 @@ function endRow(field, end, isTaken, act) {
   const { role, best } = field;
   const { name, own, lengthM, thresholdM, availableM, surface } = end;
   const { needM, verdict } = end;
-  const by = windAt(field, end)?.by;
   const over = h("span", { class: "sr" }, ", over your limit for crosswind");
   const other = otherCross(field, end, over);
   const isNamed = name !== "" && name !== "yours";
@@ -390,8 +396,7 @@ function endRow(field, end, isTaken, act) {
         null,
         tailDot(end),
         windWords(field, end, over),
-        // Of another one than beside the compass.
-        by !== windAt(field)?.by && [", ", nb(by ?? "")],
+        otherWind(field, end),
       ),
       other && h("small", null, other),
     ),

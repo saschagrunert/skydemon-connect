@@ -2053,6 +2053,12 @@ export interface PlanField {
    * model's isn't known.
    */
   counted: CountedWind[];
+  /**
+   * What to say beside all runways where the TAF's wind changes meanwhile, and
+   * they don't count the same one of it: "Changes from 140° 14 kt to 260° 20 kt
+   * by 03:00Z", else "".
+   */
+  changes: string;
   /** What to say of the runway taken where a report's wind counts there. */
   worse: WorseWind | null;
   /**
