@@ -22,6 +22,7 @@ import {
 import { crosses, meets, spread } from "../draw/geometry.js";
 import {
   bestAt,
+  besidePlanned,
   costText,
   differenceText,
   factsOf,
@@ -50,7 +51,15 @@ import {
   shiftWords,
   shortClock,
 } from "../draw/words.js";
-import { AIRCRAFT, EXTREMES, FLIGHTS, WINDY, flightOf } from "./flights.js";
+import {
+  AIRCRAFT,
+  EXTREMES,
+  FLIGHTS,
+  MARKS,
+  WINDY,
+  flightOf,
+  leavingAt,
+} from "./flights.js";
 
 const ALL = { ...FLIGHTS, ...EXTREMES, ...WINDY };
 const { vfr } = FLIGHTS;
@@ -965,6 +974,76 @@ test("a choice with two faults tells of both, however little room it has", () =>
     "short, over, aft",
     "short, 2 more",
   ]);
+});
+
+const { crosswind: CROSS, dark: DARK, short: SHORT } = MARKS;
+
+test("the departures are compared as what else is picked", () => {
+  const flight = leavingAt();
+  assert.equal(
+    sentence(flight, "departure"),
+    "15:00Z is quickest and burns least: 3 min and 1.0 L less than planned",
+  );
+  assert.equal(
+    sentence(flight, "departure", { departure: "2" }),
+    "15:00Z: 1.0 L and 3 min less than planned",
+  );
+  // The other questions are of the wind then, and say which that is.
+  const { windOf } = sceneOf(flight, "altitude", { departure: "3" });
+  assert.equal(windOf, "16:00Z");
+  assert.equal(sceneOf(flight, "altitude", {}).windOf, "14:00Z");
+});
+
+test("without a departure of its own the flight is compared with one", () => {
+  const flight = leavingAt();
+  for (const hour of flight.choices("departure", {})) {
+    Object.assign(hour, { plan: false, planned: false });
+  }
+  const scene = sceneOf(flight, "departure", { departure: "2" });
+  const of = (choice) => {
+    const { time, fuel } = besidePlanned(scene, choice, "L");
+    return [time.words, fuel.words];
+  };
+  const [first, , third] = scene.list;
+  assert.equal(scene.plan, first);
+  assert.deepEqual(of(first), ["38 min", fuelText(first.trip, "L")]);
+  assert.deepEqual(of(third), ["−6 min", "−2.1 L"]);
+});
+
+test("a departure says what there is to look at at the airfields", () => {
+  const flight = leavingAt([[], [], [CROSS, DARK], [DARK, SHORT]]);
+  const { list } = sceneOf(flight, "departure", {});
+  const [fine, , windy, short] = list.map((one) =>
+    warningsOf(one, "L", list).map((words) => plain(words)),
+  );
+  assert.deepEqual(fine, []);
+  assert.deepEqual(windy, [
+    "crosswind at EDFE, lands after sunset",
+    "crosswind at EDFE, in the dark",
+    "crosswind at EDFE, dark",
+    "cross, dark",
+    "cross, 1 more",
+    "cross +1",
+  ]);
+  // What is only to know comes last.
+  assert.equal(short[0], "EDKB too short, lands after sunset");
+  assert.deepEqual(
+    sentenceOf(
+      flight,
+      sceneOf(flight, "departure", { departure: "2" }),
+      {},
+    ).map((words) => plain(words)),
+    [
+      "Crosswind at EDFE, lands after sunset",
+      "Crosswind, in the dark",
+      "Cross, dark",
+    ],
+  );
+  const scene = sceneOf(flight, "departure", {});
+  assert.match(
+    spokenChoice(scene, list[2], "L"),
+    /^15:00Z, .*crosswind at EDFE, lands after sunset/,
+  );
 });
 
 test("the times of a flight have one form", () => {

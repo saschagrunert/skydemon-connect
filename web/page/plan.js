@@ -10,14 +10,13 @@
  *   Choice,
  *   Flight,
  *   Note,
- *   PartialPicks,
  *   Plan,
  *   PlanPoint,
  *   Question,
  *   TripTotals,
  * } from "../planner.d.ts"
  */
-/** @import { Drawing, DrawnFlight, Money, Place } from "../draw/types.d.ts" */
+/** @import { Asked, Drawing, DrawnFlight, DrawnPicks, Money, Place } from "../draw/types.d.ts" */
 /** @import { App, View } from "./types.d.ts" */
 /** @import { Child } from "./dom.js" */
 /** @import { Planner } from "./planner.js" */
@@ -54,6 +53,7 @@ import {
   openSaved,
   savedAs,
 } from "./handover.js";
+import { hoursOf, leaveAt } from "./hours.js";
 import { keepAircraft } from "./keep.js";
 import { fitNames, legAt, legsTable, markLeg, unnamed } from "./legs.js";
 import { loadLink } from "./loadsheet.js";
@@ -72,7 +72,7 @@ import {
   tick,
 } from "./parts.js";
 import { askReports, leaveReports, watchReports } from "./reports.js";
-import { OPEN_METEO, fitSky, windPart } from "./windsheet.js";
+import { OPEN_METEO, fitSky, openDeparture, windPart } from "./windsheet.js";
 import { USUAL_CREDIT, creditWords } from "./windwords.js";
 import {
   aircraftOf,
@@ -80,6 +80,7 @@ import {
   craftOf,
   departureOf,
   landingOf,
+  laterIn,
   flightOf,
   isCounted,
   pickedName,
@@ -88,7 +89,7 @@ import {
   picksOf,
   unpick,
 } from "./picks.js";
-import { CallError, QUESTIONS } from "./planner.js";
+import { CallError, QUESTIONS, ownPicks } from "./planner.js";
 import { unpickPower } from "./powers.js";
 import { changeLink } from "./routesheet.js";
 import { fitRunways, runwaysLine, runwaysPart } from "./runways.js";
@@ -147,6 +148,9 @@ export function planView(app) {
   };
 }
 
+/** What a flight without a question is asked for, as the drawing has it. */
+const ALTITUDE = /** @type {Question[]} */ (["altitude"]);
+
 class PlanPage {
   /** The drawing, null until the page is there to draw in. */
   #drawing = /** @type {Drawing | null} */ (null);
@@ -156,6 +160,8 @@ class PlanPage {
   #gravity = /** @type {ReturnType<typeof mountGravity> | null} */ (null);
   /** The wind it has. */
   #air = /** @type {Air | null} */ (null);
+  /** Which version of the departures to compare it has, see Planner.hours. */
+  #hoursAnew = 0;
   /** The figures of its trip, null for a flight alone. */
   #totals = /** @type {TripTotals | null} */ (null);
   /** Ends what sees the page change its width, e.g. as a tablet is turned. */
@@ -244,10 +250,43 @@ class PlanPage {
 
   /**
    * What is picked, as the drawing takes it: an altitude this route has as
-   * its own, or can't be moved to, is still a pick for the other routes.
+   * its own, or can't be moved to, is still a pick for the other routes. The
+   * departure is the one counted.
    */
   get picks() {
-    return { ...this.plan.picks, ...this.did.picks };
+    const departure = this.did.air?.departure.toString();
+    return { ...this.plan.picks, ...this.did.picks, departure };
+  }
+
+  /**
+   * The departures to compare, null in still air.
+   *
+   * @param {DrawnPicks} picks
+   */
+  #hours(picks) {
+    const { app, flight } = this;
+    const { route = flight.planned.route } = picks;
+    const later = laterIn(this.#totals, flight.id, route);
+    return hoursOf(app, flight, ownPicks(picks), later?.takeoffKg ?? null);
+  }
+
+  /**
+   * Picks a choice of the drawing's.
+   *
+   * @param {Asked} question
+   * @param {string} id Choice.id
+   */
+  #pick(question, id) {
+    if (question !== "departure") {
+      this.app.pick(question, id);
+    } else if (leaveAt(this.app, this.flight, this.#hours(this.picks), id)) {
+      // The drawing has it in that air already, see DrawnPicks.
+      this.#air = this.did.air;
+    } else {
+      this.#drawn = "";
+      return;
+    }
+    this.#drawn = this.#key();
   }
 
   /** Draws the flight, once there is a place to draw in. */
@@ -262,8 +301,7 @@ class PlanPage {
       // The drawing has it by now, and the rest of the page takes longer
       // than that: it follows once the pick is seen.
       onPick: (question, id) => {
-        this.app.pick(question, id);
-        this.#drawn = this.#key();
+        this.#pick(question, id);
         this.app.drawSoon();
       },
       onQuestion: (question) => {
@@ -324,8 +362,23 @@ class PlanPage {
     const { air } = this.did;
     this.#air = air;
     this.#costs = this.#rates();
+    const counted = planner.drawn(flight, air, this.app.currency);
+    const hours = (isCounted(this.plan) && this.#hours(this.picks)) || null;
+    // Once they are asked for, as that is when they are found to be others.
+    this.#hoursAnew = planner.hoursAnew;
+    /** @type {(questions: Question[]) => Asked[]} */
+    const withHours = (questions) =>
+      hours && hours.choices.length > 1
+        ? [...(questions.length > 0 ? questions : ALTITUDE), "departure"]
+        : questions;
+    /** @type {DrawnFlight} */
     const drawn = {
-      ...planner.drawn(flight, air, this.app.currency),
+      ...counted,
+      questions: withHours(flight.questions),
+      choices: (question, picks) =>
+        question === "departure"
+          ? ((this.#hours(picks) ?? hours)?.choices ?? [])
+          : counted.choices(question, picks),
       ceilings: () => {
         const ceilings = this.#ceilings();
         this.#capped = JSON.stringify(ceilings);
@@ -345,14 +398,16 @@ class PlanPage {
     return {
       ...drawn,
       known: true,
-      questions: QUESTIONS.filter(
-        (one) =>
-          flight.questions.includes(one) || (one === "power" && hasPower),
+      questions: withHours(
+        QUESTIONS.filter(
+          (one) =>
+            flight.questions.includes(one) || (one === "power" && hasPower),
+        ),
       ),
       choices: (question, picks) => {
         // The drawing also asks without picks, for what to compare with.
         const all = { aircraft: this.plan.picks.aircraft, ...picks };
-        const list = planner.choices(flight, question, all, air);
+        const list = drawn.choices(question, all);
         // The planned route's row is the one marked, whichever is picked.
         const there = { ...all, route: flight.planned.route };
         const isPlan = QUESTIONS.every((one) => {
@@ -363,14 +418,15 @@ class PlanPage {
             (asked ?? planned) === planned ||
             // Of one it doesn't have, as an altitude of another route.
             (one !== "route" &&
-              pickOf(planner.choices(flight, one, there, air), asked).id ===
-                planned)
+              pickOf(drawn.choices(one, there), asked).id === planned)
           );
         });
-        return isPlan && question !== "aircraft" ? withPlan(list) : list;
+        // Nor is a departure planned in it, as no route is of it.
+        return isPlan && question !== "aircraft" && question !== "departure"
+          ? withPlan(list)
+          : list;
       },
-      air: (picks, minutes) =>
-        planner.air(flight, { aircraft, ...picks }, minutes, air),
+      air: (picks, minutes) => drawn.air({ aircraft, ...picks }, minutes),
     };
   }
 
@@ -383,6 +439,7 @@ class PlanPage {
       this.did.air !== this.#air ||
       this.#rates() !== this.#costs;
     const wasCounted = isCounted(this.plan);
+    const before = this.#hoursAnew;
     this.flight = flight;
     this.plan = this.#planned();
     if (app.room.big !== this.big || isCounted(this.plan) !== wasCounted) {
@@ -390,10 +447,11 @@ class PlanPage {
     }
     this.#write();
     const key = this.#key();
-    if (this.#drawing && app.planner && (isOther || key !== this.#drawn)) {
+    const isAnew = isOther || this.#hoursAnew !== before;
+    if (this.#drawing && app.planner && (isAnew || key !== this.#drawn)) {
       this.#drawn = key;
       this.#drawing.update({
-        flight: isOther ? this.#drawnFlight(app.planner) : undefined,
+        flight: isAnew ? this.#drawnFlight(app.planner) : undefined,
         question: this.did.question ?? undefined,
         picks: this.picks,
       });
@@ -871,9 +929,7 @@ function departureWords(app, flight, plan) {
   const now = Date.now();
   const [when, hour] = zuluOfDay(at, now).split(", ");
   const lands = landingOf(app, flight, plan);
-  return h(
-    "p",
-    { class: "leaves" },
+  const words = [
     isOfSimBrief(flight, plan)
       ? [
           h("span", { class: "called" }, "Off blocks"),
@@ -882,8 +938,28 @@ function departureWords(app, flight, plan) {
           "\u00a0",
         ]
       : [sign("takeoff"), h("span", { class: "sr" }, "Takeoff\u00a0")],
-    when,
-    hour && h("span", { class: "hour" }, `, ${hour}`),
+    h(
+      "span",
+      { class: "time" },
+      when,
+      hour && h("span", { class: "hour" }, `, ${hour}`),
+    ),
+  ];
+  return h(
+    "p",
+    { class: "leaves" },
+    isCounted(plan)
+      ? h(
+          "button",
+          {
+            type: "button",
+            "data-do": "leaves",
+            "aria-haspopup": "dialog",
+            onclick: () => openDeparture(app),
+          },
+          words,
+        )
+      : words,
     lands !== null && landingPart(zuluAfter(lands, at, now)),
   );
 }
@@ -1426,10 +1502,14 @@ function uncheckedBalance(app, flight, plan) {
   if (plan.balance?.state === "unknown" || isBlown(plan.flown)) {
     return "balance";
   }
-  // As the drawing has it, see sceneOf.
+  // As the drawing has it, see sceneOf: in still air no departure is asked for.
+  const { question: asked, air } = app.flightState(flight.id);
   const question =
-    app.flightState(flight.id).question ?? flight.questions[0] ?? null;
-  if (!planner || !question || !isCounted(plan)) {
+    (asked === "departure" && !air ? null : asked) ??
+    flight.questions[0] ??
+    null;
+  // At another time it is as balanced.
+  if (!planner || !question || question === "departure" || !isCounted(plan)) {
     return null;
   }
   const names = planner

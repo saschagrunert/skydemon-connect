@@ -1,8 +1,8 @@
 // All the words but those of the choices: in the sky each only where it
 // touches nothing, the ones with the fewest places first.
 
-/** @import { DrawnAir, Ground, PartialPicks } from "../planner.d.ts" */
-/** @import { DrawnFlight, Frame, Line, PointName, Scene, Shape, Words } from "./types.d.ts" */
+/** @import { DrawnAir, Ground } from "../planner.d.ts" */
+/** @import { DrawnFlight, DrawnPicks, Frame, Line, PointName, Scene, Shape, Words } from "./types.d.ts" */
 /** @import { Gap } from "./altitudes.js" */
 
 import { setAltitudes, setTop } from "./altitudes.js";
@@ -54,7 +54,7 @@ import { fittingLines, text, widthOf } from "./svg.js";
  * @param {Frame} frame
  * @param {DrawnFlight} flight
  * @param {Scene} scene
- * @param {PartialPicks} picks
+ * @param {DrawnPicks} picks
  * @param {Surroundings} around
  */
 export function labelsOf(frame, flight, scene, picks, around) {

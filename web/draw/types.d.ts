@@ -10,21 +10,39 @@ import type {
   Question,
 } from "../planner.d.ts";
 
+/**
+ * What the drawing compares: a question of the flight's, or "departure", when
+ * it leaves in the forecast that it is counted in.
+ */
+export type Asked = Question | "departure";
+
+/**
+ * What is picked, with the departure as Choice.id has it, which is none of the
+ * picks the Go part takes: undefined for the one that is counted.
+ */
+export interface DrawnPicks extends PartialPicks {
+  departure?: string;
+}
+
 /** A flight with its choices: the page adds the call, see Flight. */
-export interface DrawnFlight extends Flight {
-  /** The hour whose wind the choices are in, null for still air. */
+export interface DrawnFlight extends Omit<Flight, "questions"> {
+  /** Flight.questions, and that of the departure where there is a forecast. */
+  questions: Asked[];
+  /** The time whose wind the choices are in, null for still air. */
   windOf: string | null;
   /** The pilot's currency, e.g. "EUR", "" for none said. */
   currency: string;
   /**
    * The rows of a question, the other picks kept. The same picks give the
-   * same choices, with the same paths, until the flight itself changes.
+   * same choices, with the same paths, until the flight itself changes. They
+   * are in the wind of the departure picked, those of "departure" each in that
+   * of its own.
    */
-  choices(question: Question, picks: PartialPicks): Choice[];
+  choices(question: Asked, picks: DrawnPicks): Choice[];
   /** The ground along the route picked, empty as long as nobody knows it. */
-  ground(picks: PartialPicks): Ground;
+  ground(picks: DrawnPicks): Ground;
   /** The night and the clouds behind so many minutes of the flight picked. */
-  air(picks: PartialPicks, minutes: number): DrawnAir;
+  air(picks: DrawnPicks, minutes: number): DrawnAir;
   /**
    * The ceilings reported at the start and the end, ft above each, null for
    * none, or for one nobody knows.
@@ -35,13 +53,13 @@ export interface DrawnFlight extends Flight {
 /** What the page may want of the drawing, see mount. */
 export interface Options {
   /** The question to begin with, else the flight's first. */
-  question?: Question;
+  question?: Asked;
   /** What is picked, else all as planned. */
-  picks?: PartialPicks;
+  picks?: DrawnPicks;
   /** Another choice was picked. */
-  onPick?(question: Question, id: string): void;
+  onPick?(question: Asked, id: string): void;
   /** Another question was asked. */
-  onQuestion?(question: Question): void;
+  onQuestion?(question: Asked): void;
   /** A place is read out, or none any more. */
   onProbe?(place: Place | null): void;
   /**
@@ -60,8 +78,8 @@ export interface Drawing {
   /** Shows another flight, question or pick. Picks not given stay. */
   update(change: {
     flight?: DrawnFlight;
-    question?: Question;
-    picks?: PartialPicks;
+    question?: Asked;
+    picks?: DrawnPicks;
   }): void;
   /**
    * Asks for the flight's ground and its ceilings again, once more of them is
@@ -137,7 +155,7 @@ export interface Level {
 
 /** What is shown: a question's choices, the pick and the plan. */
 export interface Scene {
-  question: Question;
+  question: Asked;
   list: Choice[];
   pick: Choice;
   /**
@@ -157,7 +175,7 @@ export interface Scene {
    * The picks the list is of, and DrawnFlight.ground, which says with them
    * which of its choices are low above the ground: see isLow.
    */
-  picks: PartialPicks;
+  picks: DrawnPicks;
   ground: DrawnFlight["ground"];
 }
 

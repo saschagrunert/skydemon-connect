@@ -1,8 +1,8 @@
 // One place along the flight, read out while a mouse or a finger points at
 // it, or as the arrow keys go along: its time, altitude, fuel and miles.
 
-/** @import { Choice, ChoicePoint, Flight, FuelUnit } from "../planner.d.ts" */
-/** @import { Frame, Reading, Shape, WordBox, Words } from "./types.d.ts" */
+/** @import { Choice, ChoicePoint, FuelUnit } from "../planner.d.ts" */
+/** @import { DrawnFlight, Frame, Reading, Shape, WordBox, Words } from "./types.d.ts" */
 
 import { atMinute, lasts } from "./flight.js";
 import { clamp } from "./geometry.js";
@@ -32,7 +32,7 @@ const NEAR_KEYS = 0.6;
  * What stands at a place of the flight.
  *
  * @param {Frame} frame
- * @param {Flight} flight
+ * @param {DrawnFlight} flight
  * @param {Choice} pick
  * @param {Shape | null} shape
  * @param {number} x
@@ -177,7 +177,7 @@ function pointName(point) {
  * while a finger slides along.
  *
  * @param {Frame} frame
- * @param {Flight} flight
+ * @param {DrawnFlight} flight
  * @param {Choice} pick
  * @returns {Words[]}
  */
@@ -246,7 +246,7 @@ function readingColumns(widest, usual, room) {
  * The words of a reading in columns from left on, and where they end.
  *
  * @param {Frame} frame
- * @param {Flight} flight
+ * @param {DrawnFlight} flight
  * @param {Choice} pick
  * @param {Words[]} words
  * @param {number} left

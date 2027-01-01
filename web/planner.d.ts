@@ -193,6 +193,11 @@ export interface Calls {
    * Problems: gone, wind-gone.
    */
   choices: { arg: ChoicesArg; answer: Choices };
+  /**
+   * Departures around one, each in the same forecast with the wind, the
+   * runways and the weather of then. Problems: gone, wind-gone.
+   */
+  hours: { arg: HoursArg; answer: Hours };
   /** The flights of a trip together, each as picked. Problem: gone. */
   trip: { arg: TripArg; answer: TripTotals };
 
@@ -470,6 +475,21 @@ export interface ChoicesArg {
   picks: PartialPicks;
   /** As in FlightArg. */
   air: Air | null;
+}
+
+export interface HoursArg {
+  /** Flight.id. */
+  flight: string;
+  picks: PartialPicks;
+  /** As in FlightArg. */
+  fields: FieldPicks | null;
+  goingOnKg: number | null;
+  /** The forecast, and the departure the others are around. */
+  air: Air;
+  /** As in WindsRequestArg, for the others of its trip. */
+  departures: Record<string, number>;
+  /** The time: but for air's, all departures are ahead of it. */
+  now: number;
 }
 
 export interface SendArg {
@@ -1175,6 +1195,21 @@ export interface Choices {
   choices: Choice[];
 }
 
+/** Departures to choose from, see Calls.hours. */
+export interface Hours {
+  /**
+   * In their order, the one they are around always among them, and the
+   * route's own where the forecast has that. Choice.id is the time in ms, and
+   * Choice.planned is the route's own, or else the one they are around.
+   */
+  choices: Choice[];
+  /**
+   * When the flight, and the others of its trip that the forecast is for,
+   * leave with each, by Choice.id, then by Flight.id.
+   */
+  departures: Record<string, Record<string, number>>;
+}
+
 /**
  * A row of a question: the flight with that pick and the other picks
  * kept. Without a known aircraft, of the flight or picked, all from minutes
@@ -1302,6 +1337,22 @@ export interface Choice {
    * a rate or the price it needs, and where nothing is counted.
    */
   cost: number | null;
+  /**
+   * What of the airfields to look at, the worst first: only of Hours, as no
+   * other question is about a time.
+   */
+  marks: Mark[];
+}
+
+/** Something of the airfields of a Choice to look at. */
+export interface Mark {
+  /**
+   * "bad" isn't enough, "warning" is over a limit of the pilot's or close to
+   * one, and "known" is only to know.
+   */
+  kind: "bad" | "warning" | "known";
+  /** E.g. "lands after sunset", then shorter: the last for a narrow key. */
+  words: string[];
 }
 
 /**

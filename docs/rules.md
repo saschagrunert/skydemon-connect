@@ -875,6 +875,9 @@ The forecast:
     up. At an airfield it is of the finest model that reaches it at that hour:
     ICON-D2, in Central Europe, 2 km and 48 hours; ICON-EU, in Europe, 6.5 km
     and 5 days; IFS, 9 km; GFS, 13 km, else as on the way, as the page says.
+    The departures beside each other are yours, the route's own and the whole
+    hours around it that it covers, for a trip all of it: 4 to 6 of them, none
+    within half an hour of yours, 2 of them earlier.
 13. After your first **Add forecast** the page asks by itself: for a flight
     without one, for a route, departure or trip changed to one it isn't for,
     and for one 6 hours old as you come back, but not in the 6 hours after the

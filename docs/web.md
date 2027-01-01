@@ -1,8 +1,8 @@
 # The planner in the browser
 
 **[saschagrunert.de/skydemon-connect](https://saschagrunert.de/skydemon-connect/)**
-compares your SkyDemon routes: what another altitude, power, route or aircraft
-takes in time, fuel and money. It runs in the browser of a PC, a tablet or a
+compares your SkyDemon routes: what another altitude, power, route, aircraft
+or departure takes in time, fuel and money. It runs in the browser of a PC, a tablet or a
 phone and needs neither SkyDemonConnect nor MSFS. Without a file at hand,
 **Try it with an example** shows what it does.
 
@@ -24,7 +24,8 @@ with how much more or less it takes, and the weight and balance">
   [from the share sheet](#from-the-share-sheet),
   [a quick flight](#a-quick-flight), [paste a route](#paste-a-route),
   [change the route](#change-the-route)
-- [Compare](#compare): [forecast](#forecast), [night](#night),
+- [Compare](#compare): [forecast](#forecast),
+  [when to leave](#when-to-leave), [night](#night),
   [across a border](#across-a-border), [clouds and 0 °C](#clouds-and-0-c),
   [what changed](#what-changed),
   [trips and the way back](#trips-and-the-way-back),
@@ -269,6 +270,22 @@ says why, with **Try again**.
 alt="The planner with the forecast: arrows for the tailwind at each altitude,
 grey bands for the clouds, a dotted line at 0 °C, and the wind in each row">
 </p>
+
+### When to leave
+
+With a forecast there is one question more, **Departure**: the hours around
+yours beside each other, all in that forecast, each with its wind, time and
+fuel. Tap one to leave then. The way back, and what else follows in a trip,
+moves with it.
+
+An hour is marked where the crosswind is over your limit, a runway is too
+short or tight in its wind, or the weather is below your
+[minima](#weather-minima), and with a ring where a VFR flight takes off or
+lands after sunset. A flight whose own time is past has the next one it can
+leave at among them.
+
+For any other time tap the one below the name of the flight, or **Forecast**:
+**−** and **+** move it by 5 minutes.
 
 ### Night
 

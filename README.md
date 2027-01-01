@@ -44,8 +44,8 @@ brings:
   route as a flight plan for MSFS, also for
   [VFR with BeyondATC](docs/flight-plans.md#vfr-with-beyondatc).
 - [**A planner in the browser:**](docs/web.md) your SkyDemon routes
-  compared by altitude, power, route and aircraft, also on a tablet or
-  phone and without the app:
+  compared by altitude, power, route, aircraft and departure, also on a
+  tablet or phone and without the app:
   [saschagrunert.de/skydemon-connect](https://saschagrunert.de/skydemon-connect/).
 
 <p align="center">

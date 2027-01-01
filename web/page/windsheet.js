@@ -67,6 +67,9 @@ const LABEL = "Departure and forecast";
 /** How long after the tap that asks a second one is of the same, ms. */
 const TWICE = 500;
 
+/** What the buttons beside the time move it by, and what it is then on, ms. */
+const STEP = 5 * 60_000;
+
 /** When the last tap was that asked. */
 let tapped = -Infinity;
 
@@ -75,6 +78,9 @@ let tapped = -Infinity;
  * be asked for: null for the one that is counted.
  */
 let wanted = /** @type {number | "now" | null} */ (null);
+
+/** Which of the page's buttons opened the sheet, and has the focus after it. */
+let opener = "wind";
 
 // ---- The button, and what stands beside it
 
@@ -311,9 +317,24 @@ async function ask(app, flight, how) {
 
 // ---- The sheet
 
-/** @param {App} app */
-function openWind(app) {
+/**
+ * Opens it from the time the flight leaves at: for another one, so that it
+ * doesn't begin with why no forecast came.
+ *
+ * @param {App} app
+ */
+export function openDeparture(app) {
+  forgetFailure(app, app.state.flight);
+  openWind(app, "leaves");
+}
+
+/**
+ * @param {App} app
+ * @param {string} [from] the button's name
+ */
+function openWind(app, from = "wind") {
   wanted = null;
+  opener = from;
   app.sheet(
     LABEL,
     () => panel(app),
@@ -363,7 +384,9 @@ const isCountedTime = (departure) => wanted === null || wanted === departure;
 
 /** The button is another than the one the sheet was opened from. */
 function focusButton() {
-  const found = document.querySelector('[data-do="wind"]');
+  const found =
+    document.querySelector(`[data-do="${opener}"]`) ??
+    document.querySelector('[data-do="wind"]');
   if (found instanceof HTMLElement) {
     found.focus({ preventScroll: true });
   }
@@ -577,7 +600,7 @@ const notesOf = ({ source, offBlocks }, shown, now) =>
   });
 
 /**
- * The day and the time to leave.
+ * The day and the time to leave, and a little earlier or later.
  *
  * @param {App} app
  * @param {Flight} flight
@@ -589,6 +612,8 @@ function timeSelects(app, flight, shown, now) {
   const { source, offBlocks } = ownRoute(app, flight);
   const which = { from, to, shown, planned: offBlocks };
   const day = startOf(shown);
+  const earlier = Math.ceil(shown / STEP - 1) * STEP;
+  const later = Math.max(from, Math.floor(shown / STEP + 1) * STEP);
   const isBusy = onItsWay()?.byItself === false && isAsking(flight.id);
   const change = (/** @type {number} */ departure) => {
     wanted = departure === from ? "now" : departure;
@@ -609,14 +634,43 @@ function timeSelects(app, flight, shown, now) {
       isBusy,
       pick: (to) => change(sameHour(shown, to, timesOf(to, which))),
     }),
-    select("wind-time", `At, ${hereWords(shown, now)} here`, {
-      options: timesOf(day, which).map(({ time, words }) => [time, words]),
-      shown,
-      isBusy,
-      pick: change,
-    }),
+    h(
+      "div",
+      { class: "stepped" },
+      stepButton("earlier", earlier >= from && earlier, isBusy, change),
+      select("wind-time", `At, ${hereWords(shown, now)} here`, {
+        options: timesOf(day, which).map(({ time, words }) => [time, words]),
+        shown,
+        isBusy,
+        pick: change,
+      }),
+      stepButton("later", later < to && later, isBusy, change),
+    ),
   );
 }
+
+/**
+ * A button beside the time.
+ *
+ * @param {"earlier" | "later"} way
+ * @param {number | false} time where it leads, false for nowhere
+ * @param {boolean} isBusy
+ * @param {(time: number) => void} change
+ */
+const stepButton = (way, time, isBusy, change) =>
+  h(
+    "button",
+    {
+      type: "button",
+      class: "btn",
+      "data-do": `wind-${way}`,
+      "aria-label": `5 minutes ${way}`,
+      // Not disabled, or it would lose the focus there.
+      "aria-disabled": time === false || isBusy ? "true" : null,
+      onclick: () => time !== false && !isBusy && change(time),
+    },
+    way === "earlier" ? "−" : "+",
+  );
 
 /**
  * The button that asks for a forecast, and stops that.

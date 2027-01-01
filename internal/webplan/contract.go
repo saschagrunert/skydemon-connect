@@ -690,9 +690,31 @@ type Flight struct {
 	OffersBack    bool        `json:"offersBack"`
 }
 
+// HoursArg names a flight, with what is picked of it, to compare departures
+// around that of Air, all in its forecast.
+type HoursArg struct {
+	Flight string      `json:"flight"`
+	Picks  Picks       `json:"picks"`
+	Fields *FieldPicks `json:"fields"`
+	// GoingOnKg is as in FlightArg.
+	GoingOnKg *int `json:"goingOnKg"`
+	Air       Air  `json:"air"`
+	// Departures is as in WindsRequestArg, of use for the others of its trip.
+	Departures map[string]int64 `json:"departures"`
+	Now        int64            `json:"now"`
+}
+
 // Choices are a question's rows.
 type Choices struct {
 	Choices []Choice `json:"choices"`
+}
+
+// Hours are departures to choose from, as rows.
+type Hours struct {
+	Choices []Choice `json:"choices"`
+	// Departures is when the flight and the others of its trip leave with each,
+	// by Choice.ID, then by Flight.ID.
+	Departures map[string]map[string]int64 `json:"departures"`
 }
 
 // Choice is a row of a question, in the drawing's form.
@@ -732,7 +754,25 @@ type Choice struct {
 	Uncounted  []Uncounted   `json:"uncounted"`
 	Needed     *Needed       `json:"needed"`
 	Cost       *float64      `json:"cost"`
+	Marks      []Mark        `json:"marks"`
 }
+
+// Mark is something of the airfields of a Choice to look at, in words, then
+// shorter.
+type Mark struct {
+	Kind  MarkKind `json:"kind"`
+	Words []string `json:"words"`
+}
+
+// MarkKind is how bad that is.
+type MarkKind string
+
+// The kinds: what isn't enough, what to look at, and what is only to know.
+const (
+	MarkBad     MarkKind = "bad"
+	MarkWarning MarkKind = "warning"
+	MarkKnown   MarkKind = "known"
+)
 
 // Uncounted is a part of a flight that is known to be missing in its figures.
 type Uncounted string

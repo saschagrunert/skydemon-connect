@@ -9,6 +9,8 @@
  *   Calls,
  *   Flight,
  *   Ground,
+ *   Hours,
+ *   HoursArg,
  *   PartialPicks,
  *   Planner as Calling,
  *   Problem,
@@ -18,7 +20,7 @@
  *   DrawnAir,
  * } from "../planner.d.ts"
  */
-/** @import { DrawnFlight } from "../draw/types.d.ts" */
+/** @import { DrawnFlight, DrawnPicks } from "../draw/types.d.ts" */
 
 import { LoadError, addressOf, loaded } from "./load.js";
 import { zulu } from "./text.js";
@@ -132,6 +134,12 @@ export class Planner {
   #maps = /** @type {Map<string, RouteMap>} */ (new Map());
   /** The night and the clouds by flight and picks, see air. */
   #airs = /** @type {Map<string, DrawnAir>} */ (new Map());
+  /** The departures to compare by what they are asked with, see hours. */
+  #hours = /** @type {Map<string, { hours: Hours, until: number }>} */ (
+    new Map()
+  );
+  /** How often the same departures had other figures or marks since. */
+  hoursAnew = 0;
   /** The pilot's own as Go has them, but for the powers, as JSON. */
   #mine = "";
 
@@ -177,6 +185,15 @@ export class Planner {
     } else if (name === "terrain") {
       this.#ground.clear();
       this.#maps.clear();
+    }
+    if (name === "report" || name === "mine") {
+      // Most reports change none of them, nor does most of the pilot's own: the
+      // lists stay the same ones then.
+      for (const kept of this.#hours.values()) {
+        kept.until = -Infinity;
+      }
+    } else if (CHANGING.has(name)) {
+      this.#hours.clear();
     }
     return { answer, bytes: raw.bytes ?? new Uint8Array() };
   }
@@ -287,8 +304,35 @@ export class Planner {
   }
 
   /**
+   * The departures to compare, kept as the choices are until the next of them
+   * is past, or another report or limit of the pilot's is here.
+   *
+   * @param {Omit<HoursArg, "now">} arg
+   * @returns {Hours}
+   */
+  hours(arg) {
+    const now = Date.now();
+    const key = JSON.stringify(arg);
+    const before = this.#hours.get(key);
+    if (before && now <= before.until) {
+      return before.hours;
+    }
+    let hours = this.ask("hours", { ...arg, now });
+    if (before && JSON.stringify(before.hours) === JSON.stringify(hours)) {
+      ({ hours } = before);
+    } else if (before) {
+      this.hoursAnew++;
+    }
+    const ahead = hours.choices.map(({ id }) => Number(id));
+    const until = Math.min(...ahead.filter((time) => time >= now));
+    this.#hours.set(key, { hours, until });
+    return hours;
+  }
+
+  /**
    * A flight as the drawing takes it: with its choices, its ground and its air,
-   * but for the ceilings, which the page knows.
+   * but for the ceilings, which the page knows, and the departures to compare,
+   * see hours.js.
    *
    * @param {Flight} flight
    * @param {Air | null} air
@@ -300,13 +344,41 @@ export class Planner {
       ...flight,
       windOf: air && zulu(air.departure),
       currency,
-      choices: (question, picks) => this.choices(flight, question, picks, air),
-      ground: (picks) => this.ground(flight, picks),
-      air: (picks, minutes) => this.air(flight, picks, minutes, air),
+      choices: (question, picks) =>
+        question === "departure"
+          ? []
+          : this.choices(flight, question, ownPicks(picks), airAt(air, picks)),
+      ground: (picks) => this.ground(flight, ownPicks(picks)),
+      air: (picks, minutes) =>
+        this.air(flight, ownPicks(picks), minutes, airAt(air, picks)),
       ceilings: () => [null, null],
     };
   }
 }
+
+/**
+ * The picks of the drawing as the Go part takes them: the departure is none.
+ *
+ * @param {DrawnPicks} picks
+ * @returns {PartialPicks}
+ */
+export function ownPicks(picks) {
+  const own = { ...picks };
+  delete own.departure;
+  return own;
+}
+
+/**
+ * The same air at the departure picked.
+ *
+ * @param {Air | null} air
+ * @param {DrawnPicks} picks
+ * @returns {Air | null}
+ */
+const airAt = (air, { departure }) =>
+  air && departure !== undefined
+    ? { winds: air.winds, departure: Number(departure) }
+    : air;
 
 /** The questions, in the order of the drawing. */
 export const QUESTIONS = /** @type {const} */ ([

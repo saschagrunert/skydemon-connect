@@ -222,6 +222,7 @@ choices.choices[0].leftMin 169
 choices.choices[0].levelUnits ["ft","ft","ft","ft"]
 choices.choices[0].levels [4500,4500,4500,4500]
 choices.choices[0].limit null
+choices.choices[0].marks []
 choices.choices[0].maxKg 1150
 choices.choices[0].minutes 41
 choices.choices[0].name "via SGB"
@@ -261,6 +262,7 @@ choices.choices[1].leftMin 164
 choices.choices[1].levelUnits ["ft","ft","ft","ft","ft"]
 choices.choices[1].levels [1500,2500,2500,3500,3500]
 choices.choices[1].limit null
+choices.choices[1].marks []
 choices.choices[1].maxKg 1150
 choices.choices[1].minutes 48
 choices.choices[1].name "via KOBLN"
@@ -301,6 +303,7 @@ choices.choices[2].leftMin 163
 choices.choices[2].levelUnits ["ft","ft","ft","ft","ft"]
 choices.choices[2].levels [3500,5500,5500,4500,4500]
 choices.choices[2].limit null
+choices.choices[2].marks []
 choices.choices[2].maxKg 1150
 choices.choices[2].minutes 45
 choices.choices[2].name "via GIESN"
@@ -342,6 +345,7 @@ choices.choices[0].leftMin 169
 choices.choices[0].levelUnits ["ft","ft","ft","ft"]
 choices.choices[0].levels [4500,4500,4500,4500]
 choices.choices[0].limit null
+choices.choices[0].marks []
 choices.choices[0].maxKg 1150
 choices.choices[0].minutes 41
 choices.choices[0].name "D-EXXX"
@@ -382,6 +386,7 @@ choices.choices[1].leftMin 173
 choices.choices[1].levelUnits ["ft","ft","ft","ft"]
 choices.choices[1].levels [4500,4500,4500,4500]
 choices.choices[1].limit null
+choices.choices[1].marks []
 choices.choices[1].maxKg 1111
 choices.choices[1].minutes 42
 choices.choices[1].name "D-EYYY"
@@ -546,6 +551,7 @@ plan.flown.leftMin 169
 plan.flown.levelUnits ["ft","ft","ft","ft"]
 plan.flown.levels [4500,4500,4500,4500]
 plan.flown.limit null
+plan.flown.marks []
 plan.flown.maxKg 1150
 plan.flown.minutes 41
 plan.flown.name "4,500 ft"
@@ -768,6 +774,7 @@ plan.flown.leftMin 172
 plan.flown.levelUnits ["ft","ft","ft","ft"]
 plan.flown.levels [6500,6500,6500,6500]
 plan.flown.limit null
+plan.flown.marks []
 plan.flown.maxKg 1111
 plan.flown.minutes 42
 plan.flown.name "6,500 ft"
@@ -1127,6 +1134,7 @@ plan.flown.leftMin 181
 plan.flown.levelUnits ["ft","ft"]
 plan.flown.levels [4500,4500]
 plan.flown.limit null
+plan.flown.marks []
 plan.flown.maxKg 1150
 plan.flown.minutes 41
 plan.flown.name "4,500 ft"
@@ -1490,6 +1498,7 @@ plan.flown.leftMin null
 plan.flown.levelUnits ["FL","FL","FL","FL","FL","FL","FL"]
 plan.flown.levels [33000,33000,33000,33000,33000,33000,33000]
 plan.flown.limit null
+plan.flown.marks []
 plan.flown.maxKg null
 plan.flown.minutes null
 plan.flown.name "FL330"

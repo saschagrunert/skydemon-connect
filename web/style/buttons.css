@@ -67,7 +67,8 @@
 }
 
 /* It leads to a sheet, or to another place. */
-.link.goes > span::after {
+.link.goes > span::after,
+.leaves button > .time::after {
   content: "";
   display: inline-block;
   width: 0.42em;
@@ -150,7 +151,8 @@ button:enabled {
     background: var(--blue-hover);
   }
 
-  .link:hover > span {
+  .link:hover > span,
+  .leaves button:hover > .time {
     text-decoration: underline;
   }
 }
@@ -165,7 +167,8 @@ button:enabled {
   background: var(--blue-press);
 }
 
-.link:active > span {
+.link:active > span,
+.leaves button:active > .time {
   text-decoration: underline;
 }
 

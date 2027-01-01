@@ -22,12 +22,14 @@
 // The page needs draw.css beside it. All names, e.g. of a pilot's file, get
 // into the page as the text of an element, never as HTML.
 
-/** @import { DrawnAir, Ground, PartialPicks, Question } from "./planner.d.ts" */
+/** @import { DrawnAir, Ground } from "./planner.d.ts" */
 /**
  * @import {
+ *   Asked,
  *   Box,
  *   Drawing,
  *   DrawnFlight,
+ *   DrawnPicks,
  *   Frame,
  *   Options,
  *   Place,
@@ -163,7 +165,7 @@ class View {
     this.flight = flight;
     this.options = options;
     this.question = options.question;
-    /** @type {PartialPicks} */
+    /** @type {DrawnPicks} */
     this.picks = { ...options.picks };
     this.stage = stageOf(el);
     this.stopTimer = this.#listen();
@@ -351,7 +353,7 @@ class View {
     }
   }
 
-  /** @param {Question} question */
+  /** @param {Asked} question */
   #turn(question) {
     if (question !== this.#scene.question) {
       this.update({ question });

@@ -2,7 +2,7 @@
 // shown, never advice.
 
 /** @import { Choice, FuelUnit, Needed } from "../planner.d.ts" */
-/** @import { DrawnFlight, Scene, Words } from "./types.d.ts" */
+/** @import { Asked, DrawnFlight, DrawnPicks, Scene, Words } from "./types.d.ts" */
 
 import { tenth } from "./geometry.js";
 import { atMinute, emptyAt } from "./flight.js";
@@ -11,8 +11,10 @@ import { balanceWords } from "./limits.js";
 import {
   balanceMark,
   faultsOf,
+  inOneLine,
   isAlikeInBalance,
   isBlown,
+  marksOf,
   mayBeBest,
   nameOfPlan,
   pickOf,
@@ -29,6 +31,7 @@ import {
   fuelText,
   levelText,
   number,
+  plain,
   pointText,
   rich,
   shiftWords,
@@ -40,7 +43,7 @@ import {
  *
  * @param {DrawnFlight} flight
  * @param {Scene} scene
- * @param {import("../planner.d.ts").PartialPicks} picks
+ * @param {DrawnPicks} picks
  * @param {number | null} [above] how far the pick is above the ground, see
  *   aboveGround
  * @returns {Words[]}
@@ -54,6 +57,7 @@ export function sentenceOf(flight, scene, picks, above = null) {
   }
   return (
     whatIsWrong(flight, scene) ??
+    atAirfields(scene) ??
     nearGround(above) ??
     tooHigh(scene) ??
     besidePlan(flight, scene, picks) ??
@@ -179,6 +183,26 @@ function whatIsWrong(flight, { pick, list, inHours }) {
 }
 
 /**
+ * What there is to look at at the airfields as the pick takes off and lands:
+ * its key has room for a word of it.
+ *
+ * @param {Scene} scene
+ * @returns {Words[] | null}
+ */
+function atAirfields({ pick }) {
+  const all = marksOf(pick);
+  return all.length > 0
+    ? [0, 1, 2].map((form) =>
+        inOneLine(
+          all.map(({ mark, forms }, i) =>
+            mark(i > 0 ? forms[form] : plain(capital(forms[form]))),
+          ),
+        ),
+      )
+    : null;
+}
+
+/**
  * That the pick is lower than the ground, or hardly higher: before what its
  * altitude saves.
  *
@@ -271,14 +295,14 @@ function inOneUnit(choices) {
  *
  * @param {DrawnFlight} flight
  * @param {Scene} scene
- * @param {import("../planner.d.ts").PartialPicks} picks
+ * @param {DrawnPicks} picks
  * @returns {Words[] | null}
  */
 function besidePlan(flight, { question, pick, plan }, picks) {
   if (pick === plan || isBlown(plan)) {
     return null;
   }
-  /** @type {Partial<Record<import("../planner.d.ts").Question, string>>} */
+  /** @type {Partial<Record<Asked, string>>} */
   const too = {};
   for (const other of flight.questions) {
     const all = other === question ? [] : flight.choices(other, picks);

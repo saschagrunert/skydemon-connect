@@ -1279,6 +1279,25 @@ test("flights in the wind, with every pick", () => {
     assert.deepEqual([wind.from, wind.kt], [280, 12]);
   }
 
+  // Each departure is counted as the plan is then, and moves the whole trip.
+  const around = {
+    ...{ flight: flight.id, picks: {}, fields: null, goingOnKg: null },
+    ...{ air: air[flight.id], departures: {}, now: NOW },
+  };
+  const hours = desk.ask("hours", around);
+  assert.ok(hours.choices.length >= 4);
+  for (const { id, minutes, trip } of hours.choices) {
+    const departures = hours.departures[id];
+    const then = { ...air[flight.id], departure: Number(id) };
+    const { flown } = planOf(desk, flight, {}, then);
+    assert.deepEqual([minutes, trip], [flown.minutes, flown.trip], id);
+    assert.equal(departures[flight.id], Number(id));
+    assert.deepEqual(
+      Object.keys(departures).toSorted(),
+      trips[0].flights.toSorted(),
+    );
+  }
+
   const trip = { trip: trips[0].id, picks: {} };
   const both = desk.ask("trip", { ...trip, air });
   assert.equal(both.wind, true);
@@ -1521,6 +1540,12 @@ test("every call says what is wrong with it", () => {
     ["reroute", { flight: "t1", picks: {}, points: [] }, undefined, "gone"],
     ["plan", { ...flight, now }, undefined, "gone"],
     ["choices", { ...flight, question: "power" }, undefined, "gone"],
+    [
+      "hours",
+      { ...flight, fields: null, goingOnKg: null, air: gone, now },
+      undefined,
+      "gone",
+    ],
     ["ground", { flight: "t1", picks: {} }, undefined, "gone"],
     ["map", { flight: "t1", aspect: 2 }, undefined, "gone"],
     ["drawnAir", { ...flight, minutes: 60 }, undefined, "gone"],

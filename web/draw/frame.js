@@ -2,8 +2,8 @@
 // give, and no pick changes, so that a pick never moves the page. Only the
 // clock of a phone is the pick's.
 
-/** @import { Choice, PartialPicks, Question } from "../planner.d.ts" */
-/** @import { DrawnFlight, Frame, KeyForm, Scene } from "./types.d.ts" */
+/** @import { Choice } from "../planner.d.ts" */
+/** @import { Asked, DrawnFlight, DrawnPicks, Frame, KeyForm, Scene } from "./types.d.ts" */
 
 import { lasts } from "./flight.js";
 import { clamp } from "./geometry.js";
@@ -16,8 +16,11 @@ import { widthOf } from "./svg.js";
 const FINGER = 44;
 /** The narrowest drawing with a row for each choice. */
 const ROWS_WIDTH = 700;
-/** The least width of a question in the control, else it has two lines. */
-const ASK_WIDTH = 62;
+/**
+ * The least width of a question in the control, else it has two lines: all five
+ * of them stand beside each other on the smallest phone.
+ */
+const ASK_WIDTH = 57;
 /** Below this width, that of a large text, sentences have two lines. */
 const WORDS_WIDTH = 280;
 /** The height of a line of words. */
@@ -28,7 +31,7 @@ const BLANK_GAP = 4;
 /** How high the line of the winds is, see legWinds, px. */
 const WIND_LINE = 21;
 
-/** @typedef {{ question: Question, list: Choice[], picks: PartialPicks }[]} Lists */
+/** @typedef {{ question: Asked, list: Choice[], picks: DrawnPicks }[]} Lists */
 
 /** The narrowest drawing: where there is less, a large text gives way. */
 const LEAST_WIDTH = 156;
@@ -50,7 +53,7 @@ export function textScale(px) {
  *
  * @param {DrawnFlight} flight
  * @param {Scene} scene
- * @param {PartialPicks} picks
+ * @param {DrawnPicks} picks
  * @param {{ px: number, touch: boolean, adds: boolean }} room how wide the
  *   element is, whether a finger points, and whether the control has a
  *   button to add a file
@@ -246,7 +249,7 @@ function placeRows(frame, flight, scene, lists, touch) {
  * @param {Frame} frame
  * @param {DrawnFlight} flight
  * @param {Scene} scene
- * @param {PartialPicks} picks
+ * @param {DrawnPicks} picks
  * @param {Lists} lists those that count for how high the keys are
  * @param {Lists} every also the altitudes of the other routes
  * @param {boolean} adds
@@ -279,7 +282,7 @@ function placeKeys(frame, flight, scene, picks, lists, every, adds) {
   // from one question to the other. Else they end below their own last line:
   // more room there would look like something missing.
   const unit = flight.fuelUnit;
-  /** @type {(question: Question) => number} */
+  /** @type {(question: Asked) => number} */
   const linesOf = (question) =>
     Math.max(
       ...lists
@@ -296,7 +299,7 @@ function placeKeys(frame, flight, scene, picks, lists, every, adds) {
   // picked: they count as for the planned one, so that no pick moves the page.
   const { id } = pickOf(scene.list, undefined);
   const priced = everyList(flight, { ...picks, [scene.question]: id });
-  /** @type {(question: Question) => { bare: number, height: number }} */
+  /** @type {(question: Asked) => { bare: number, height: number }} */
   const heightsOf = (question) => {
     /** @type {(asked: Lists[0]) => boolean} */
     const isAsked = (asked) => asked.question === question;

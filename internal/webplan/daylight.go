@@ -16,12 +16,36 @@ const longestTaxi = 30 * time.Minute
 // all that a route is saved for leave the vicinity of their airfield.
 const nightPlan = " In Europe, VFR at night needs a flight plan."
 
+// nightEnds are the takeoff and the landing of a flight that are between sunset
+// and sunrise, nil for one by day.
+type nightEnds struct {
+	Start, End *dark
+}
+
+// nightEnds are those of s, a VFR flight that leaves at off. What is known of a
+// SimBrief plan's landing is only that it is at least that late.
+func (s *sums) nightEnds(off time.Time) nightEnds {
+	r, head := s.Pick.Route, &s.Pick.Flight.Head
+	out := nightEnds{Start: darkAt(r.start(), called(RoleFrom, &head.From), off), End: nil}
+
+	if s.Flown != nil {
+		lands := off.Add(time.Duration(s.Minutes) * time.Minute)
+		out.End = darkAt(r.end(), called(RoleTo, &head.To), lands)
+	}
+
+	if r.Head.Source == SourceSimBrief {
+		out.End = out.End.orLater()
+	}
+
+	return out
+}
+
 // daylightNote tells of a VFR flight that takes off or lands between sunset
 // and sunrise, and that it needs a flight plan where some of it is at night: no
 // more, as the pilot may well want it. Nothing is said without a time, nor
 // of a route that is IFR in part, as nobody knows here in which.
 func daylightNote(s *sums, add adder) {
-	r, head := s.Pick.Route, &s.Pick.Flight.Head
+	r := s.Pick.Route
 
 	off, ok := s.leaves()
 	if !ok || r.Head.Rules != RulesVFR {
@@ -29,25 +53,20 @@ func daylightNote(s *sums, add adder) {
 	}
 
 	from, last, lands := r.start(), r.start(), off
-	start := darkAt(from, called(RoleFrom, &head.From), off)
-
-	var end *dark
-
 	if s.Flown != nil {
 		last, lands = r.end(), off.Add(time.Duration(s.Minutes)*time.Minute)
-		end = darkAt(last, called(RoleTo, &head.To), lands)
 	}
 
 	verb, least := "Takes off ", ""
 	if r.Head.Source == SourceSimBrief {
-		verb, least, end = "Off blocks ", "at least ", end.orLater()
+		verb, least = "Off blocks ", "at least "
 		// The flight may be at night only by how long it taxies.
 		lands = lands.Add(longestTaxi)
 	}
 
-	plan := planAtNight(from, last, off, lands)
+	ends, plan := s.nightEnds(off), planAtNight(from, last, off, lands)
 
-	switch {
+	switch start, end := ends.Start, ends.End; {
 	case start == nil && end == nil:
 	case end == nil:
 		add(NoteDaylight, false, "%s%s.%s", verb, start.text(""), plan)
