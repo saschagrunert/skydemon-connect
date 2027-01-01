@@ -5,6 +5,7 @@ import {
   daysOf,
   groupsOf,
   lookWords,
+  mayHold,
   notamsOf,
   timeWords,
 } from "../page/notamwords.js";
@@ -14,10 +15,15 @@ const said = (...given) => JSON.parse(briefing(...given).body);
 const NOW = Date.parse("2026-06-20T13:42:00Z");
 const DAY = 24 * 3600_000;
 
+const ROLES = ["from", "to", "alternate"];
 const planOf = (levels, ...codes) => ({
   flown: { levels },
-  fields: codes.map((id) => ({ airfield: { id, coded: id.length === 4 } })),
+  fields: codes.map((id, i) => ({
+    role: ROLES[i],
+    airfield: { id, coded: id.length === 4 },
+  })),
 });
+const numbers = ({ items }) => items.map(({ notam }) => notam.number);
 
 test("the NOTAMs of several briefings are there once", () => {
   const { all, isWhole, link, checked } = notamsOf([
@@ -57,8 +63,7 @@ test("links lead to NOTAMbriefing.com alone", () => {
 
 test("those of an airfield are with it, and those out of the way are last", () => {
   const { all } = notamsOf([said(SOME)]);
-  const ids = (groups) =>
-    groups.map(({ id, notams }) => [id, notams.map(({ number }) => number)]);
+  const ids = (groups) => groups.map((group) => [group.id, numbers(group)]);
   assert.deepEqual(ids(groupsOf(all, planOf([3500], "EDKB", "EDFE"), true)), [
     ["EDKB", ["A1112/26", "A1111/26"]],
     ["EDFE", []],
@@ -78,8 +83,132 @@ test("one of two airfields is with both", () => {
   const { all } = notamsOf([said([notam("A1/26", "EDKB EDFE", "x")])]);
   const [from, to, way] = groupsOf(all, planOf([3500], "EDKB", "EDFE"), true);
   assert.deepEqual(
-    [from, to, way].map(({ notams }) => notams.length),
+    [from, to, way].map(({ items }) => items.length),
     [1, 1, 0],
+  );
+});
+
+test("those of an airfield only passed are apart, without anything to look at", () => {
+  const { all } = notamsOf([
+    said([
+      notam("A1/26", "EDDZ", "Runway closed.", { code: "QMRLC" }),
+      notam("A2/26", "EDDZ", "Birds.", { scopes: ["aerodrome"] }),
+      notam("A3/26", "EDDZ", "AD CLSD.", { code: "QSTLC" }),
+      notam("A4/26", "EDDZ", "Area active.", {
+        ...{ code: "QRTCA", scopes: ["aerodrome"] },
+      }),
+    ]),
+  ]);
+  const plan = planOf([3500], "EDKB", "EDFE");
+  const [way, passed] = groupsOf(all, plan, true).slice(2);
+  assert.deepEqual([way.id, numbers(way)], ["way", ["A4/26", "A3/26"]]);
+  assert.deepEqual(way.looks, ["Temporary restricted area"]);
+  assert.deepEqual(
+    [passed.id, numbers(passed)],
+    ["passed", ["A1/26", "A2/26"]],
+  );
+  assert.deepEqual(passed.looks, []);
+  // It may be the flight's own one, which has no code.
+  const [, unsure, ...others] = groupsOf(
+    all,
+    planOf([3500], "EDKB", "x"),
+    true,
+  );
+  assert.equal(unsure.looks.length, 3);
+  assert.equal(others.length, 0);
+});
+
+test("an airfield that its text has closed is looked at, whatever the code", () => {
+  const look = (code, raw, text = "") => {
+    const { all } = notamsOf([
+      said([notam("A1/26", "EDFE", text, { code, raw })]),
+    ]);
+    return lookWords(all[0], true);
+  };
+  for (const [words, code, raw] of [
+    ["May be closed", "QFAAH", "AD HOURS: DEC 31 CLSD"],
+    ["Opening hours", "QFAAH", "AD HOURS: DEC 31 0900-1200"],
+    ["May be closed", "QSPLC", "ATS NOT AVBL, AD CLSD"],
+    ["May be closed", "QFAXX", "ARPT WILL BE CLOSED"],
+    ["Only with permission", "QFAAP", "PPR"],
+    ["Airfield closed", "QFALC", "AD CLSD"],
+    ["", "QMXLC", "TWY A CLSD, AD OPEN"],
+  ]) {
+    assert.equal(look(code, raw), words, raw);
+  }
+  assert.equal(look("QFAXX", "", "Aerodrome close(d/ing)."), "May be closed");
+});
+
+test("the words that EasyVFR leaves open are made one", () => {
+  const { all } = notamsOf([
+    said([
+      notam(
+        ...["A1/26", "EDFE"],
+        "Hour(s) of service/servicing: Close(d/ing) today, taxiway close(d/ing).",
+      ),
+    ]),
+  ]);
+  assert.equal(all[0].text, "Hours of service: Closed today, taxiway closed.");
+});
+
+test("one that is over, or not yet, as the flight is there comes second", () => {
+  const plan = planOf([3500], "EDKB", "EDFE", "EDDZ");
+  const night = { code: "QMRLC", itemD: "2200-0345" };
+  const { all } = notamsOf([
+    said([
+      notam("A1/26", "EDKB EDFE EDDZ", "Birds."),
+      notam("A2/26", "EDKB EDFE EDDZ", "Runway closed.", night),
+    ]),
+  ]);
+  const at = (text) => Date.parse(`2026-06-20T${text}:00Z`);
+  const looks = (...times) =>
+    groupsOf(all, plan, true, ...times).map((group) => group.looks.length);
+  // At the alternate nobody knows when.
+  const day = { leaves: at("14:00"), lands: at("15:00") };
+  assert.deepEqual(looks(day), [0, 0, 1, 0]);
+  assert.deepEqual(looks({ leaves: at("20:00"), lands: at("21:10") }), [
+    ...[0, 1, 1, 0],
+  ]);
+  assert.deepEqual(looks({ leaves: at("14:00"), lands: null }), [0, 1, 1, 0]);
+  assert.deepEqual(looks(), [1, 1, 1, 0]);
+  const [from] = groupsOf(all, plan, true, day);
+  assert.deepEqual(numbers(from), ["A2/26", "A1/26"]);
+  assert.equal(from.items[0].look, "Runway closed");
+});
+
+test("whether a NOTAM may hold", () => {
+  const at = (text) => Date.parse(`2026-06-${text}:00Z`);
+  const holds = (schedule, from, to, more = {}) =>
+    mayHold(
+      {
+        ...{ from: at("18T06:00"), until: at("21T14:00"), schedule },
+        ...{ isEstimated: false, isPermanent: false, ...more },
+      },
+      { from: at(from), to: at(to) },
+    );
+  for (const [schedule, is, from, to = from] of [
+    ["", true, "20T14:00"],
+    ["", false, "18T04:59"],
+    ["", true, "18T05:00"],
+    ["", false, "21T15:01"],
+    ["2200-0345", false, "20T14:00"],
+    ["2200-0345", true, "20T04:45"],
+    ["2200-0345", false, "20T04:46"],
+    ["2200-0345", true, "20T21:00"],
+    ["2200-0345", true, "20T14:00", "20T21:30"],
+    ["DAILY 0600-0800 1700-1900", false, "20T12:00"],
+    ["DLY 0600-0800, 1700-1900", true, "20T16:10"],
+    ["0000-2400", true, "20T12:00"],
+    // What the page doesn't understand may be at any time.
+    ["SAT 1200-1300", true, "20T18:00"],
+    ["0600-SS", true, "20T23:00"],
+    ["2500-2600", true, "20T12:00"],
+  ]) {
+    assert.equal(holds(schedule, from, to), is, `${schedule} ${from}`);
+  }
+  assert.ok(holds("", "25T12:00", "25T12:00", { isEstimated: true }));
+  assert.ok(
+    holds("", "25T12:00", "25T12:00", { isPermanent: true, until: NaN }),
   );
 });
 
@@ -87,6 +216,7 @@ test("what to look at first is by the Q-code", () => {
   for (const [code, words] of [
     ["QMRLC", "Runway closed"],
     ["QFALC", "Airfield closed"],
+    ["QFALN", "Closed at night"],
     ["QFAXX", ""],
     ["QMXLC", ""],
     ["QRTCA", "Temporary restricted area"],
@@ -94,7 +224,7 @@ test("what to look at first is by the Q-code", () => {
     ["QRDCA", "Danger area active"],
     ["", ""],
   ]) {
-    assert.equal(lookWords({ code }), words, code);
+    assert.equal(lookWords({ code, isClosing: false }, true), words, code);
   }
 });
 
