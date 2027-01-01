@@ -334,9 +334,12 @@ their METARs and TAFs. Both see your IP address. The aeronautical chart on the m
 routes comes from the server of [open
 flightmaps](https://www.openflightmaps.org/), for each flight you open and
 without a tap, until you turn off **Chart** there: it sees your IP address and
-about where your flights go. What the page keeps stays in your browser, and
-**Forget everything**, at the foot of its page **Aircraft**, deletes it: see
-[What stays on your device](docs/web.md#what-stays-on-your-device).
+about where your flights go. As you tap **Get NOTAMs**,
+[EasyVFR](https://notambriefing.com) gets the route, its alternate and the day,
+sees your IP address and knows you by the account you sign in with there. What
+the page keeps stays in your browser, and **Forget everything**, at the foot of
+its page **Aircraft**, deletes it: see [What stays on your
+device](docs/web.md#what-stays-on-your-device).
 
 The page keeps your last five flights in that browser, as whole files, also
 with the names and weights of people in them, until you forget them there.

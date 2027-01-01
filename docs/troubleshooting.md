@@ -1738,6 +1738,18 @@ figures. How they are made is in
   The airports near your route have none now, or metars.eu can't be reached:
   as above.
 
+- `NOTAMbriefing.com can't be reached.`, `NOTAMbriefing.com didn't answer in time.`,
+  `EasyVFR wants you to sign in again.`, `You weren't signed in`
+
+  Allow `dynam.easyvfr.stream` and `auth.easyvfr.app` in an ad blocker, and tap
+  **Get NOTAMs** again. In a private window, and after a week without a visit
+  in Safari, you have to sign in anew.
+
+- `Some are missing here. Look on NOTAMbriefing.com, too.`
+
+  NOTAMbriefing.com didn't send all there are, or one the page can't read. Get
+  them on [its own site](https://notambriefing.com).
+
 - `The forecast doesn't cover all of this flight now. The figures are in still air.`
 
   A route opened later goes elsewhere. Tap **Add forecast** again.

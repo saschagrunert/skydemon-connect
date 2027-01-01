@@ -136,7 +136,12 @@ NOAA, which are in the public domain, as [metars.eu](https://metars.eu/)
 gives them. Neither the page nor the source contains any: those of the tests
 are made up.
 
+To a pilot who signed in with EasyVFR it shows the NOTAMs that its DYNAM Data
+API has for that pilot, © EasyVFR, by
+[NOTAMbriefing.com](https://notambriefing.com). Neither the page nor the source
+contains any, and the page keeps none: those of the tests are made up.
+
 SkyDemonConnect is not affiliated with or endorsed by Microsoft, SkyDemon
 (Divelements Ltd), ForeFlight, Garmin, Working Title, TDS, Navigraph
 (SimBrief), VATSIM, openAIP, GeoNames, OurAirports, Open-Meteo, NOAA,
-metars.eu, open flightmaps, OpenStreetMap or the Copernicus programme.
+metars.eu, EasyVFR, open flightmaps, OpenStreetMap or the Copernicus programme.

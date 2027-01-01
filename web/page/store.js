@@ -13,13 +13,14 @@
  *   likewise,
  * - whether the maps have the aeronautical chart, in localStorage, likewise,
  * - the SimBrief user, in localStorage, only where the pilot ticked it,
+ * - the sign-in for NOTAMs, in localStorage, until the pilot signs out,
  * - what is open, the forecasts, the METARs and the TAFs got last, and who
  *   SimBrief was asked for last, in sessionStorage, so that a reload brings it
  *   back, and a tablet that threw the tab away while the pilot was in SimBrief.
  *   It goes with the tab.
  *
- * In a tab that opened a link's files nothing of all that but the last changes
- * before the pilot keeps the tab, see isByLink.
+ * In a tab that opened a link's files nothing of all that but the last two
+ * changes before the pilot keeps the tab, see isByLink.
  *
  * A browser may refuse all of it, e.g. in a private window, or have no
  * room. Then nothing is kept, and nothing here throws: what stores says
@@ -662,6 +663,41 @@ export const keepCharted = (isOn) =>
 /** That, true for never said. */
 export const keptCharted = () => get(browserStorage, CHART) !== false;
 
+// ---- The browser: the sign-in for NOTAMs
+
+const SIGNED_IN = "notams";
+
+/**
+ * What EasyVFR gave for the sign-in of a pilot, see easyvfr.js: access is asked
+ * with until a time, in ms, and renew once for the next ones.
+ *
+ * @typedef {{ access: string, until: number, renew: string }} SignIn
+ */
+
+/**
+ * Keeps it, null for none any more, also in the tab of a link, as the pilot
+ * signed in there by a tap: a renewed one takes the place of the one before for
+ * all tabs, which is worth nothing then. It says whether it is kept.
+ *
+ * @param {SignIn | null} signIn
+ */
+export const keepSignIn = (signIn) =>
+  !(isLeaving && signIn) && write(browserStorage, SIGNED_IN, signIn);
+
+/**
+ * The one kept, null for none.
+ *
+ * @returns {SignIn | null}
+ */
+export function keptSignIn() {
+  const { access, until, renew } = read(browserStorage, SIGNED_IN) ?? {};
+  return typeof access === "string" &&
+    typeof until === "number" &&
+    typeof renew === "string"
+    ? { access, until, renew }
+    : null;
+}
+
 // ---- The browser: the aircraft
 
 /**
@@ -866,8 +902,8 @@ export function flightsCounted() {
 /**
  * Forgets everything the page kept in this browser: the last flights, the
  * aircraft, the names of points, the pilot's own distances, runways, rates,
- * prices, powers and minima, whether the forecast comes by itself, the SimBrief user
- * and what is open. It says whether all is gone.
+ * prices, powers and minima, whether the forecast comes by itself, the sign-in
+ * for NOTAMs, the SimBrief user and what is open. It says whether all is gone.
  *
  * @returns {Promise<boolean>}
  */

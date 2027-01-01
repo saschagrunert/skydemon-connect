@@ -36,6 +36,7 @@ with how much more or less it takes, and the weight and balance">
 - [Takeoff and landing](#takeoff-and-landing):
   [METAR and TAF](#metar-and-taf), [weather minima](#weather-minima),
   [crosswind limit](#crosswind-limit)
+- [NOTAMs](#notams)
 - [Take it along](#take-it-along): [open in SkyDemon](#open-in-skydemon),
   [send it as a link](#send-it-as-a-link), [file it](#file-it)
 - [Aircraft](#aircraft)
@@ -560,6 +561,26 @@ or the one demonstrated in the handbook: where the crosswind or its gusts are
 over it, an amber triangle and e.g. `over your 15 kt` say so. Without a limit
 nothing is marked. The runway taken stays the same.
 
+## NOTAMs
+
+**Get NOTAMs**, below the runways, lists the real NOTAMs of the flight, from
+[NOTAMbriefing.com](https://notambriefing.com) by EasyVFR. The first time you
+sign in there, with a free EasyVFR account, and come back to your flight.
+
+- They are sorted by your **airfields**, **On the way** and **Above you, or for
+  IFR only**. Tap a line to read them.
+- An **amber triangle** is a NOTAM to look at first: a closed airfield or
+  runway, no fuel, or an active restricted or danger area. A NOTAM without one
+  may matter as much.
+- They are those within 5 NM of the route and of the alternate, for the day of
+  the flight. A free account has **today's** alone, as UTC has it: for another
+  day the page shows these and says so.
+- The page looks for none by itself. After another route or day, or a reload,
+  tap again.
+
+**The simulator doesn't know them**: a runway closed there is open in MSFS. And
+it is no official briefing: for a real flight get yours where you always do.
+
 ## Take it along
 
 - **Plan in SimBrief** opens SimBrief's page with the route, the altitude and
@@ -667,8 +688,8 @@ beside those of a SimBrief plan, first the five that differ">
 
 ## What stays on your device
 
-Your files are read in the browser and not uploaded. The page has no account,
-no cookies and no statistics. It keeps in this browser:
+Your files are read in the browser and not uploaded. The page has no account of
+its own, no cookies and no statistics. It keeps in this browser:
 
 - your last five flights, each with its files whole, so with the names and
   weights of the people in them, or, in a SimBrief plan, your name and pilot
@@ -682,6 +703,8 @@ no cookies and no statistics. It keeps in this browser:
   at first; else only until you close the tab,
 - whether each flight gets its forecast by itself, and whether the maps have
   the chart,
+- your sign-in with EasyVFR, not its password, until you tap **Sign out of
+  EasyVFR**; the NOTAMs themselves are never kept,
 - what is open, and the forecasts, METARs and TAFs you got for it, until you
   close the tab.
 
@@ -728,6 +751,10 @@ What it sends, and to whom:
   the flight goes**, and nothing else of it. Turn off **Chart** on the map and
   nothing is asked there any more. **Forget everything** forgets that, too: it
   is on again then.
+- **Get NOTAMs** sends EasyVFR (`dynam.easyvfr.stream`) the points of the
+  route and the alternate, to some 10 m, and the day, not your file, your
+  altitude or your aircraft. It knows **who you are**, by your account, and
+  sees your IP address. You sign in on its own page, `auth.easyvfr.app`.
 
 The forecast is first asked for as you tap **Add forecast**. After that the
 page asks Open-Meteo and metars.eu [by itself, too](rules.md#the-web-planner),
@@ -736,10 +763,10 @@ is hidden. Turn off **Always add the forecast**, or tap **Forget everything**,
 and it waits for your tap again.
 
 GitHub serves the page and so sees your IP address, as every website does, and
-SimBrief and VATSIM see it as you go there. Of a flight GitHub can tell the
-part of the world, 20° by 20°, as the page loads the
-[ground](#the-highest-ground) there. See also the
-[privacy policy](../README.md#privacy-policy).
+SimBrief, VATSIM and EasyVFR see it as you go there. Of a flight GitHub can tell
+the part of the world, 20° by 20°, as the page loads the
+[ground](#the-highest-ground) there. See also the [privacy
+policy](../README.md#privacy-policy).
 
 ## How the figures are made
 
@@ -753,9 +780,9 @@ exact rules are in [The web planner](rules.md#the-web-planner).
 - **The wind** on the way is that of the American GFS model. At an airfield
   the finest model there counts, and the page names it. SkyDemon, SimBrief and
   MSFS have winds of their own.
-- **Airspace isn't looked at**, and of the weather on the way no figure counts
-  more than the wind.
-  That an altitude is in the list doesn't say it is allowed or safe.
+- **Airspace isn't looked at**, but for what [NOTAMs](#notams) say, and of the
+  weather on the way no figure counts more than the wind. That an altitude is
+  in the list doesn't say it is allowed or safe.
 
 Waypoints are called as in the files and SimBrief plans you
 [opened](#names-of-waypoints). Else the names of airfields and radio aids come
@@ -766,7 +793,8 @@ clouds and the height of 0 °C are
 [weather data by Open-Meteo.com](https://open-meteo.com/), under the same
 licence. METARs and TAFs are those of NOAA's Aviation Weather Center, by
 [metars.eu](https://metars.eu/), which says that they aren't for operational
-flight use: get your briefing where you always do. The chart is that of the
+flight use: get your briefing where you always do. NOTAMs are © EasyVFR, by
+[NOTAMbriefing.com](https://notambriefing.com). The chart is that of the
 [open flightmaps association](https://www.openflightmaps.org/), under its
 General Users' License, with the ground of © OpenStreetMap contributors and
 NASA's elevations. The ground without it is made of Copernicus DEM, whose

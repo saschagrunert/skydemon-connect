@@ -368,7 +368,8 @@ browserTest(
       page.evaluate(() => {
         document.documentElement.scrollTop = 0;
         // The right column is as high as the page, but what is in it isn't.
-        const all = ".plan > *:not(.side, .runways, .sends), .side > *";
+        const all =
+          ".plan > *:not(.side, .runways, .notams, .sends), .side > *";
         return [...document.querySelectorAll(all)]
           .map((one) => one.getBoundingClientRect())
           .map(({ x, y, width, height }) =>

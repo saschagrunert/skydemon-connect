@@ -83,6 +83,18 @@ type Ground struct {
 	Ft []int     `json:"ft"`
 }
 
+// NotamWay is where to ask for NOTAMs for a flight.
+type NotamWay struct {
+	Ways      [][]NotamPoint `json:"ways"`
+	Alternate *NotamPoint    `json:"alternate"`
+}
+
+// NotamPoint is a position, in degrees.
+type NotamPoint struct {
+	Lat float64 `json:"lat"`
+	Lon float64 `json:"lon"`
+}
+
 // MapArg names a flight, and how wide its map is by its height.
 type MapArg struct {
 	Flight string  `json:"flight"`

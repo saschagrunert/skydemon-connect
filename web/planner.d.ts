@@ -270,6 +270,8 @@ export interface Calls {
   terrain: { arg: None; answer: None };
   /** The ground along a flight, once its files are read. Problem: gone. */
   ground: { arg: GroundArg; answer: Ground };
+  /** Where to ask for NOTAMs for a flight. Problem: gone. */
+  notamWay: { arg: GroundArg; answer: NotamWay };
   /** A small map of a flight's routes. Problem: gone. */
   map: { arg: MapArg; answer: RouteMap };
   /**
@@ -1635,6 +1637,24 @@ export interface GroundArg {
 export interface Ground {
   nm: number[];
   ft: number[];
+}
+
+/** Where to ask for NOTAMs for a flight. */
+export interface NotamWay {
+  /**
+   * The route picked, in parts of 25 points at most, as more can't be asked for
+   * at once, each from where the one before ends. Of a flight that stays at one
+   * place it is a single point.
+   */
+  ways: NotamPoint[][];
+  /** Its alternate, null without one. */
+  alternate: NotamPoint | null;
+}
+
+/** A position, in degrees, to some 10 m. */
+export interface NotamPoint {
+  lat: number;
+  lon: number;
 }
 
 /** A flight, all of whose routes are on the map, whatever is picked. */

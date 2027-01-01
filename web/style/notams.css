@@ -1,0 +1,144 @@
+/* The NOTAMs of a flight, by the airfield or the way they are of. */
+
+.notams {
+  margin-top: 32px;
+}
+
+.notams:empty {
+  display: none;
+}
+
+.notams > .btn,
+.notams > .fine,
+.notams .groups {
+  margin-top: 10px;
+}
+
+.notams > .fine,
+.getting,
+.notams > .failed {
+  color: var(--dim);
+  font-size: var(--t6);
+}
+
+.notams > .failed {
+  display: flex;
+  gap: 2px;
+  color: var(--ink);
+}
+
+.getting,
+.notams > .failed {
+  margin-top: 8px;
+}
+
+.notams .failed .dot {
+  flex: none;
+  margin-top: 0.42em;
+}
+
+.group {
+  border-top: 1px solid var(--rule);
+}
+
+.group:last-child {
+  border-bottom: 1px solid var(--rule);
+}
+
+/* All of it is to be tapped. */
+.group summary,
+.group.none {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  min-height: 48px;
+  padding: 6px 0;
+}
+
+.group summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.group summary::-webkit-details-marker {
+  display: none;
+}
+
+/* As far to the right as those that open. */
+.group.none {
+  padding-right: 25px;
+  color: var(--dim);
+}
+
+.group .count {
+  min-width: 1.9em;
+  margin-left: auto;
+  padding: 1px 7px;
+  border-radius: 7px;
+  background: var(--seg);
+  font-size: var(--t5);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.group summary::after {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin: -4px 4px 0 3px;
+  border: solid var(--pale);
+  border-width: 0 2px 2px 0;
+  content: "";
+  transform: rotate(45deg);
+}
+
+.group[open] summary::after {
+  margin-top: 4px;
+  transform: rotate(-135deg);
+}
+
+.looks {
+  color: var(--pale);
+  font-size: var(--t5);
+}
+
+.group li {
+  padding: 8px 0 10px;
+  border-top: 1px solid var(--rule);
+}
+
+.group .which {
+  color: var(--pale);
+  font-size: var(--t6);
+}
+
+.group .which b {
+  color: var(--ink);
+}
+
+.group .text {
+  margin-top: 2px;
+  font-size: var(--t5);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.group .when {
+  margin-top: 3px;
+  color: var(--dim);
+  font-size: var(--t6);
+}
+
+@media (hover: hover) {
+  .group summary:hover {
+    color: var(--sky);
+  }
+}
+
+/* What a pilot prints is the plan: these are got again before the flight. */
+@media print {
+  .notams {
+    display: none;
+  }
+}

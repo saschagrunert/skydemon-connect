@@ -12,6 +12,7 @@
 import { forgetAlways } from "./always.js";
 import { isSameCraft } from "./carry.js";
 import { setCharted } from "./charted.js";
+import { signOut } from "./easyvfr.js";
 import { nb } from "./parts.js";
 import { aircraftOf } from "./picks.js";
 import {
@@ -303,11 +304,12 @@ async function bringBack(app, name, bytes) {
 
 /**
  * Forgets everything the page has: the flights, the aircraft, the SimBrief
- * user and what is open. The page begins anew, but where the browser refuses.
+ * user, the sign-in for NOTAMs and what is open. The page begins anew, but where the browser refuses.
  *
  * @param {App} app
  */
 export async function forgetAll(app) {
+  signOut();
   const isGone = await forgetEverything();
   // Once more: a forecast that came meanwhile may have turned it on.
   forgetAlways();
