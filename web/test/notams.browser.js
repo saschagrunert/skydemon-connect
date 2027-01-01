@@ -479,6 +479,22 @@ notamTest(
       ["fd-asks"],
       ["fd-asks", "fd-about"],
     ]);
+    // All are filled, and nothing else looks as they do.
+    const paint = (of) =>
+      of.evaluateAll((all) =>
+        all.map((one) => {
+          const { fill, stroke } = getComputedStyle(one);
+          return `${fill === "rgba(0, 0, 0, 0)" ? "clear" : "filled"}, ${stroke === "none" ? "no edge" : "edge"}`;
+        }),
+      );
+    assert.deepEqual(
+      new Set(await paint(small.locator(".fd-notam path"))),
+      new Set(["filled, edge"]),
+    );
+    assert.deepEqual(
+      new Set(await paint(page.locator(".draw .fd-option .fd-area"))),
+      new Set(["clear, no edge"]),
+    );
     // Only the large profile has those without a triangle.
     assert.equal(await inDrawing(page).count(), 2);
     const asks = page.locator(".draw path.fd-notam.fd-asks");

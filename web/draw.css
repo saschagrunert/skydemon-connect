@@ -625,18 +625,18 @@ path.fd-was {
 }
 /* The areas of NOTAMs: those to look at stand out, and where one is but a circle
    around what it is of, it is dashed. */
-.fd-area {
+.fd-notam-area {
   fill: var(--fd-space);
   fill-rule: evenodd;
   stroke: var(--fd-dim);
   stroke-linejoin: round;
 }
-.fd-asks .fd-area {
+.fd-asks .fd-notam-area {
   fill: var(--fd-inside);
   stroke: var(--fd-warning);
   stroke-width: 2;
 }
-.fd-about .fd-area {
+.fd-about .fd-notam-area {
   stroke-dasharray: 5 4;
 }
 /* They are got again before the flight. */
