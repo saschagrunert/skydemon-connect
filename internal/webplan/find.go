@@ -122,7 +122,8 @@ func compareBools(a, b bool) int {
 
 // pointAt answers pointAt: what a place on a map is that the pilot puts a point
 // of a route at, of the points known up to so far from there the nearest, else
-// that position. An airfield without runways is none, as a map has dozens.
+// that position. An airfield without runways is none, as a map has dozens, nor
+// is a waypoint of instrument flight, which a chart for VFR doesn't show.
 func (p *Planner) pointAt(arg PointAtArg) (RoutePoint, error) {
 	if !position.ValidLatLon(arg.Lat, arg.Lon) {
 		return RoutePoint{}, problem(ProblemBadCall, "no position")
@@ -134,7 +135,7 @@ func (p *Planner) pointAt(arg PointAtArg) (RoutePoint, error) {
 
 	p.eachPoint(func(one *place) {
 		// Most are far off: without a look at how far.
-		if one.Small || position.LatDistanceM(one.Lat, arg.Lat) > least {
+		if one.Small || one.Fix || position.LatDistanceM(one.Lat, arg.Lat) > least {
 			return
 		}
 

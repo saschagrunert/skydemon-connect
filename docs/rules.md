@@ -930,7 +930,8 @@ A point to put into a route:
 20. Five are offered, none of which makes the way over 500 NM longer. It goes
     in where the way gets least longer, at the altitude of the leg there. On
     the map one dragged goes to the nearest point up to 24 px from the finger,
-    or 12 px from the mouse, but to no airfield without runways.
+    or 12 px from the mouse, but to no airfield without runways, nor to a
+    waypoint of instrument flight.
 
 A route typed or pasted:
 
