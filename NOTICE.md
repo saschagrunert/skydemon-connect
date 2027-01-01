@@ -130,6 +130,14 @@ which whoever passes these files on has to pass on, too. The organisations
 in charge of the Copernicus programme by law or by delegation do not incur
 any liability for any use of the Copernicus WorldDEM-90.
 
+The planner in the browser is published with airspace of
+[openAIP](https://www.openaip.net), the files of its `airspace`, © openAIP,
+under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), as it
+is built. It is modified: reduced to some kinds of airspace, their names,
+limits and outlines, in a format of SkyDemonConnect's own. It is not covered
+by SkyDemonConnect's Apache License 2.0, and comes with no warranty. The
+source contains none of it: the test data is made up.
+
 Once you added a forecast the planner shows weather data by
 [Open-Meteo.com](https://open-meteo.com/), under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), of the models GFS

@@ -140,14 +140,15 @@ WEB_DIR := $(BUILD_DIR)/web
 PLANNER_WASM := $(BUILD_DIR)/planner.wasm
 WASM_EXEC := $(BUILD_DIR)/wasm_exec.js
 WEB_AIRPORTS := $(BUILD_DIR)/airports.txt
+WEB_AIRSPACE := $(BUILD_DIR)/airspace
 WEB_FONTS = internal/plugin/screenshots/fonts
 WEB_EXAMPLE = internal/webplan/testdata/example
 
-# openAIP's reporting points, airports and radio aids of the whole world, for
-# the planner's page: make web takes what is in OPENAIP_DIR, and makes the page
-# without it where there is none, as in CI and for whoever has no key. pages.yml fetches it
-# before, with the repository's secret OPENAIP_API_KEY: in a step of its own, so
-# that nothing else sees the key, see fetchopenaip.
+# openAIP's reporting points, airports, radio aids and airspace of the whole
+# world, for the planner's page: make web takes what is in OPENAIP_DIR, and makes
+# the page without it where there is none, as in CI and for whoever has no key.
+# pages.yml fetches it before, with the repository's secret OPENAIP_API_KEY: in a
+# step of its own, so that nothing else sees the key, see fetchopenaip.
 OPENAIP_DIR := $(BUILD_DIR)/openaip
 
 # OurAirports' lists of airfields, radio aids and runways, in the public
@@ -160,6 +161,12 @@ OURAIRPORTS_AIRPORTS := $(BUILD_DIR)/ourairports-airports.csv
 OURAIRPORTS_NAVAIDS := $(BUILD_DIR)/ourairports-navaids.csv
 OURAIRPORTS_RUNWAYS := $(BUILD_DIR)/ourairports-runways.csv
 WEB_AIRPORTS_SOURCES = $(call go_sources,./internal/webplan/genairports)
+
+# The world's airspace by openAIP, whose licence is in NOTICE.md. Without that
+# file, as on a PC and for a pull request, the page knows of no airspace, and
+# says so, see genairspace.
+OPENAIP_AIRSPACES = $(wildcard $(OPENAIP_DIR)/airspaces.json)
+WEB_AIRSPACE_SOURCES = $(call go_sources,./internal/airspace/genairspace)
 
 # No build ID: it hashes the compiler's identity too, which for a release
 # is its version string, but which a distribution's build of that release
@@ -406,15 +413,22 @@ $(WEB_AIRPORTS): $$(WEB_AIRPORTS_SOURCES) $(wildcard $(OPENAIP_DIR)/reporting-po
 	$(HOST_GO) run ./internal/webplan/genairports $(OURAIRPORTS_AIRPORTS) $(OURAIRPORTS_NAVAIDS) \
 		$(OURAIRPORTS_RUNWAYS) $(OPENAIP_DIR) $@
 
+.PHONY: web-airspace
+web-airspace: $(WEB_AIRSPACE)/N40E000.gz ## Make the airspace of the planner's page, build/airspace
+
+# All tiles are made at once, so one stands for all of them.
+$(WEB_AIRSPACE)/N40E000.gz: $$(WEB_AIRSPACE_SOURCES) $(OPENAIP_AIRSPACES)
+	$(HOST_GO) run ./internal/airspace/genairspace $(OPENAIP_DIR)/airspaces.json $(WEB_AIRSPACE)
+
 # NOTICE.md goes with it, as it has the licences of the font and of what
 # planner.wasm contains. A build before leaves its app-<hash> folder in
 # WEB_DIR, which nothing links any more, until make clean. pages.yml builds
 # in a new checkout, and adds the one folder of what is published.
 .PHONY: web
-web: web-wasm web-airports places ## Build the planner's page into build/web (needs curl)
+web: web-wasm web-airports web-airspace places ## Build the planner's page into build/web (needs curl)
 	$(HOST_GO) run ./internal/webplan/gensite $(WEB_DIR) '$(VERSION)' web \
 		$(PLANNER_WASM)=planner.wasm $(WASM_EXEC)=wasm_exec.js $(WEB_AIRPORTS)=airports.txt \
-		$(PLACES)=places.bin.gz $(WEB_FONTS)=fonts $(WEB_EXAMPLE)=example NOTICE.md=notice.txt
+		$(PLACES)=places.bin.gz $(WEB_AIRSPACE)=airspace $(WEB_FONTS)=fonts $(WEB_EXAMPLE)=example NOTICE.md=notice.txt
 
 # On this PC only, with the types and in the folder GitHub Pages has it.
 WEB_PORT ?= 8080
@@ -596,7 +610,7 @@ test-sim: ## Fly the simulated flights against the real route server (needs node
 # script passes it on and takes some 12 KB of it at most. Then the scripts
 # of WASM_JS_TESTS ask planner.wasm itself what the page asks it, and
 # compare its answers with web/planner.d.ts.
-WASM_TESTS = internal/balance internal/distances internal/terrain internal/webplan cmd/web
+WASM_TESTS = internal/airspace internal/balance internal/distances internal/terrain internal/webplan cmd/web
 WASM_TEST_DIR := $(BUILD_DIR)/wasm-test
 WASM_JS_TESTS = $(sort $(wildcard cmd/web/jstest/*.test.js))
 

@@ -165,9 +165,10 @@ you picked last for it, at the
 [lowest VFR cruising level](rules.md#the-web-planner) that is high enough
 above the ground.
 
-**It is the straight line between the two, and nobody looked at its
-airspace**: the real way is longer where it leads around some. Put points into
-it [here](#change-the-route), or plan the route itself in SkyDemon.
+**It is the straight line between the two, not planned around airspace**: the
+real way is longer where it leads around some. [What it leads
+through](#airspace) is in the drawing. Put points into it
+[here](#change-the-route), or plan the route itself in SkyDemon.
 
 ### Paste a route
 
@@ -189,8 +190,8 @@ of it, in the aircraft picked, as a quick flight is made.
   each leg is at the lowest VFR cruising level that is high enough above the
   ground near it.
 
-**Nobody looked at the airspace of a pasted route**: check it in SkyDemon. What
-**Copy for Navigraph Charts** [copied](#in-navigraph-charts) can be pasted here,
+**Check the airspace of a pasted route** in SkyDemon: [what the page knows of
+it](#airspace) is a hint. What **Copy for Navigraph Charts** [copied](#in-navigraph-charts) can be pasted here,
 too.
 
 ### Change the route
@@ -215,7 +216,8 @@ above, in still air.
 SimBrief** and links take the changed one along while it is picked, and **Close
 this route** removes it.
 
-**Nobody looked at the airspace of a changed route**: check it in SkyDemon.
+**Check the airspace of a changed route** in SkyDemon: [what the page knows of
+it](#airspace) is a hint.
 The two airfields stay, as to others it is another flight. A SimBrief plan you
 change there.
 
@@ -374,6 +376,37 @@ safe, and `≥` is no minimum safe altitude. Look at the chart.
 - **1,000 ft** is only where the page draws its line. In the mountains, in
   wind and by the rules you may need more.
 
+### Airspace
+
+<p>
+<img src="images/web/profile-1440.png" width="720"
+alt="The profile opened large: the flight from EDKB to EDFE from the side, over
+hills, through a made-up class D airspace and below one of class C, each with
+its name and limits">
+</p>
+
+The drawing has the airspace on the way as boxes, each from its lower to its
+upper limit. What the flight goes through and a VFR flight needs a clearance
+for stands out in amber, and in red what it has to stay out of: a prohibited
+area, or class A. The altitudes to pick from have its letter, the strictest
+of all: **P**, **R**, **A**, **B**, **C**, **CTR** or **D**. None has one for
+the control zone it starts or lands in, nor for a flight by IFR.
+
+The arrows in the corner open the profile as large as the screen, with the
+names and limits. Drag it, or look closer with two fingers, the wheel or **+**.
+There are also danger areas and areas reserved at times, dashed.
+
+**It is a hint, not a check**: that an altitude has no letter doesn't make it
+free. Look at the chart and the [NOTAMs](#notams).
+
+- **When an airspace is active** isn't told, nor what a NOTAM changes.
+- **Flight levels** are taken as altitudes, as for the
+  [ground](#the-highest-ground).
+- **The data is openAIP's**, made by its community, and up to a week old. The
+  large profile is hatched where it has none around, and the page says
+  `Not checked: airspace`. [The exact rules](rules.md#the-web-planner) say
+  which there is.
+
 ### The map
 
 <p>
@@ -392,9 +425,9 @@ airspace, frequencies, reporting points and towns. It covers much of Europe
 and a few regions elsewhere. It is on until you turn it off. Its words need
 the large map, looked at closely.
 
-- **The planner still checks no airspace**, and open flightmaps says that its
-  data isn't for navigating. **Report a mistake**, below the large map, is its
-  own form for that.
+- **Its data isn't for navigating**, as open flightmaps says, and isn't what
+  the planner goes by for the [airspace](#airspace) in the drawing. **Report a
+  mistake**, below the large map, is its own form for that.
 - Without the chart the map has the ground, the sea and the airfields with
   their runways' directions, but no airspace, no towns and no lakes.
 
@@ -748,7 +781,7 @@ once, and **Forget** on the start page one flight. From the tab of a link the
 page keeps something only once you tap [**Keep**](#from-the-share-sheet).
 
 It also keeps itself, some 13 MB, to start without a connection, and the
-ground and the places your routes asked for, a few MB more, until you clear
+ground, the airspace and the places your routes asked for, a few MB more, until you clear
 the browser's data for the site. Safari clears all of this after a week
 without a visit. SkyDemon still has your aircraft and routes.
 
@@ -819,9 +852,9 @@ exact rules are in [The web planner](rules.md#the-web-planner).
 - **The wind** on the way is that of the American GFS model. At an airfield
   the finest model there counts, and the page names it. SkyDemon, SimBrief and
   MSFS have winds of their own.
-- **Airspace isn't looked at**, but for what [NOTAMs](#notams) say, and of the
-  weather on the way no figure counts more than the wind. That an altitude is
-  in the list doesn't say it is allowed or safe.
+- **Airspace is only a hint**, see [Airspace](#airspace) and
+  [NOTAMs](#notams), and of the weather on the way no figure counts more than
+  the wind. That an altitude is in the list doesn't say it is allowed or safe.
 
 Waypoints are called as in the files and SimBrief plans you
 [opened](#names-of-waypoints). Else the names of airfields and radio aids come
@@ -838,5 +871,7 @@ flight use: get your briefing where you always do. NOTAMs are © EasyVFR, by
 [NOTAMbriefing.com](https://notambriefing.com). The chart is that of the
 [open flightmaps association](https://www.openflightmaps.org/), under its
 General Users' License, with the ground of © OpenStreetMap contributors and
-NASA's elevations. The ground without it is made of Copernicus DEM, whose
+NASA's elevations. The airspace in the drawing is © [openAIP](https://www.openaip.net),
+under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). The
+ground without the chart is made of Copernicus DEM, whose
 notice is among the page's [licences](../NOTICE.md#third-party-files).

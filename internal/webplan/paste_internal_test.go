@@ -213,23 +213,23 @@ func TestPaste(t *testing.T) {
 		{
 			"EDKB DCT 503338N0071029E DCT KUMIK SGB EDFE", "EDKB-EDFE pasted.flightplan",
 			[]int{3500, 3500, 3500},
-			"Pasted here: airspace isn't checked.",
+			"Pasted here: check its airspace.",
 		},
 		{
 			"EDKB N0110A045 SGB/N0110A055 EDFE", "EDKB-EDFE pasted.flightplan",
 			[]int{4500, 5500},
-			"Pasted here: airspace isn't checked.",
+			"Pasted here: check its airspace.",
 		},
 		{
 			"EDKB DCT EDFE", "EDKB-EDFE direct.flightplan",
 			[]int{3500},
-			"Direct line: airspace isn't checked.",
+			"Direct line: not planned around airspace.",
 		},
 		{
 			// Each leg by its direction.
 			"EDFE SGB EDFE", "EDFE-EDFE pasted.flightplan",
 			[]int{2500, 3500},
-			"Pasted here: airspace isn't checked.",
+			"Pasted here: check its airspace.",
 		},
 	} {
 		made, data, err := p.paste(PasteArg{Text: tc.text, Aircraft: craft})

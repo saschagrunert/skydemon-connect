@@ -1,16 +1,17 @@
 // The choices of the question asked: a row for each, or a key, as buttons
 // of which one is on.
 
-/** @import { Choice, FuelUnit, Ground } from "../planner.d.ts" */
+/** @import { Choice, FuelUnit, Ground, SpaceKind } from "../planner.d.ts" */
 /** @import { Box, Frame, Scene } from "./types.d.ts" */
 
 import { blocks } from "./flight.js";
 import { aboveGround, groundMark } from "./hills.js";
 import { keyElements } from "./keys.js";
-import { PHASES, blockFacts, rowElements } from "./rows.js";
+import { PHASES, ROW_PAD, blockFacts, rowElements } from "./rows.js";
 import { spokenChoice } from "./scene.js";
 import { nearGround } from "./sentence.js";
-import { cut, svg, text } from "./svg.js";
+import { KINDS, spaceMark } from "./spaces.js";
+import { cut, svg, text, widthOf } from "./svg.js";
 import { bad, plain } from "./words.js";
 
 /** The room left and right of a name alone in a key, px. */
@@ -94,6 +95,10 @@ export const optionElements = (frame, scene, unit) =>
       }),
       ...contentOf(frame, scene, choice, unit, box),
       ...lowMarks(frame, box, middle - slab / 2),
+      svg("g", {
+        class: "fd-space-mark",
+        transform: spaceAt(frame, scene, choice, box, middle - slab / 2),
+      }),
     );
   });
 
@@ -129,15 +134,37 @@ function lowMarks(frame, { left, right }, top) {
 }
 
 /**
- * Marks the choices that are low above the ground, once that is known, for the
- * eye and a screen reader.
+ * Where the mark of the airspace is: behind an altitude in its row, which is a
+ * short one. Else on the upper edge of the choice's place, beside the mark of the
+ * ground, so that it covers none of its words.
+ *
+ * @param {Frame} frame
+ * @param {Scene} scene
+ * @param {Choice} choice
+ * @param {Box} box
+ * @param {number} top of what is seen of its place
+ */
+function spaceAt({ rows, size }, { question }, { name }, box, top) {
+  if (!rows) {
+    return `translate(${box.right - 2} ${top - 2})`;
+  }
+  return question === "altitude"
+    ? `translate(${ROW_PAD + widthOf(name, size, true) + 8} ${top + rows.slab / 2})`
+    : `translate(${box.left + 9} ${top})`;
+}
+
+/**
+ * Marks the choices that are low above the ground, and those that lead through
+ * airspace to ask for, once that is known, for the eye and a screen reader.
  *
  * @param {Element} group
  * @param {Scene} scene
  * @param {FuelUnit} unit
  * @param {(choice: Choice) => Ground} groundOf
+ * @param {(choice: Choice) => SpaceKind | null} worstOf
  */
-export function markGround(group, scene, unit, groundOf) {
+export function markAround(group, scene, unit, groundOf, worstOf) {
+  const isRow = group.closest(".fd-rows") !== null;
   for (const option of group.children) {
     const id = option.getAttribute("data-id");
     const choice = scene.list.find((one) => one.id === id);
@@ -147,7 +174,15 @@ export function markGround(group, scene, unit, groundOf) {
     option.classList.toggle("fd-is-low", Boolean(mark) && mark !== bad);
     if (choice) {
       const [, near = ""] = nearGround(above) ?? [];
-      const all = [spokenChoice(scene, choice, unit), plain(near)];
+      const worst = worstOf(choice);
+      option
+        .querySelector(".fd-space-mark")
+        ?.replaceChildren(...(worst ? [spaceMark(worst, isRow)] : []));
+      const all = [
+        spokenChoice(scene, choice, unit),
+        plain(near),
+        worst && `through ${KINDS[worst]}`,
+      ];
       option.setAttribute("aria-label", all.filter(Boolean).join(", "));
     }
   }

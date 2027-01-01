@@ -3,8 +3,9 @@
 //
 //	OPENAIP_API_KEY=... fetchopenaip <folder>
 //
-// It writes reporting-points.json, airports.json and navaids.json, each with the
-// day and the items as openAIP's Core API has them, see
+// It writes reporting-points.json, airports.json, navaids.json and
+// airspaces.json, each with the day and the items as openAIP's Core API has
+// them, see
 // https://api.core.openaip.net/api/schemas/response/airport/airport-schema.json
 // and the like, cut to the fields of lists. A list that isn't whole, e.g. as
 // openAIP's data was edited meanwhile, is fetched anew, and if it never is,
@@ -58,6 +59,11 @@ func lists() []list {
 		{Name: "reporting-points", PerPage: most, Fields: "_id,name,airports,geometry"},
 		{Name: "airports", PerPage: most, Fields: "_id,icaoCode,altIdentifier"},
 		{Name: "navaids", PerPage: most, Fields: "_id,name,identifier,type,geometry"},
+		// Over half a gigabyte, as its outlines are fine: see genairspace.
+		{
+			Name: "airspaces", PerPage: most,
+			Fields: "_id,name,type,icaoClass,byNotam,activeUntil,lowerLimit,upperLimit,geometry",
+		},
 	}
 }
 

@@ -33,6 +33,8 @@ type Planner struct {
 	reports map[reportKey]*report
 	// ground is what was read of the terrain.
 	ground terrain.Ground
+	// sky is what was read of the airspace, by the corners of its tiles.
+	sky map[terrain.Corner]*skyTile
 	// flights and trips are what files, kept and places make, see regroup.
 	flights []*flight
 	trips   []journey
@@ -61,6 +63,7 @@ func New(version string) *Planner {
 		forecasts: nil,
 		reports:   map[reportKey]*report{},
 		ground:    terrain.Ground{},
+		sky:       map[terrain.Corner]*skyTile{},
 		flights:   nil,
 		trips:     nil,
 		calls:     calls(),
@@ -116,6 +119,8 @@ func calls() map[string]handler {
 		"towns":           reads((*Planner).towns),
 		"terrain":         reads((*Planner).readTerrain),
 		"ground":          plain((*Planner).groundOf),
+		"airspace":        reads((*Planner).readAirspace),
+		"spaces":          plain((*Planner).spacesOf),
 		"map":             plain((*Planner).mapOf),
 		"drawnAir":        plain((*Planner).drawnAir),
 		"notamWay":        plain((*Planner).notamWay),

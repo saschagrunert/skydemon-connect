@@ -973,6 +973,22 @@ NOTAMs:
     of a time nobody knows, and with today's NOTAMs for another day, it keeps
     the triangle.
 
+The airspace:
+
+29. It is openAIP's, below FL195: prohibited, restricted and danger areas,
+    classes A to D, control zones, RMZ, TMZ and areas reserved at times. Class
+    E to G, sectors, gliders' or parachutists' own areas and limits to flying
+    over nature reserves are left out. One only by NOTAM is in it, and says
+    so.
+30. A limit above the ground is above the highest place of the cell below the
+    way, see 17, and one as a flight level is that altitude at 1013 hPa. At a
+    limit the flight isn't in it, and less than 100 m of the way don't count.
+31. There is a letter for what the flight is in on its way, climb and descent
+    included, but for what reaches down to the ground around its own
+    airfields. A flight by IFR gets none.
+32. A place has data where openAIP has any airspace within a degree of it. A
+    way longer than 12,000 NM has none.
+
 ## When the cockpit is set up
 
 <!-- shared/cockpit.js, power.js, set-again.js, setup-routes.js;

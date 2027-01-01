@@ -99,7 +99,7 @@ function made(app) {
           "p",
           { class: "fine" },
           dot("open"),
-          h("span", null, "Pasted route: airspace isn't checked"),
+          h("span", null, "Pasted route: check its airspace"),
         ),
       ),
     )

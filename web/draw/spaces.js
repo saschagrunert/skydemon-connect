@@ -1,0 +1,207 @@
+// The airspace on the way: each where the way goes through it, as high as it
+// is, what the flight is in and needs a clearance for so that it stands out. A
+// hint, as is the ground: nothing says that a way is clear of any.
+
+/** @import { Choice, Space, SpaceKind, Spaces } from "../planner.d.ts" */
+/** @import { Box, Candidate, Shape, Sky } from "./types.d.ts" */
+/** @import { Places } from "./places.js" */
+
+import { clamp } from "./geometry.js";
+import { alongOf, perNM } from "./shape.js";
+import { svg, text, through, widthOf } from "./svg.js";
+
+/** What nobody has to ask for: only the large profile has room for it. */
+export const QUIET = new Set(["Q", "TRA"]);
+
+/** What a flight by VFR can't be in, whoever it asks. */
+const CLOSED = new Set(["P", "A"]);
+
+/** What a kind is in words, for a screen reader, after "through". */
+export const KINDS = /** @type {Record<SpaceKind, string>} */ ({
+  P: "a prohibited area",
+  R: "a restricted area",
+  A: "class A airspace",
+  B: "class B airspace",
+  C: "class C airspace",
+  CTR: "a control zone",
+  D: "class D airspace",
+  RMZ: "a radio mandatory zone",
+  TMZ: "a transponder mandatory zone",
+  Q: "a danger area",
+  TRA: "a reserved area",
+});
+
+/**
+ * The class of what stands for an airspace, by whether the flight is in it.
+ *
+ * @param {Pick<Space, "kind" | "asks">} space
+ */
+export const spaceClass = ({ kind, asks }) =>
+  asks ? (CLOSED.has(kind) ? "fd-closed" : "fd-asks") : "";
+
+/**
+ * The outline of an airspace, px, within the sky: none where it isn't in it.
+ *
+ * @param {Pick<Sky, "y" | "sky" | "axis">} frame
+ * @param {(nm: number) => number} xOf
+ * @param {Pick<Space, "nm" | "low" | "high">} space
+ * @returns {[number, number][]}
+ */
+export function outlineOf({ y, sky, axis }, xOf, { nm, low, high }) {
+  /** @type {(fts: number[]) => [number, number][]} */
+  const along = (fts) =>
+    fts.map((ft, i) => [xOf(nm[i]), clamp(y(ft), sky, axis)]);
+  const [floor, ceiling] = [along(low), along(high)];
+  return floor.some(([, bottom], i) => bottom - ceiling[i][1] >= 1)
+    ? [...floor, ...ceiling.reverse()]
+    : [];
+}
+
+/**
+ * Says where a place so many NM from the start stands, px.
+ *
+ * @param {Sky} frame
+ * @param {Choice} pick
+ * @param {Shape | null} shape null where the aircraft isn't known
+ * @returns {(nm: number) => number}
+ */
+function placeOf(frame, pick, shape) {
+  const per = perNM(frame, pick);
+  const along = shape && alongOf(pick, shape);
+  return (nm) => frame.x(along ? along(nm)[0] : nm * per);
+}
+
+/**
+ * The airspace in the sky, what the flight is in above the rest.
+ *
+ * @param {Sky} frame
+ * @param {Choice} pick
+ * @param {Shape | null} shape
+ * @param {Spaces} spaces
+ */
+export function spaceElements(frame, pick, shape, { spaces }) {
+  const xOf = placeOf(frame, pick, shape);
+  return spaces
+    .filter(({ kind }) => !QUIET.has(kind))
+    .sort((a, b) => Number(a.asks) - Number(b.asks))
+    .flatMap((space) => {
+      const outline = outlineOf(frame, xOf, space);
+      return outline.length > 0
+        ? [
+            svg("path", {
+              class: `fd-space ${spaceClass(space)}`.trim(),
+              d: through(outline) + "Z",
+            }),
+          ]
+        : [];
+    });
+}
+
+/**
+ * Sets the kind of each airspace that the flight is in and has to ask for at
+ * its line, where nothing else is: once for some of a kind in a row.
+ *
+ * @param {Places} places
+ * @param {Choice} pick
+ * @param {Shape | null} shape
+ * @param {Spaces} spaces
+ * @param {(box: Box) => number} hillCost see hills.js
+ */
+export function setSpaces(places, pick, shape, { spaces }, hillCost) {
+  const { frame } = places;
+  const { small } = frame;
+  const xOf = placeOf(frame, pick, shape);
+  for (const { kind, from, to, tops, floors } of rowsOf(spaces)) {
+    const [left, right] = [xOf(from), xOf(to)];
+    /** @type {Candidate[]} */
+    const candidates = [];
+    // Within one of them, above the ground.
+    const lowest = Math.max(...floors.map((ft) => frame.y(ft)));
+    const bottom = Math.min(lowest, frame.axis) - 2;
+    for (let x = left + 9; x <= right - 9; x += 4) {
+      const top = Math.max(frame.sky, ...tops.map((ft) => frame.y(ft)));
+      for (let y = top + small; y < bottom; y += 5) {
+        const box = places.boxOf(x, y, kind, small, true, "middle");
+        candidates.push({
+          cost: (x - left) / 60 + (y - top) / 60 + hillCost(box),
+          ...{ x, y, words: kind, anchor: "middle" },
+        });
+      }
+    }
+    const of = `fd-in-space ${spaceClass({ kind, asks: true })}`;
+    places.place(candidates, { size: small, bold: true, of });
+  }
+}
+
+/**
+ * Where a flight is in airspace it has to ask for, in rows of one kind.
+ *
+ * @param {Space[]} spaces
+ */
+function rowsOf(spaces) {
+  /** @type {{ kind: SpaceKind, from: number, to: number, tops: number[], floors: number[] }[]} */
+  const rows = [];
+  const parts = spaces
+    .filter(({ asks }) => asks)
+    .flatMap(({ kind, low, high, in: all }) =>
+      all.map(([from, to]) => ({
+        ...{ kind, from, to },
+        tops: [Math.max(...high)],
+        floors: [Math.min(...low)],
+      })),
+    )
+    .sort((a, b) => a.from - b.from);
+  for (const part of parts) {
+    const row = rows.find(
+      ({ kind, to }) => kind === part.kind && part.from <= to + 0.1,
+    );
+    if (row) {
+      row.to = Math.max(row.to, part.to);
+      row.tops.push(...part.tops);
+      row.floors.push(...part.floors);
+    } else {
+      rows.push(part);
+    }
+  }
+  return rows;
+}
+
+/** How high the mark of a choice is, px, and the size of its letters. */
+const MARK = 14;
+const LETTERS = 12;
+
+/**
+ * The mark of a choice that leads through airspace: its kind, as wide as it
+ * takes, from 0 on or up to it.
+ *
+ * @param {SpaceKind} kind
+ * @param {boolean} isOn
+ */
+export function spaceMark(kind, isOn) {
+  const width = Math.max(MARK, widthOf(kind, LETTERS, true) + 6);
+  const x = isOn ? 0 : -width;
+  return svg(
+    "g",
+    { class: spaceClass({ kind, asks: true }) },
+    svg("rect", { ...{ x, y: -MARK / 2, width, height: MARK, rx: 4 } }),
+    text(x + width / 2, LETTERS * 0.36, kind, {
+      "text-anchor": "middle",
+      "font-size": LETTERS,
+    }),
+  );
+}
+
+/**
+ * What airspace a place of the flight is in, in words, "" for none.
+ *
+ * @param {Spaces} spaces
+ * @param {number} nm
+ */
+export function spaceWords({ spaces }, nm) {
+  const all = spaces.filter(({ in: parts }) =>
+    parts.some(([from, to]) => nm >= from && nm <= to),
+  );
+  return all.length > 0
+    ? `in ${[...new Set(all.map(({ kind }) => KINDS[kind]))].join(" and ")}`
+    : "";
+}

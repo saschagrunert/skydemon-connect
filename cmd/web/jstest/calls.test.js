@@ -116,13 +116,16 @@ function timed(name, run) {
   return out;
 }
 
+/** What is told to a hundredth, by where it is in an answer. */
+const HUNDREDTHS = /\.cost$|^spaces\.(spaces\.\d+\.(nm|in)|gaps)\./;
+
 /**
- * The numbers finer than a tenth, a cost than a hundredth, but where the
- * contract has them so.
+ * The numbers finer than a tenth, a cost and where an airspace is, for the
+ * profile to zoom, than a hundredth, but where the contract has them so.
  */
 function tooFine(value, at) {
   if (typeof value === "number") {
-    const parts = value * (at.endsWith(".cost") ? 100 : 10);
+    const parts = value * (HUNDREDTHS.test(at) ? 100 : 10);
     return Math.abs(parts - Math.round(parts)) < 1e-6
       ? []
       : [`${at}: ${value}`];
@@ -888,6 +891,36 @@ test("a plan tells of the ground once its files are read", () => {
   assert.deepEqual(desk.ask("terrain", {}, gunzipSync(file)), {});
 });
 
+test("the airspace on the way is known once its files are read", async () => {
+  // A module, as the tests of the page are, which have it made up, too.
+  const { airspaceFile, SPACES } =
+    await import("../../../web/test/airspaces.js");
+  const desk = Desk.start();
+  const { list } = desk.open(`${EXAMPLE}EDKB-EDFE.flightplan`);
+  const [flight] = list.flights;
+  const ask = () =>
+    desk.ask("spaces", { flight: flight.id, picks: {}, air: null });
+  const { files, known, spaces, worst } = ask();
+  assert.deepEqual([known, spaces, worst], [false, [], null]);
+  assert.deepEqual(files, ["N40E000.gz"]);
+
+  const file = airspaceFile(SPACES);
+  assert.deepEqual(desk.ask("airspace", {}, file), {});
+  assert.deepEqual(ask().files, []);
+  // A limit above the ground needs the ground, too.
+  assert.equal(ask().known, false);
+  desk.ask("terrain", {}, read("web/terrain/" + files[0]));
+  const whole = ask();
+  assert.ok(whole.known);
+  assert.deepEqual(whole.gaps, []);
+  assert.deepEqual(
+    whole.spaces.map(({ name }) => name),
+    SPACES.map(({ name }) => name),
+  );
+  // As the page has it where the browser ungzips.
+  assert.deepEqual(desk.ask("airspace", {}, gunzipSync(file)), {});
+});
+
 test("a map has the routes of a flight, and the ground once it is read", () => {
   const desk = Desk.start();
   desk.airports();
@@ -1560,6 +1593,7 @@ test("every call says what is wrong with it", () => {
     ["towns", {}, text("nothing"), "damaged"],
     ["towns", {}, TOWNS.subarray(0, -20), "damaged"],
     ["terrain", {}, text("nothing"), "damaged"],
+    ["airspace", {}, text("nothing"), "damaged"],
     ["close", { file: "f1" }, undefined, "gone"],
     ["keep", { aircraft: "a1" }, undefined, "gone"],
     ["forget", { aircraft: "a1" }, undefined, "gone"],

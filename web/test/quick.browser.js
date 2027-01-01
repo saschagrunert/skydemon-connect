@@ -1,6 +1,6 @@
 /**
  * The quick flight on the start page: the direct line between two airfields by
- * their codes. It says that nobody looked at the airspace, opens and stays as
+ * their codes. It says that it isn't planned around airspace, opens and stays as
  * any flight, and says what is wrong with a code.
  */
 import assert from "node:assert/strict";
@@ -26,7 +26,7 @@ import {
 } from "./pilot.js";
 
 const FLIGHT = "EDKB-EDFE.flightplan";
-const NOTE = "Direct line: airspace isn't checked.";
+const NOTE = "Direct line: not planned around airspace.";
 
 const form = (page) => page.getByRole("form", { name: "Quick flight" });
 const field = (page, end) => page.locator(`#quick-${end}`);
@@ -63,7 +63,7 @@ for (const [device, options] of Object.entries({ PC, phone: PHONE })) {
     async ({ page, url }) => {
       await again(page, url);
       assert.deepEqual(await faults(page), []);
-      const more = page.getByText("Direct line: airspace isn't checked");
+      const more = page.getByText("Direct line: not planned around airspace");
       assert.equal(await more.isVisible(), false);
 
       await type(page, "edkb", "edfe");

@@ -75,7 +75,7 @@ func TestRun(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for name, want := range map[string]int{"reporting-points": 1, "airports": 3} {
+	for name, want := range map[string]int{"reporting-points": 1, "airports": 3, "navaids": 1, "airspaces": 1} {
 		data, err := os.ReadFile(filepath.Join(dir, name+".json"))
 		if err != nil {
 			t.Fatal(err)

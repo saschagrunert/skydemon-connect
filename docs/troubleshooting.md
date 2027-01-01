@@ -1855,19 +1855,19 @@ figures. How they are made is in
   than the way there. Pick another under **Altitude**, or change it in
   SkyDemon.
 
-- `Direct line: airspace isn't checked.`
+- `Direct line: not planned around airspace.`
 
   [A quick flight](web.md#a-quick-flight) is the straight line between its
   airfields. Plan the way around airspace in SkyDemon, save the route, and
   open it here.
 
-- `Changed here: airspace isn't checked.`
+- `Changed here: not planned around airspace.`
 
   [A route you changed on the page](web.md#change-the-route) is in no file of
   SkyDemon's yet. Save it with **Save for SkyDemon**, open it there, and look
   at its airspace.
 
-- `Pasted here: airspace isn't checked.`
+- `Pasted here: check its airspace.`
 
   [A route you pasted as text](web.md#paste-a-route) has only the points that
   text names. Save it with **Save for SkyDemon**, open it there, and look at its

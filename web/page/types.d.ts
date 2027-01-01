@@ -427,6 +427,8 @@ export interface App {
    * it, see View.updateTerrain and Session.fetchTerrain.
    */
   fetchTerrain(files: string[]): void;
+  /** The same of the airspace, Spaces.files. */
+  fetchAirspace(files: string[]): void;
   /** Loads some for a flight to be made, but not for long, and shows nothing. */
   loadGround(files: string[]): Promise<void>;
   /** What to say where the example can't be opened, by what example threw. */

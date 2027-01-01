@@ -2,11 +2,13 @@
 
 /** @import { Flight, Plan, RouteMap } from "../planner.d.ts" */
 /** @import { Box } from "../draw/types.d.ts" */
+/** @import { View } from "../draw/view.js" */
 /** @import { Attributes, Child } from "./dom.js" */
 /** @import { App } from "./types.d.ts" */
 
 import { isLeftFreer } from "../draw/view.js";
 import { h, s } from "./dom.js";
+import { STEP } from "./looking.js";
 import { picksOf } from "./picks.js";
 import { CallError } from "./planner.js";
 
@@ -104,6 +106,32 @@ export const mapButton = (name, attributes, content) =>
     { type: "button", class: "on-map", "data-do": name, ...attributes },
     content,
   );
+
+/**
+ * The buttons that look closer, and that see more, and what says which of them
+ * does nothing by now.
+ *
+ * @param {(times: number) => void} zoom so many times closer
+ */
+export function zoomButtons(zoom) {
+  /** @type {(name: string, label: string, d: string, times: number) => HTMLElement} */
+  const button = (name, label, d, times) =>
+    mapButton(
+      name,
+      { "aria-label": label, onclick: () => zoom(times) },
+      sign(d),
+    );
+  const closer = button("closer", "Look closer", "M8 3.5v9M3.5 8h9", STEP);
+  const further = button("further", "See more", "M3.5 8h9", 1 / STEP);
+  return {
+    buttons: [closer, further],
+    /** @type {(view: View, least: number) => void} */
+    tell({ share }, least) {
+      closer.setAttribute("aria-disabled", String(share <= least));
+      further.setAttribute("aria-disabled", String(share >= 1));
+    },
+  };
+}
 
 /**
  * The sign of such a button.

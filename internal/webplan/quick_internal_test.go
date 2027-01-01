@@ -30,7 +30,7 @@ func openQuick(tb testing.TB, p *Planner, from string) (*opened, QuickFile) {
 }
 
 // A quick flight is any flight, in all of the aircraft and with its usual load,
-// but for the note that nobody looked at the airspace.
+// but for the note that it isn't planned around airspace.
 func TestQuick(t *testing.T) {
 	t.Parallel()
 
@@ -55,7 +55,7 @@ func TestQuick(t *testing.T) {
 	plan := planOf(t, p, 0, Picks{})
 	if plan.Flown.Levels[0] != 3500 || plan.Fuel.From != FuelFromUsual ||
 		plan.Notes[0] != (Note{
-			Code: NoteDirect, Text: "Direct line: airspace isn't checked.", Check: true,
+			Code: NoteDirect, Text: "Direct line: not planned around airspace.", Check: true,
 		}) || !slices.Contains(plan.Notes, Note{
 		Code: NoteFuel, Text: "Counted with SkyDemon's usual fuel for this aircraft, 148.0 L," +
 			" and its usual loads.",

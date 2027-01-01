@@ -354,6 +354,7 @@ const app = {
   changeCurrency: (currency) => session.changeCurrency(currency),
 
   fetchTerrain: (files) => void session.fetchTerrain(files),
+  fetchAirspace: (files) => void session.fetchAirspace(files),
   loadGround: (files) => session.loadGround(files),
 
   close(files) {
@@ -1140,7 +1141,7 @@ function showAge() {
   if (document.hidden) {
     return;
   }
-  session.terrainAgain();
+  session.tilesAgain();
   if (state.page !== "aircraft") {
     app.draw();
   }

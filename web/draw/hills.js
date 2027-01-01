@@ -2,7 +2,7 @@
 // few NM of each place, as Ground has it.
 
 /** @import { Choice, Ground } from "../planner.d.ts" */
-/** @import { Box, Candidate, Frame, Shape } from "./types.d.ts" */
+/** @import { Box, Candidate, Shape, Sky } from "./types.d.ts" */
 /** @import { Places } from "./places.js" */
 
 import { clamp, lerp } from "./geometry.js";
@@ -72,7 +72,7 @@ const PEAK = "▲ ";
  * of the leg above it, or how high the flight gets below that, in red what is
  * as high as that, or higher.
  *
- * @param {Frame} frame
+ * @param {Sky} frame
  * @param {Choice} pick
  * @param {Shape | null} shape null where the aircraft isn't known
  * @param {Ground} ground
@@ -120,7 +120,7 @@ const TOOTH = { width: 5, height: 4 };
  * The jagged edges of what is higher than the sky, which is cut off there:
  * without them it looks like a plateau.
  *
- * @param {Frame} frame
+ * @param {Sky} frame
  * @param {[number, number][]} tops
  */
 function tornTops({ sky }, tops) {
@@ -153,7 +153,7 @@ function tornTops({ sky }, tops) {
  * The outline of the hills, px: within the sky, whose height is that of the
  * altitudes.
  *
- * @param {Frame} frame
+ * @param {Sky} frame
  * @param {Choice} pick
  * @param {Shape | null} shape
  * @param {Ground} ground
@@ -172,7 +172,7 @@ function topsOf(frame, pick, shape, { nm, ft }) {
  * Says what words of the sky cost more the deeper they are in the hills: they
  * are harder to read there, and seem to be of the ground.
  *
- * @param {Frame} frame
+ * @param {Sky} frame
  * @param {Choice} pick
  * @param {Shape | null} shape
  * @param {Ground} ground

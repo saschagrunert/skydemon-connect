@@ -122,7 +122,7 @@ func TestReroute(t *testing.T) {
 
 	plan := planOf(t, p, 0, Picks{Route: r.Head.ID})
 	if plan.Notes[0] != (Note{
-		Code: NoteDirect, Text: "Changed here: airspace isn't checked.", Check: true,
+		Code: NoteDirect, Text: "Changed here: not planned around airspace.", Check: true,
 	}) {
 		t.Errorf("%+v", plan.Notes)
 	}

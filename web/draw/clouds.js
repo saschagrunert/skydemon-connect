@@ -3,7 +3,7 @@
 // its own, and the line of 0 °C.
 
 /** @import { Choice, CloudBand, DrawnAir, ZeroLine } from "../planner.d.ts" */
-/** @import { Box, Candidate, Frame, Shape } from "./types.d.ts" */
+/** @import { Box, Candidate, Frame, Shape, Sky } from "./types.d.ts" */
 /** @import { Places } from "./places.js" */
 
 import { clamp } from "./geometry.js";
@@ -34,7 +34,15 @@ export function cloudElements(frame, pick, shape, { clouds }) {
   if (!shape) {
     return [];
   }
-  const xOf = placeOf(frame, pick, shape);
+  return bandElements(frame, placeOf(frame, pick, shape), clouds);
+}
+
+/**
+ * @param {Pick<Sky, "y" | "sky" | "axis">} frame
+ * @param {(nm: number) => number} xOf
+ * @param {CloudBand[]} clouds
+ */
+export function bandElements(frame, xOf, clouds) {
   const d = clouds.map((band) => cloudOf(frame, xOf, band)).join("");
   return d ? [svg("path", { class: "fd-cloud", d })] : [];
 }
@@ -71,7 +79,7 @@ function placeOf(frame, pick, shape) {
  * The path around a cloud, as much of it as is in the sky: one that goes on
  * above it has no tops.
  *
- * @param {Frame} frame
+ * @param {Pick<Sky, "y" | "sky" | "axis">} frame
  * @param {(nm: number) => number} xOf
  * @param {CloudBand} band
  */

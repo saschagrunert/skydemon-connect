@@ -8,6 +8,7 @@ import type {
   Ground,
   PartialPicks,
   Question,
+  Spaces,
 } from "../planner.d.ts";
 
 /**
@@ -43,6 +44,8 @@ export interface DrawnFlight extends Omit<Flight, "questions"> {
   ground(picks: DrawnPicks): Ground;
   /** The night and the clouds behind so many minutes of the flight picked. */
   air(picks: DrawnPicks, minutes: number): DrawnAir;
+  /** The airspace on the way of the flight picked. */
+  spaces(picks: DrawnPicks): Spaces;
   /**
    * The ceilings reported at the start and the end, ft above each, null for
    * none, or for one nobody knows.
@@ -67,6 +70,8 @@ export interface Options {
    * so: it lies over the drawing's button for that. Without it there is none.
    */
   adds?(label: string): HTMLElement;
+  /** Opens the flight large: without it there is no button for that. */
+  onOpen?(): void;
   /** Whether a finger points, not a mouse, else as the device says. */
   touch?: boolean;
   /** Whether nothing moves, else as the reader's system says. */
@@ -82,8 +87,8 @@ export interface Drawing {
     picks?: DrawnPicks;
   }): void;
   /**
-   * Asks for the flight's ground and its ceilings again, once more of them is
-   * known.
+   * Asks for the flight's ground, its airspace and its ceilings again, once more
+   * of them is known.
    */
   updateGround(): void;
   /** Reads out the place so many NM after the start, null for none. */
@@ -253,6 +258,9 @@ export interface Frame {
   /** The place of an altitude. */
   y(ft: number): number;
 }
+
+/** What of a Frame the sky goes by: its places, and where it ends. */
+export type Sky = Pick<Frame, "form" | "span" | "x" | "y" | "sky" | "axis">;
 
 export interface RowsFrame {
   /** The field the rows stand in, as high whatever is asked. */
