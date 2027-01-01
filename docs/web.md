@@ -206,7 +206,9 @@ above, in still air.
   names for. An airfield's code finds its reporting points, too, and `E EDFE`
   its E alone. Each one found says how much longer the way gets, and goes in
   where that is least.
-- Move a point up or down, or remove it. The altitudes stay with the legs.
+- Drag a point to another place by its grip, or with the mouse anywhere on it.
+  A tap on the grip has ways up and down instead. The cross removes a point.
+  The altitudes stay with the legs.
 - An altitude is in feet, e.g. `4500`, or a flight level, e.g. `FL95` or `95`.
   An empty one is that of the leg before.
 - **Undo** takes back one step after the other, and **Close** all of them.

@@ -22,18 +22,12 @@
 /** @import { Stop } from "./routewords.js" */
 
 import { fill, h, refill, s } from "./dom.js";
-import { settleTaps } from "./frame.js";
+import { dragRow } from "./dragrow.js";
+import { settleTaps, stillSheet } from "./frame.js";
 import { isOfSimBrief } from "./handover.js";
 import { noteMade } from "./last.js";
 import { kindOf, symbol } from "./legs.js";
-import {
-  focusField,
-  form,
-  leave,
-  shownOf,
-  submit,
-  twoButtons,
-} from "./lengthform.js";
+import { focusField, form, leave, shownOf, submit } from "./lengthform.js";
 import { button, dot, goes, nb } from "./parts.js";
 import { flightOf, picksOf, routeOf } from "./picks.js";
 import { CallError } from "./planner.js";
@@ -42,6 +36,7 @@ import {
   levelOf,
   levelText,
   moved,
+  movedTo,
   putIn,
   typedPoint,
 } from "./routewords.js";
@@ -73,6 +68,8 @@ const UNDO = "undo-route";
  * @property {Stop[][]} before what Undo goes back to, the last one at the end
  * @property {string} changing the field of the altitude typed in last, by its
  *   stop: all that is typed there is one step back
+ * @property {string} moving the stop whose grip was tapped, which has ways up and
+ *   down, "" for none
  * @property {number} count of stops so far, for their keys
  * @property {string} search
  * @property {"" | "waits" | "failed"} names whether the airfields and the radio
@@ -114,7 +111,7 @@ function openRoute(app) {
     of: shown.flight.id,
     route: routeOf(shown.flight, shown.plan).id,
     own,
-    ...{ before: [], changing: "", search: "", isChecked: false },
+    ...{ before: [], changing: "", moving: "", search: "", isChecked: false },
     stops: own.points.map((point, i) => ({
       key: `${i}`,
       point,
@@ -228,7 +225,9 @@ function routePanel(of) {
       { class: "stops" },
       stops.map((stop, i) => stopRow(of, i, sketch?.points[i])),
     ),
-    twoButtons(
+    h(
+      "div",
+      { class: "two stay" },
       submit("apply-route", "Apply"),
       Object.assign(
         button(UNDO, "Undo", () => {
@@ -266,15 +265,16 @@ const isWithoutFirst = ([, first, ...others]) =>
   first?.levelFt === 0 && others.some((point) => point?.levelFt !== 0);
 
 /**
- * Writes what the route takes as changed, and how long its legs are then.
+ * Writes what the route takes by the stops, and says how long its legs are then.
  * While an altitude can't be, its leg has that of the one before, and the
  * figures are paler.
  *
  * @param {Of} of
+ * @param {Stop[]} stops
  * @returns {Sketch | null} null where it can't be told
  */
-function count({ app, flight, plan, typed }) {
-  const { stops, summary, own } = typed;
+function total({ app, flight, plan, typed }, stops) {
+  const { summary, own } = typed;
   const all = pointsOf(stops);
   const points =
     all ??
@@ -310,7 +310,18 @@ function count({ app, flight, plan, typed }) {
         tenth,
       ),
   ]);
-  sketch.points.forEach((point, i) => {
+  return sketch;
+}
+
+/**
+ * Writes that of the stops as typed, and what an empty altitude is then.
+ *
+ * @param {Of} of
+ */
+function count(of) {
+  const { stops } = of.typed;
+  const sketch = total(of, stops);
+  sketch?.points.forEach((point, i) => {
     const field = document.getElementById(levelId(stops[i].key));
     if (field instanceof HTMLInputElement) {
       field.placeholder = asBefore(point);
@@ -565,46 +576,147 @@ function stopRow(of, i, sketched) {
     // Under the finger still, for the next tap, where the sheet has room.
     document.querySelector(".pane")?.scrollBy(0, topOf(key) - before);
   };
+  const isMid = i > 0 && i < last;
+  const canMove = isMid && last > 2;
   return h(
     "li",
     null,
     i > 0 && legPart(of, i, sketched),
     h(
       "div",
-      { class: "stop", id: `stop-${key}`, tabindex: -1 },
+      {
+        class: canMove ? "stop mobile" : "stop",
+        id: `stop-${key}`,
+        tabindex: -1,
+        onpointerdown:
+          canMove &&
+          ((/** @type {PointerEvent} */ event) => take(of, i, event)),
+      },
       symbol(point.kind),
       called(point, near),
-      i > 0 &&
-        i < last &&
-        h(
-          "span",
-          { class: "acts" },
-          last > 2 && [
-            iconButton(`up ${key}`, `Move ${point.id} up`, UP, i < 2, () =>
-              move(-1),
-            ),
-            iconButton(
-              `down ${key}`,
-              `Move ${point.id} down`,
-              DOWN,
-              i > last - 2,
-              () => move(1),
-            ),
-          ],
-          iconButton(`drop ${key}`, `Remove ${point.id}`, CROSS, false, () => {
-            settleTaps();
-            change(
-              app,
-              typed,
-              typed.stops.filter((stop) => stop.key !== key),
-            );
-            document
-              .getElementById(`stop-${stops[i + 1].key}`)
-              ?.focus({ preventScroll: true });
-          }),
-        ),
+      isMid && h("span", { class: "acts" }, actsOf(of, i, canMove && move)),
     ),
   );
+}
+
+/**
+ * What can be done with a point: a cross to remove it, and a grip to drag it by.
+ * A tap on that has ways up and down in place of the cross, for who can't drag.
+ *
+ * @param {Of} of
+ * @param {number} i
+ * @param {false | ((by: -1 | 1) => void)} move
+ */
+function actsOf({ app, typed }, i, move) {
+  const { stops } = typed;
+  const { key, point } = stops[i];
+  const last = stops.length - 1;
+  const isMoving = move && typed.moving === key;
+  return [
+    isMoving
+      ? [
+          iconButton(`up ${key}`, `Move ${point.id} up`, UP, i < 2, () =>
+            move(-1),
+          ),
+          iconButton(
+            `down ${key}`,
+            `Move ${point.id} down`,
+            DOWN,
+            i > last - 2,
+            () => move(1),
+          ),
+        ]
+      : iconButton(`drop ${key}`, `Remove ${point.id}`, CROSS, false, () => {
+          settleTaps();
+          change(
+            app,
+            typed,
+            typed.stops.filter((stop) => stop.key !== key),
+          );
+          document
+            .getElementById(`stop-${stops[i + 1].key}`)
+            ?.focus({ preventScroll: true });
+        }),
+    move &&
+      Object.assign(
+        iconButton(`hold ${key}`, `Move ${point.id}`, GRIP, false, () => {
+          typed.moving = isMoving ? "" : key;
+          app.draw();
+        }),
+        {
+          className: "hold",
+          ariaExpanded: String(isMoving),
+          onkeydown: (/** @type {KeyboardEvent} */ event) => {
+            if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+              event.preventDefault();
+              move(event.key === "ArrowUp" ? -1 : 1);
+            }
+          },
+        },
+      ),
+  ];
+}
+
+/**
+ * Has a point follow a finger on its grip, or the mouse anywhere on it. What the
+ * route takes follows, and it is one step for Undo.
+ *
+ * @param {Of} of
+ * @param {number} i
+ * @param {PointerEvent} event
+ */
+function take(of, i, event) {
+  const { app, typed } = of;
+  const { target } = event;
+  const button = target instanceof Element ? target.closest("button") : null;
+  const isGrip = button?.classList.contains("hold");
+  const list = document.querySelector(".stops");
+  const box = list?.closest(".pane");
+  const foot = document.querySelector(".route-form .stay");
+  if (
+    !(isGrip || (!button && event.pointerType === "mouse")) ||
+    !(box instanceof HTMLElement) ||
+    !list ||
+    !foot
+  ) {
+    return;
+  }
+  const { key } = typed.stops[i];
+  const last = typed.stops.length - 2;
+  dragRow(event, {
+    rows: [
+      .../** @type {NodeListOf<HTMLElement>} */ (
+        list.querySelectorAll(".stop")
+      ),
+    ],
+    ...{ at: i, first: 1, last, box },
+    seen: () => ({
+      top: typed.summary.getBoundingClientRect().bottom,
+      bottom: Math.min(
+        foot.getBoundingClientRect().top,
+        box.getBoundingClientRect().bottom,
+      ),
+    }),
+    taken: () => stillSheet(true),
+    over: (to) => {
+      const sketch = total(of, movedTo(typed.stops, i, to));
+      list.querySelectorAll(".long").forEach((long, leg) => {
+        const point = sketch?.points[leg + 1];
+        refill(long, point ? distance(point.nm) : null);
+      });
+    },
+    drop: (to) => {
+      stillSheet(false);
+      if (to === i) {
+        app.draw();
+        return;
+      }
+      typed.moving = "";
+      change(app, typed, movedTo(typed.stops, i, to));
+      // Marked where it is now.
+      document.getElementById(`stop-${key}`)?.focus({ preventScroll: true });
+    },
+  });
 }
 
 /** @param {string} key */
@@ -614,6 +726,7 @@ const topOf = (key) =>
 const UP = "M4 10 8 6l4 4";
 const DOWN = "M4 6l4 4 4-4";
 const CROSS = "M4.5 4.5l7 7M11.5 4.5l-7 7";
+const GRIP = "M3 5.5h10M3 8h10M3 10.5h10";
 
 /**
  * @param {string} name
@@ -709,7 +822,7 @@ function legPart(of, i, sketched) {
       }),
       unit,
     ),
-    h("span", null, sketched && distance(sketched.nm)),
+    h("span", { class: "long" }, sketched && distance(sketched.nm)),
     wrong &&
       h("small", { id: `${levelId(key)}-says`, class: "wrong" }, dot(), LEVELS),
   );

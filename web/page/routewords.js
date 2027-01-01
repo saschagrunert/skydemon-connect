@@ -96,6 +96,22 @@ export function moved(stops, i, by) {
 }
 
 /**
+ * The stops with the one at i at another place, and those between one on.
+ *
+ * @param {Stop[]} stops
+ * @param {number} i
+ * @param {number} to
+ */
+export function movedTo(stops, i, to) {
+  const by = to < i ? -1 : 1;
+  let all = stops;
+  for (let at = i; at !== to; at += by) {
+    all = moved(all, at, by);
+  }
+  return all;
+}
+
+/**
  * @param {Stop} stop
  * @param {Stop} place
  * @returns {Stop} stop on the leg of place

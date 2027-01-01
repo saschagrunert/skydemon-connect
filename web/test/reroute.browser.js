@@ -17,6 +17,7 @@ import {
   savedBy,
   settled,
   tap,
+  tappable,
   textOf,
 } from "./pilot.js";
 
@@ -91,6 +92,7 @@ for (const [where, how] of Object.entries({ PHONE, PC })) {
       assert.deepEqual(await faults(page, { touch: where === "PHONE" }), []);
 
       // Moved, its leg's altitude stays, and so does the focus.
+      await press(page, "Move 1");
       await press(page, "Move 1 down");
       assert.deepEqual(await way(page), {
         points: ["EDKB", "2", "1", "3", "4", "EDDF", "EDFE"],
@@ -154,6 +156,94 @@ for (const [where, how] of Object.entries({ PHONE, PC })) {
       await settled(page);
       assert.deepEqual(await legs(page), own.points);
       assert.equal(await act(page, "close-route").count(), 0);
+    },
+  );
+}
+
+/** Drags a point by its grip over the place of another, and says what was there. */
+async function drag(page, id, over, { until = () => {}, by = "grip" } = {}) {
+  // The buttons take nothing right after another tap.
+  await tappable(page);
+  const stop = (called) =>
+    pane(page)
+      .locator(".stop")
+      .filter({ has: page.locator("b").getByText(called, { exact: true }) });
+  const at = await stop(id)
+    .locator(by === "grip" ? ".hold" : ".called")
+    .boundingBox();
+  const to = await stop(over).boundingBox();
+  const x = at.x + at.width / 2;
+  const y = at.y + at.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, (y + to.y + to.height / 2) / 2, { steps: 4 });
+  await page.mouse.move(x, to.y + to.height / 2, { steps: 4 });
+  await until();
+  await page.mouse.up();
+}
+
+for (const [where, how] of Object.entries({ PHONE, PC })) {
+  browserTest(
+    `a point is dragged to another place: ${where}`,
+    how,
+    async ({ page, url }) => {
+      await fly(page, url, RHINE);
+      await change(page);
+      const own = await way(page);
+      const before = await sums(page);
+      // What it takes follows before it is let go of.
+      await drag(page, "1", "3", {
+        until: async () => {
+          await pane(page).locator(".taken").waitFor();
+          assert.notEqual(await sums(page), before);
+          await settled(page);
+          const tops = await pane(page)
+            .locator(".stop")
+            .evaluateAll((all) =>
+              all
+                .toSorted(
+                  (a, b) =>
+                    a.getBoundingClientRect().top -
+                    b.getBoundingClientRect().top,
+                )
+                .map((one) => one.querySelector("b").textContent),
+            );
+          assert.deepEqual(tops, ["EDKB", "2", "3", "1", "4", "EDFE"]);
+        },
+      });
+      assert.deepEqual(await way(page), {
+        points: ["EDKB", "2", "3", "1", "4", "EDFE"],
+        levels: own.levels,
+      });
+      assert.equal(
+        await page.evaluate(() => document.activeElement.textContent),
+        await textOf(pane(page).locator(".stop").nth(3)),
+      );
+      // One step back, and nowhere beyond the airfields.
+      await press(page, "Undo");
+      assert.deepEqual(await way(page), own);
+      await drag(page, "3", "EDKB", { by: "row" });
+      assert.deepEqual((await way(page)).points, [
+        ...["EDKB", "3", "1", "2", "4", "EDFE"],
+      ]);
+
+      // Given up with Escape the sheet stays, as it was.
+      await drag(page, "2", "3", {
+        until: () => page.keyboard.press("Escape"),
+      });
+      assert.deepEqual((await way(page)).points, [
+        ...["EDKB", "3", "1", "2", "4", "EDFE"],
+      ]);
+      assert.equal(await pane(page).locator(".taken").count(), 0);
+
+      // Without dragging: a tap has the ways, and so have the keys.
+      await press(page, "Move 3");
+      assert.deepEqual(await faults(page, { touch: where === "PHONE" }), []);
+      await press(page, "Move 3 down");
+      await act(page, "hold 1").press("ArrowUp");
+      assert.deepEqual((await way(page)).points, [
+        ...["EDKB", "1", "3", "2", "4", "EDFE"],
+      ]);
     },
   );
 }
