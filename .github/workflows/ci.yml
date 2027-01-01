@@ -28,8 +28,12 @@ on:
       CODECOV_TOKEN:
         required: false
 
+# A newer commit of a pull request cancels the run of the one before. Main's
+# runs come one after the other, each to its end, so that there is always one
+# that finishes, and of those waiting only the newest stays: GitHub cancels the
+# others. What a dropped one had to check is its next one's, see passed.sh.
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.ref }}-${{ github.event_name != 'pull_request' && github.sha || '' }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}-${{ github.event_name != 'pull_request' && github.event_name != 'push' && github.sha || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -53,7 +57,7 @@ defaults:
 # three on Linux and up to 100 seconds on Windows: a pull request's take
 # the cache of main's newest push, which saves two thirds of that, less the
 # 90 MB to fetch and 350 MB to unpack. Main's compile all anew, so that a
-# cache never grows from one before, and each push to main saves its own:
+# cache never grows from one before, and each of main's runs saves its own:
 # after a day or two of changes, an old one saves less than half.
 # setup-go's own cache would be such an old one, as it is saved but once
 # for each go.mod.
@@ -248,7 +252,8 @@ jobs:
   # with the packages genplaces makes it of), the Makefile's SDK pins or
   # bundle steps, or the SimConnect binding, in a push or a pull request,
   # and in every other run, e.g. the weekly one.
-  # Without a diff, e.g. on a first or a forced push, it is tested, and so
+  # A push is compared with main's newest commit that passed, see passed.sh.
+  # Without a diff, e.g. after a forced push, it is tested, and so
   # it is when go or make fails here, with a warning. The packages are
   # those go list -deps lists, for Linux, where genplaces and zipfiles run,
   # and for Windows, where the binding does, so that the list follows the
@@ -262,7 +267,8 @@ jobs:
   changes:
     if: ${{ !inputs.release }}
     runs-on: ubuntu-latest
-    # For tested.sh: a push's pull request and its runs.
+    # For passed.sh and tested.sh: main's runs, a push's pull request and
+    # that one's.
     permissions:
       contents: read
       actions: read
@@ -287,9 +293,9 @@ jobs:
           cache: false
       - id: changed
         env:
-          BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
           BASE: ${{ github.event.pull_request.base.sha }}
-        run: tools/ci/changes.sh
+        run: BEFORE=$(tools/ci/passed.sh) tools/ci/changes.sh
       - id: tested
         env:
           GH_TOKEN: ${{ github.token }}
@@ -298,8 +304,8 @@ jobs:
   # The release zip, with SimConnect.dll from the pinned MSFS SDK installer
   # (650 MB): built weekly, on demand, on every push to main, and for a pull
   # request that changes what its SimConnect.dll is tested for. Runs of
-  # main keep the zip as an artifact of its own name, so that each commit
-  # on main can be tried as a release would ship it. Its SimConnect.dll is
+  # main keep the zip as an artifact of its own name, so that what they
+  # tested can be tried as a release would ship it. Its SimConnect.dll is
   # tested when changes says so, so that a broken bundle, or a binding the
   # real DLL rejects, shows before a merge or a tag. Should changes fail,
   # the zip is still built where it always is. Not for a release, which

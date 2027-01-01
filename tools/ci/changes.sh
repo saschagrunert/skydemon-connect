@@ -2,11 +2,11 @@
 # Tells ci.yml's changes job whether an input of the screenshots of the
 # EFB app, one of the planner's page, or one of the bundle but the pages
 # the zip ships, changed since the commit compared with: the base of a
-# pull request, BASE, or the commit before a push, BEFORE, for which
-# pages.yml's gives the one whose page is published. It sets
-# screenshots=true, web=true and test-dll=true in GITHUB_OUTPUT then, or
-# when it can't tell, and says why. Run in the checkout, with all its
-# commits, and go.mod's go.
+# pull request, BASE, or for a push BEFORE: main's newest commit that
+# passed, see passed.sh, or in pages.yml the one whose page is
+# published. It sets screenshots=true, web=true and test-dll=true in
+# GITHUB_OUTPUT then, or when it can't tell, and says why. Run in the
+# checkout, with all its commits, and go.mod's go.
 set -eo pipefail
 
 # check_screenshots says why, and sets the output.

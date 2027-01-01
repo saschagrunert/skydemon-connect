@@ -836,7 +836,7 @@ What it compares:
 4. The way back's flight levels go up by FL10, or down where the aircraft
    doesn't get there or a VFR flight would come above FL100. Altitudes in feet
    stay, but those of a direct line not changed get the level of their
-   direction, where the ground was known.
+   direction, where the ground was known. It has no SID, STAR or alternate.
 5. A route typed or pasted without altitudes is at the lowest VFR cruising
    level of the true track, odd thousands and 500 ft to the east, even ones to
    the west, 1,000 ft above the highest ground or obstacle within 5 NM and
@@ -865,7 +865,8 @@ What it counts:
    wind is too strong for it nothing is said of the reserves.
 10. On **Aircraft**, full tanks last through climb, cruise and descent from
     and to sea level, and 100 NM are cruise alone. Beyond the altitudes
-    SkyDemon has for a power the nearest counts.
+    SkyDemon has for a power the nearest counts. An airspeed or a burn in cruise
+    within 3 % of a SimBrief plan's is about the same.
 11. Sunset and sunrise are good to a minute or two. Night is from the end of
     the evening's civil twilight to the beginning of the morning's. A SimBrief
     plan has the time off blocks: it lands `at least` so long after sunset,
@@ -895,7 +896,8 @@ The forecast:
     counts as it is now, where you pass within 3 hours: that of the airport
     nearest to the route on each 30 NM of it, or a tenth of a longer one,
     within 20 NM of the route and beyond 15 NM of the flight's airfields. Where
-    that has none the next one is asked.
+    that has none the next one is asked. What a TAF has only for a time isn't
+    counted, but told where the runway needs more for it.
 15. A ceiling is the lowest broken or overcast layer, or the vertical
     visibility, above the station: where the airfield lies higher, that much
     lower. A report has to name only the clouds below 5,000 ft: a minimum
@@ -1014,6 +1016,24 @@ The airspace:
     airfields. A flight by IFR gets none.
 34. A place has data where openAIP has any airspace within a degree of it. A
     way longer than 12,000 NM has none.
+
+The legs, alternates nearby and links:
+
+35. A station of the flight information service is that of openAIP's sector the
+    leg is in, at its altitude above the sea. One of less than 3 NM of the
+    flight is left out. `No FIS known` stands where the flight leaves those
+    openAIP has.
+36. An alternate nearby is none of the military airfields, as far as their names
+    tell, nor of the private airstrips in the United States, and for a flight by
+    IFR a larger airport. Its runway counts as dry, without a wind and as on a
+    hot day. Without figures for the aircraft the page says how long the runway
+    is, at least as long as the shorter one of the departure and the
+    destination. An amber triangle is for too little fuel, or less runway than
+    advised.
+37. A link holds the flight's files with their waypoints' names, and the
+    aircraft where that is open or kept, without its checklists, and no forecast.
+    Of a trip too long for one link, over 8,192 characters, only the flight
+    shown is sent, and the page says so.
 
 ## When the cockpit is set up
 

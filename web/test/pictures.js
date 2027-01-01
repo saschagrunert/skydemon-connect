@@ -1,26 +1,31 @@
 /**
  * Takes the pictures of the page, each of build/web in Chromium, of the
- * example's files, with made-up airspace, and at the same time of day, so that one that looks as
- * before stays the same file: those in docs/images/web, which docs/web.md
- * shows, and web/social.png, which links to the page show, e.g. in a forum
- * or a chat, see index.html. make web-pictures runs it in Playwright's
- * image.
+ * example's files, with made-up airspace, weather and NOTAMs, and at the same
+ * time of day, so that one that looks as before stays the same file: those in
+ * docs/images/web, which docs/web.md shows, and web/social.png, which links to
+ * the page show, e.g. in a forum or a chat, see index.html. make web-pictures
+ * runs it in Playwright's image. An argument, a part of a name, has it take
+ * those alone.
  */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
+import { argv } from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { withAirspace } from "./airspaces.js";
 import { asksForTile } from "./charts.js";
 import { dateIs } from "./date.js";
+import { AREAS, EasyVFR, SOME, briefing } from "./notams.js";
 import {
   CESSNA,
   DA40,
   PLAN,
+  aircraftStored,
   answerOf,
   awake,
   drop,
   exampleFile,
   flightsKept,
+  goTo,
   importAs,
   lastFlights,
   open,
@@ -29,7 +34,14 @@ import {
   tappable,
 } from "./pilot.js";
 import { serve } from "./serve.js";
-import { REPORTS, asksForReport, reportsOf, windOf } from "./weather.js";
+import {
+  LOW,
+  REPORTS,
+  asksForReport,
+  reportsOf,
+  windOf,
+  withMore,
+} from "./weather.js";
 
 // Of tools/js, by NODE_PATH, which import doesn't look at.
 const { resolve } = createRequire(import.meta.url);
@@ -86,10 +98,6 @@ async function comeBack(page) {
 const pick = (page, name) =>
   page.locator(".hero").getByRole("radio", { name }).click();
 
-/** Those of the airports beside the flight's airfields. */
-const reportsAt = (request) =>
-  asksForReport(request) ? reportsOf(REPORTS)(request) : null;
-
 /** Clouds that end on the way, and 0 °C above them. */
 const SKY = {
   cloud_cover: ({ ft, longitude }) =>
@@ -97,12 +105,22 @@ const SKY = {
   freezing_level_height: 2150,
 };
 
+/** The pilot's own flight, as the example's can't be changed. */
+async function openOwn(page) {
+  await open(page, "EDKB-EDFE.flightplan");
+  await page.locator(".facts").waitFor();
+}
+
 /** What a picture of a part of the page has around it, px. */
 const MARGIN = 24;
 
+/** The size of a phone, whose screen has two px for each. */
+const PHONE = { width: 390, height: 844, scale: 2 };
+
 /**
  * By their files: the size, what a pilot does before, and the part of the
- * page to take, else what is to be seen first.
+ * page to take, else what is to be seen first. report answers for other METARs,
+ * and before is done before the page is there.
  */
 const PICTURES = {
   // 1200 x 630 px, as those that show links want it, with all altitudes.
@@ -173,13 +191,59 @@ const PICTURES = {
     part: ".runways",
   },
   [DOCS + "phone-390.png"]: {
-    width: 390,
-    height: 844,
-    scale: 2,
+    ...PHONE,
     act: async (page) => {
       await openExample(page);
       await pick(page, /^Route/);
     },
+  },
+  [DOCS + "typed-390.png"]: {
+    ...PHONE,
+    height: 640,
+    act: async (page) => {
+      await openOwn(page);
+      await aircraftStored(page, "D-EXXX");
+      await flightsKept(page, 1);
+      await goTo(page, "");
+      await page.locator("#paste-text").focus();
+      await page.keyboard.type("EDKB TAU ED");
+      await page.getByRole("listbox", { name: "Points" }).waitFor();
+      await tappable(page);
+    },
+  },
+  [DOCS + "change-390.png"]: {
+    ...PHONE,
+    act: async (page) => {
+      await openOwn(page);
+      await tap(page, "change-route");
+      await page.getByLabel("Add a point", { exact: true }).fill("TAU");
+      await page.locator(".findings button").first().waitFor();
+      await tappable(page);
+    },
+  },
+  [DOCS + "on-way-390.png"]: {
+    ...PHONE,
+    report: reportsOf(LOW),
+    before: withMore,
+    act: async (page) => {
+      await openExample(page);
+      await tap(page, "wind");
+      await page.locator(".way-line").waitFor();
+      await page.locator(".fd-map canvas").waitFor();
+      await page.evaluate(() => document.activeElement?.blur());
+    },
+    part: ".map",
+  },
+  [DOCS + "notams-390.png"]: {
+    ...PHONE,
+    act: async (page) => {
+      await openOwn(page);
+      await tap(page, "notams");
+      await page.getByRole("link", { name: "Allow" }).click();
+      await page.locator(".notams .groups").waitFor();
+      await page.evaluate(() => document.activeElement?.blur());
+    },
+    part: ".notams",
   },
   [DOCS + "aircraft-1440.png"]: {
     width: 1440,
@@ -211,6 +275,9 @@ async function optimiser() {
  */
 async function pictureOf(browser, url, picture) {
   const { width, height, scale = 1, act, part } = picture;
+  const { before, report = reportsOf(REPORTS) } = picture;
+  const easy = new EasyVFR();
+  easy.brief = () => briefing([...SOME, ...AREAS.slice(0, 2)]);
   const context = await browser.newContext({
     viewport: { width, height },
     deviceScaleFactor: scale,
@@ -221,6 +288,8 @@ async function pictureOf(browser, url, picture) {
     timezoneId: "Europe/Berlin",
     // Nothing moves.
     reducedMotion: "reduce",
+    // What is made up would not reach a page that sw.js answers.
+    serviceWorkers: "block",
   });
   await context.route(
     (to) => !to.href.startsWith(url),
@@ -231,7 +300,8 @@ async function pictureOf(browser, url, picture) {
       }
       await route.fulfill(
         windOf(undefined, SKY)(route.request()) ??
-          reportsAt(route.request()) ??
+          (asksForReport(route.request()) ? report(route.request()) : null) ??
+          easy.answer(route.request()) ??
           (await answerOf(PLAN)),
       );
     },
@@ -239,11 +309,16 @@ async function pictureOf(browser, url, picture) {
   const page = await context.newPage();
   await withAirspace(page);
   await dateIs(page.context(), NOW);
+  await before?.(page);
   await page.goto(url);
   await awake(page);
   await act(page);
   await page.mouse.move(0, 0);
   await page.evaluate(() => document.fonts.ready);
+  if (part) {
+    // The bar at the foot stays where the page is, over what is taken.
+    await page.locator(".bar").evaluateAll(([bar]) => bar?.remove());
+  }
   const png = await page.screenshot({
     animations: "disabled",
     ...(part && { fullPage: true, clip: await around(page.locator(part)) }),
@@ -274,7 +349,11 @@ const browser = await chromium.launch({
   args: ["--font-render-hinting=none"],
 });
 await mkdir(fileOf(DOCS), { recursive: true });
+const only = argv[2] ?? "";
 for (const [name, picture] of Object.entries(PICTURES)) {
+  if (!name.includes(only)) {
+    continue;
+  }
   const png = optimise(await pictureOf(browser, server.url, picture));
   await writeFile(fileOf(name), png);
   console.log(`${name}: ${Math.round(png.length / 1024)} kB`);

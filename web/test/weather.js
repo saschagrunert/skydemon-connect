@@ -207,3 +207,28 @@ export const REPORTS = {
   "taf EDDF":
     "TAF EDDF 201100Z 2012/2118 27010KT 9999 SCT045 BECMG 2018/2020 25008KT",
 };
+
+/** Two beside the example's route, which has none on its way. */
+const BESIDE = [
+  "M\tEDRK\tKoblenz-Winningen\t50.3256\t7.5286\t640\t06 1175 asphalt 4 4",
+  "M\tEDXW\tWesterwald\t50.47\t8.02\t1966\t13 1620 asphalt 4 4",
+];
+
+/** Low clouds at one of them, and nothing at the other. */
+export const LOW = {
+  ...REPORTS,
+  "metar EDXW": "EDXW 201320Z AUTO 29012KT 4000 BR BKN009 12/11 Q1017",
+  "metar EDRK": "EDRK 201320Z 29006KT CAVOK 17/08 Q1018",
+};
+/** Has the page know these airports, too. */
+export const withMore = (page) =>
+  page.route("**/airports.txt", async (route) => {
+    const text = await (await route.fetch()).text();
+    const [head, ...lines] = text.trimEnd().split("\n");
+    const latitude = (line) => Number(line.split("\t")[3]);
+    const all = [...lines, ...BESIDE].sort((a, b) => latitude(a) - latitude(b));
+    await route.fulfill({
+      contentType: "text/plain",
+      body: [head, ...all, ""].join("\n"),
+    });
+  });

@@ -176,6 +176,15 @@ function askAgain(doer) {
   };
 }
 
+/**
+ * What the browsers say of Playwright's own doing, not of the page's: that it
+ * blocks the service worker, and in Firefox that its trace, see failed.js,
+ * measures a page whose styles haven't come. Of a page that does so itself
+ * Firefox names the script.
+ */
+const PLAYWRIGHTS =
+  /^Service Worker registration blocked|"Layout was forced .*\{file: "debugger eval code"/;
+
 /** Whether Playwright's elements wait so by now: they are of one kind. */
 let waits = false;
 
@@ -254,10 +263,9 @@ export function browserTest(name, options, fn) {
       );
       page.on("pageerror", (e) => problems.push(String(e)));
       page.on("console", (message) => {
-        // Playwright's own word of it.
         if (
           ["error", "warning"].includes(message.type()) &&
-          !/^Service Worker registration blocked/.test(message.text())
+          !PLAYWRIGHTS.test(message.text())
         ) {
           problems.push(message.text());
         }
