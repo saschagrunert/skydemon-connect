@@ -264,11 +264,13 @@ jobs:
   # DLL's test. Whether the screenshots of the EFB app are to be checked,
   # and the planner's page tested, too: see screenshots and web. Neither is
   # for a push whose files a pull request's run passed with, see tested.sh.
+  # And, where the page is tested, in how many parts and by which times of
+  # the runs before, see times.sh: here, as a job between would hold them up.
   changes:
     if: ${{ !inputs.release }}
     runs-on: ubuntu-latest
-    # For passed.sh and tested.sh: main's runs, a push's pull request and
-    # that one's.
+    # For passed.sh, tested.sh and times.sh: main's runs, a push's pull
+    # request and that one's, and the times earlier ones kept.
     permissions:
       contents: read
       actions: read
@@ -279,6 +281,8 @@ jobs:
       screenshots: ${{ steps.changed.outputs.screenshots }}
       web: ${{ steps.changed.outputs.web }}
       tested: ${{ steps.tested.outputs.tested }}
+      parts: ${{ steps.times.outputs.parts }}
+      split: ${{ steps.split.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -300,6 +304,27 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: tools/ci/tested.sh
+      # Without them the parts still run, each with as many tests as the others.
+      - id: times
+        continue-on-error: true
+        if: >-
+          steps.tested.outputs.tested != 'true' &&
+          (github.ref == 'refs/heads/main' || steps.changed.outputs.web == 'true')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/times.sh build/web-split.json
+      # All parts must split the tests by the same times, also one that failed
+      # and is run again, for a week.
+      - id: split
+        continue-on-error: true
+        if: steps.times.outputs.parts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-split
+          path: build/web-split.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
 
   # The release zip, with SimConnect.dll from the pinned MSFS SDK installer
   # (650 MB): built weekly, on demand, on every push to main, and for a pull
@@ -450,13 +475,12 @@ jobs:
   # towns' lists change without us, but for a push whose files passed as a
   # pull request's just before. It uploads no coverage, as
   # codecov.yml waits for three. Not for a release, which has no page.
-  # In parts beside each other, as all tests take some 50 minutes: every
-  # test's browsers go to the parts in turn, and each part gets about as
-  # many of WebKit, which takes longer, so that these take about as long as
-  # each other, whatever is added, on runners as fast as each other: one may
-  # take half as long again, nine minutes now. Add parts once the slowest
-  # takes more than ten, of the fifteen it has. Each builds the page itself,
-  # in less time than a job before them would take to start and hand it over.
+  # In parts beside each other, as all tests take nearly an hour: as many as
+  # times.sh says, which splits them by how long each took in the runs before,
+  # so that the parts take as long as each other, whatever is added, on runners
+  # as fast as each other: one may take half as long again. Each builds the page
+  # itself, while it gets Playwright's image, which takes as long: a job before
+  # them that hands it over would hold them up for longer than it saves.
   # Of a test that failed the run's page has a picture, the page's HTML and
   # a trace to download, see web/test/failed.js.
   web-part:
@@ -470,7 +494,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        # What is there should changes have failed is split by number.
+        part: ${{ fromJSON(needs.changes.outputs.parts || '[1,2,3,4,5,6,7,8,9,10,11,12]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -480,12 +505,18 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - if: needs.changes.outputs.split
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-split
+          path: build
       # -j builds the page's files, and gets the image, at once. Chromium
       # counts the lines of the page's scripts it runs, for web-coverage.
       - run: make -j test-web WEB_COVERAGE=1 WEB_TRACE=1
         env:
           CONTAINER_RUNTIME: docker
           WEB_PART: ${{ matrix.part }}/${{ strategy.job-total }}
+          WEB_SPLIT: ${{ needs.changes.outputs.split && 'build/web-split.json' || '' }}
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -495,10 +526,13 @@ jobs:
           retention-days: 7
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: web-coverage-${{ matrix.part }}
-          path: build/web-coverage/*.json
+          # By the split too, which all jobs run again make anew.
+          name: web-coverage-${{ needs.changes.outputs.split || 0 }}-${{ matrix.part }}
+          path: |
+            build/web-coverage/*.json
+            build/web-times/*.json
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
 
   # The one check to require for the page's tests, always there but for a
   # release: it fails unless each part passed, or all were skipped as no
@@ -528,9 +562,11 @@ jobs:
   # How much of the page's scripts its tests ran in Chromium, all parts
   # together, as a table on the run's page and as lcov: for a look, not a
   # check, and not for Codecov, as codecov.yml waits for three uploads and
-  # the page's tests don't run with every push.
+  # the page's tests don't run with every push. And how long each test took,
+  # for times.sh to split the next runs' by: it fails unless each ran once, in
+  # one of the parts.
   web-coverage:
-    needs: web-part
+    needs: [changes, web-part]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -539,15 +575,24 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: web-coverage-*
-          path: build/web-coverage
+          pattern: web-coverage-${{ needs.changes.outputs.split || 0 }}-*
+          path: build
           merge-multiple: true
       - run: node web/test/coverage.js build/web-coverage build/web-lcov.info
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web-lcov
           path: build/web-lcov.info
+          overwrite: true
           retention-days: 7
+      - run: node web/test/parts.js sum build/web-times build/web-times.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-times
+          path: build/web-times.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
 
   # The Makefile's Windows-host path (.exe tools, the zipped golangci-lint,
   # Windows' own tar), in Git Bash as a contributor on Windows would run

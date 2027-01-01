@@ -162,10 +162,20 @@ notamTest(
   PHONE,
   async ({ page, easy }) => {
     await getAll(page);
+    // None is kept: there are none before EasyVFR answers again.
+    const { brief } = easy;
+    let answer = () => {};
+    const waits = new Promise((resolve) => {
+      answer = resolve;
+    });
+    easy.brief = async (body) => {
+      await waits;
+      return brief(body);
+    };
     await page.reload();
-    await page.locator(".facts").waitFor();
-    // None is kept.
+    await part(page).locator(".getting").waitFor();
     assert.equal(await part(page).locator(".groups").count(), 0);
+    answer();
     await part(page).locator(".groups").waitFor();
     assert.equal(easy.asked.length, 2);
     assert.deepEqual(easy.grants, ["authorization_code"]);
