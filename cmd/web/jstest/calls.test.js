@@ -928,7 +928,8 @@ test("a map has the routes of a flight, and the ground once it is read", () => {
   const flight = desk
     .ask("list")
     .flights.find(({ title }) => title === "EDKB-EDFE");
-  const ask = () => desk.ask("map", { flight: flight.id, aspect: 1.8 });
+  const ask = () =>
+    desk.ask("map", { flight: flight.id, aspect: 1.8, times: 1 });
   const { files, routes, fields, ground, world } = ask();
   // Around 51° north and 8° east, as wide as asked for.
   assert.ok(world.x < 188 / 360 && world.x + world.across > 188 / 360);
@@ -1640,7 +1641,7 @@ test("every call says what is wrong with it", () => {
       "gone",
     ],
     ["ground", { flight: "t1", picks: {} }, undefined, "gone"],
-    ["map", { flight: "t1", aspect: 2 }, undefined, "gone"],
+    ["map", { flight: "t1", aspect: 2, times: 1 }, undefined, "gone"],
     ["notamWay", { flight: "t1", picks: {} }, undefined, "gone"],
     ["notamSpaces", { ...flight, areas: [] }, undefined, "gone"],
     ["drawnAir", { ...flight, minutes: 60 }, undefined, "gone"],
@@ -1747,6 +1748,11 @@ test("a changed route is another one of its flight", () => {
   assert.equal(own.same, true);
 
   const text = "503338N0071029E";
+  // At a place on the map it is what is there.
+  const { lat, lon, id } = own.points[own.points.length - 1];
+  const beside = { lat: lat + 0.01, lon, nm: 1 };
+  assert.equal(desk.ask("pointAt", beside).id, id);
+  assert.equal(desk.ask("pointAt", { ...beside, nm: 0.1 }).coded, false);
   const { found } = desk.ask("find", { text, points: own.points });
   const [{ point, at, moreNm }] = found;
   const points = own.points.toSpliced(at, 0, point);

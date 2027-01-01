@@ -128,6 +128,19 @@ const atLegOf = ({ key, point }, { text, point: { ...leg } }) => ({
 });
 
 /**
+ * The stops with another point in the place of the one at i.
+ *
+ * @param {Stop[]} stops
+ * @param {number} i
+ * @param {RoutePoint} point
+ */
+export function putAt(stops, i, point) {
+  const all = [...stops];
+  all[i] = atLegOf({ key: stops[i].key, point, text: "" }, stops[i]);
+  return all;
+}
+
+/**
  * The stops with a point put in before the one at i: the leg goes on there at
  * the altitude it had, so a change to that is over by then.
  *

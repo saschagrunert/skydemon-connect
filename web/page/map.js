@@ -14,7 +14,7 @@ import { watchSize } from "../draw/sizes.js";
 import { LARGE } from "../draw/stage.js";
 import { WHOLE } from "../draw/view.js";
 import { BigMap } from "./bigmap.js";
-import { WHOSE, chartSwitch, isCharted, tellChart } from "./charted.js";
+import { WHOSE, tellChart } from "./charted.js";
 import { h, refill } from "./dom.js";
 import {
   arrange,
@@ -64,11 +64,9 @@ export class MapPart {
         this.#open();
       }
     });
-    this.chart = chartSwitch(app, "chart");
     this.tools = h(
       "div",
       { class: "map-tools" },
-      this.chart,
       mapButton(
         "map",
         { "aria-label": "Open the map large", onclick: () => this.#open() },
@@ -141,11 +139,10 @@ export class MapPart {
     const names = namesOf(this.app, flight, plan);
     // As many times larger as the reader's text is, as the drawing above.
     const scale = textScale(width);
-    const charted = isCharted();
     const marks = marksOn(map, plan);
     const areas = areasOn(map, notamsOnMap(this.app, flight, plan));
     const key = JSON.stringify([
-      ...[width, height, scale, picked, charted, marks],
+      ...[width, height, scale, picked, marks],
       areas,
       ...names,
     ]);
@@ -156,12 +153,11 @@ export class MapPart {
     this.#drawn = key;
     this.frame.setAttribute("role", "img");
     this.frame.setAttribute("aria-label", labelOf(flight, names.get(picked)));
-    this.chart.setAttribute("aria-pressed", String(charted));
     this.view.show(
       map,
       WHOLE,
       {
-        ...{ width, height, scale, charted, picked, marks },
+        ...{ width, height, scale, picked, marks },
         areas,
         nameOf: (route) => names.get(route) ?? "",
         pick: (route) => {

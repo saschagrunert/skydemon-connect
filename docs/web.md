@@ -208,6 +208,9 @@ above, in still air.
 - Drag a point to another place by its grip, or with the mouse anywhere on it.
   A tap on the grip has ways up and down instead. The cross removes a point.
   The altitudes stay with the legs.
+- **On the map** has the same there: drag a point, or a leg to put a point in.
+  It goes to the airfield, the radio aid or the reporting point below it, else
+  to that position. Tap a point to remove it. **List** goes back.
 - An altitude is in feet, e.g. `4500`, or a flight level, e.g. `FL95` or `95`.
   An empty one is that of the leg before.
 - **Undo** takes back one step after the other, and **Close** all of them.
@@ -414,23 +417,23 @@ free. Look at the chart and the [NOTAMs](#notams).
 <p>
 <img src="images/web/map-1440.png" width="720"
 alt="The map: the route from EDKB to EDFE via SGB in blue, two others in grey,
-over the hills between them, with the chart off">
+over the hills between them, before the chart is there">
 </p>
 
 Above the legs is a small map, north up. The route picked is blue, the
 flight's other routes are grey: tap one to pick it. Tap the map, or the arrows
-on it, to open it as large as the screen.
+on it, to open it as large as the screen. **Change** there
+[changes the route](#change-the-route) on it.
 
-**Chart** puts the aeronautical chart of
-[open flightmaps](https://www.openflightmaps.org/) below your routes, with
-airspace, frequencies, reporting points and towns. It covers much of Europe
-and a few regions elsewhere. It is on until you turn it off. Its words need
-the large map, looked at closely.
+Below your routes is the aeronautical chart of
+[open flightmaps](https://www.openflightmaps.org/), with airspace,
+frequencies, reporting points and towns. It covers much of Europe and a few
+regions elsewhere. Its words need the large map, looked at closely.
 
 - **Its data isn't for navigating**, as open flightmaps says, and isn't what
   the planner goes by for the [airspace](#airspace) in the drawing. **Report a
   mistake**, below the large map, is its own form for that.
-- Without the chart the map has the ground, the sea and the airfields with
+- Where there is no chart, the map has the ground, the sea and the airfields with
   their runways' directions, but no airspace, no towns and no lakes.
 
 ### Cost
@@ -771,8 +774,7 @@ its own, no cookies and no statistics. It keeps in this browser:
   aircraft,
 - your SimBrief user, while **Remember it on this device** is ticked, as it is
   at first; else only until you close the tab,
-- whether each flight gets its forecast by itself, and whether the maps have
-  the chart,
+- whether each flight gets its forecast by itself,
 - your sign-in with EasyVFR, not its password, until you tap **Sign out of
   EasyVFR**; the NOTAMs themselves are never kept,
 - what is open, and the forecasts, METARs and TAFs you got for it, until you
@@ -820,9 +822,7 @@ What it sends, and to whom:
   (`nwy-tiles-api.prod.newaydata.com`), for the [map](#the-map) of each flight
   you open and for where you look on the large one, without a tap. It sees
   your IP address and **which part of the chart you look at, so about where
-  the flight goes**, and nothing else of it. Turn off **Chart** on the map and
-  nothing is asked there any more. **Forget everything** forgets that, too: it
-  is on again then.
+  the flight goes**, and nothing else of it.
 - **Get NOTAMs** sends EasyVFR (`dynam.easyvfr.stream`) the points of the route
   and the alternate, to some 10 m, and the day, not your file, your altitude or
   your aircraft. Once you are signed in, the page sends them **without a tap**

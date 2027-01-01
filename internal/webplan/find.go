@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/forms"
 	"github.com/saschagrunert/skydemon-connect/internal/ident"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 )
@@ -117,6 +118,47 @@ func compareBools(a, b bool) int {
 	}
 
 	return 1
+}
+
+// pointAt answers pointAt: what a place on a map is that the pilot puts a point
+// of a route at, of the points known up to so far from there the nearest, else
+// that position. An airfield without runways is none, as a map has dozens.
+func (p *Planner) pointAt(arg PointAtArg) (RoutePoint, error) {
+	if !position.ValidLatLon(arg.Lat, arg.Lon) {
+		return RoutePoint{}, problem(ProblemBadCall, "no position")
+	}
+
+	var best *place
+
+	least := arg.NM * position.MetersPerNM
+
+	p.eachPoint(func(one *place) {
+		// Most are far off: without a look at how far.
+		if one.Small || position.LatDistanceM(one.Lat, arg.Lat) > least {
+			return
+		}
+
+		if m := position.DistanceM(one.Lat, one.Lon, arg.Lat, arg.Lon); m <= least {
+			// Of two at one place the first, see eachPoint.
+			if best == nil || m < least {
+				best, least = one, m
+			}
+		}
+	})
+
+	point, called := filePoint(arg.Lat, arg.Lon, PointWaypoint), ""
+	if best != nil {
+		point, called = filePoint(best.Lat, best.Lon, best.Kind), cmp.Or(best.Code, best.Name)
+	}
+
+	name := p.pointOf(point)
+
+	return RoutePoint{
+		Own: nil, Lat: point.Lat, Lon: point.Lon, Kind: name.Kind,
+		ID:    cmp.Or(name.ID, called, forms.PreciseCoordinates(point.Lat, point.Lon)),
+		Coded: name.Coded, Name: name.Name,
+		LevelFt: 0, FlightLevel: false, LevelAtEnd: false, NM: 0,
+	}, nil
 }
 
 // foundPoint is c as the page is told of it, at the altitude of the leg it is

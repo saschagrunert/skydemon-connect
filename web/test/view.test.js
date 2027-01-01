@@ -2,11 +2,15 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   WHOLE,
+  around,
   isLeftFreer,
   leastShare,
   moved,
   placeOf,
+  positionAt,
   seen,
+  seenAt,
+  spotOf,
   tilesOf,
   zoomed,
 } from "../draw/view.js";
@@ -169,4 +173,48 @@ test("what is on a map goes where the flight doesn't", () => {
     assert.equal(isLeftFreer(map(...ends), size, true), top, String(ends));
     assert.equal(isLeftFreer(map(...ends), size, false), low, String(ends));
   }
+});
+
+test("a position is at its place on the map, and back", () => {
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a}, not ${b}`);
+  // Ljubljana's tile of level 10, as its address on any such map has it.
+  const tile = {
+    x: 553 / 1024,
+    y: 364 / 1024,
+    across: 1 / 1024,
+    down: 1 / 1024,
+  };
+  const at = spotOf(tile, { lat: 46.0514, lon: 14.506 });
+  assert.ok(at.x > 0 && at.x < 1 && at.y > 0 && at.y < 1, JSON.stringify(at));
+  // Across 180°, and far beside the map.
+  const date = { x: 0.99, y: 0.4, across: 0.02, down: 0.01 };
+  for (const world of [tile, date, LJUBLJANA]) {
+    for (const place of [
+      { x: 0.2, y: 0.7 },
+      { x: 0.9, y: 0.1 },
+      { x: -0.5, y: 1.5 },
+    ]) {
+      const { x, y } = spotOf(world, positionAt(world, place));
+      near(x, place.x);
+      near(y, place.y);
+    }
+  }
+  const { lat, lon } = positionAt(date, { x: 0.75, y: 0.5 });
+  assert.ok(lat > 30 && lat < 35);
+  near(lon, -178.2);
+});
+
+test("all of a route is in sight, with room around it", () => {
+  const places = [
+    { x: 0.4, y: 0.5 },
+    { x: 0.5, y: 0.54 },
+  ];
+  const view = around(places, 0.01);
+  assert.ok(view.share > 0.1 && view.share < 0.2);
+  for (const { x, y } of places.map((one) => seenAt(one, view))) {
+    assert.ok(x > 0.1 && x < 0.9 && y > 0.1 && y < 0.9);
+  }
+  // No closer than there is, and never beside the map.
+  assert.equal(around([places[0]], 0.3).share, 0.3);
+  assert.deepEqual(around([...places, { x: 0, y: 1.3 }], 0.01), WHOLE);
 });

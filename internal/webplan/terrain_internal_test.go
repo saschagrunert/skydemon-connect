@@ -327,7 +327,7 @@ func TestWayRoundTheWorld(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	drawn, err := p.mapOf(MapArg{Flight: id, Aspect: 1})
+	drawn, err := p.mapOf(MapArg{Flight: id, Aspect: 1, Times: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

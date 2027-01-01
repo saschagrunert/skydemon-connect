@@ -230,7 +230,7 @@ func Draft(r *flightplan.Route, airports []position.Airport, codes []string,
 	p.Equipment, p.Transponder = equipment(r.Equipment)
 
 	p.Route = route(r.Points, codes, coordinates)
-	p.PreciseRoute = route(r.Points, codes, preciseCoordinates)
+	p.PreciseRoute = route(r.Points, codes, PreciseCoordinates)
 	// A lower first leg is mostly part of the climb, in which SimBrief
 	// ignores a change: it would plan all of the flight at that leg's.
 	if r.Points[1].LevelFt == level {
@@ -729,8 +729,8 @@ var codeRE = regexp.MustCompile(`^[A-Z][A-Z0-9]{1,4}$`)
 // minutes: 5122N01156E.
 func coordinates(lat, lon float64) string { return coordinatesIn(lat, lon, minutesPerH) }
 
-// preciseCoordinates is coordinates to the second: 503338N0071029E.
-func preciseCoordinates(lat, lon float64) string {
+// PreciseCoordinates is coordinates to the second: 503338N0071029E.
+func PreciseCoordinates(lat, lon float64) string {
 	return coordinatesIn(lat, lon, secondsPerDeg)
 }
 

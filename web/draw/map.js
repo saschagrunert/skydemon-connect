@@ -93,18 +93,20 @@ export function shades(ft) {
  *   height: number,
  *   picked: string,
  *   nameOf: (route: string) => string,
- *   pick: (route: string) => void,
+ *   pick?: (route: string) => void,
+ *   held?: number,
  *   marks?: WayMark[],
  *   areas?: WayArea[],
  *   read?: (station: string) => void,
  *   taken?: Box[],
  * }} how its size, the route picked, what a tap on another one does, the
  *   weather, the areas of NOTAMs, what a tap on an airport with weather does,
- *   and where something else is on it, so that no name is
+ *   and where something else is on it, so that no name is. With held its route
+ *   can be changed, and that is which point of it is held, -1 for none
  */
 export function mapElement(map, how) {
   const { width, height, picked, nameOf, pick, taken = [] } = how;
-  const { marks = [], areas = [], read } = how;
+  const { marks = [], areas = [], read, held } = how;
   /** @type {(place: { x: number, y: number }) => [number, number]} */
   const at = ({ x, y }) => [x * width, y * height];
   const own = map.routes.find(({ id }) => id === picked) ?? map.routes[0];
@@ -184,17 +186,53 @@ export function mapElement(map, how) {
     ),
     svg("path", { class: "fd-line fd-edge", d: through(own.points.map(at)) }),
     svg("path", { class: "fd-line", d: through(own.points.map(at)) }),
+    ...(held === undefined ? [] : handles(own.points.map(at), held)),
     ...symbols.map((point) => pointElement(point, at(point))),
     ...map.fields.map((field) => fieldElement(field, at(field), 5)),
     ...weather.elements,
     scale,
     ...names.elements,
     // Above all else, for the finger.
-    ...others.map(({ id, points }) =>
-      hitElement("path", { d: through(points.map(at)) }, () => pick(id)),
+    ...(pick ? others : []).map(({ id, points }) =>
+      hitElement("path", { d: through(points.map(at)) }, () => pick?.(id)),
     ),
     ...(read ? weather.hits(read) : []),
   );
+}
+
+/** The radius of what a finger takes, px: a point, the one held, and a leg. */
+const [HANDLE, HELD, MIDDLE] = [11, 16, 3.5];
+/** How long a leg is at least that shows where it can be taken, px. */
+const LONG_LEG = 64;
+
+/**
+ * What of the route can be dragged: its points but for the ends, and its legs.
+ *
+ * @param {[number, number][]} places
+ * @param {number} held
+ */
+function handles(places, held) {
+  const disc = (
+    /** @type {string} */ as,
+    /** @type {number} */ x,
+    /** @type {number} */ y,
+    /** @type {number} */ r,
+  ) => svg("circle", { class: as, cx: round(x), cy: round(y), r });
+  const legs = linesOf(places).filter(
+    ({ x1, y1, x2, y2 }) => Math.hypot(x2 - x1, y2 - y1) >= LONG_LEG,
+  );
+  return [
+    ...legs.map(({ x1, y1, x2, y2 }) =>
+      disc("fd-middle", (x1 + x2) / 2, (y1 + y2) / 2, MIDDLE),
+    ),
+    ...places
+      .slice(1, -1)
+      .map(([x, y], i) =>
+        i + 1 === held
+          ? disc("fd-handle fd-held", x, y, HELD)
+          : disc("fd-handle", x, y, HANDLE),
+      ),
+  ];
 }
 
 /**
@@ -580,12 +618,15 @@ class Names {
 
   /**
    * Sets the name of another route beside its line, where that is the furthest
-   * from the picked one's.
+   * from the picked one's, if it has one.
    *
    * @param {[number, number][]} places
    * @param {string} words
    */
   setAlong(places, words) {
+    if (!words) {
+      return;
+    }
     const spots = linesOf(places).flatMap(({ x1, y1, x2, y2 }) =>
       [0.1, 0.3, 0.5, 0.7, 0.9].map((share) => {
         const x = lerp(x1, x2, share);

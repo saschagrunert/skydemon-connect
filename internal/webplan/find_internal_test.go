@@ -137,3 +137,33 @@ func TestFindPlace(t *testing.T) {
 		}
 	}
 }
+
+// A place on a map is the point nearest to it, where one is near, and no field
+// without runways.
+func TestPointAt(t *testing.T) {
+	t.Parallel()
+
+	p, _ := findPlanner(t)
+
+	for _, tc := range []struct {
+		lat, lon, nm float64
+		want         string
+	}{
+		{50.71, 8.08, 1, "Aerodrome EDGS Siegerland"},
+		{50.71, 8.08, 0.05, "Waypoint 504236N0080448E "},
+		{50.4511, 7.805, 1, "Radio aid SGB Siegburg"},
+		{50.45, 8.299, 1, "Reporting point E EDGS EDXH"},
+		{50.4, 8.02, 1, "Waypoint 502400N0080112E "},
+	} {
+		got, err := p.pointAt(PointAtArg{Lat: tc.lat, Lon: tc.lon, NM: tc.nm})
+		if text := string(got.Kind) + " " + got.ID + " " + got.Name; err != nil ||
+			text != tc.want || got.Own != nil || got.LevelFt != 0 {
+			t.Errorf("%+v: %q, %v", tc, text, err)
+		}
+	}
+
+	_, err := p.pointAt(PointAtArg{Lat: 91, Lon: 0, NM: 1})
+	if got := problemOf(err); err == nil || got.Code != ProblemBadCall {
+		t.Error(err)
+	}
+}

@@ -28,7 +28,7 @@ import { isOfSimBrief } from "./handover.js";
 import { noteMade } from "./last.js";
 import { kindOf, symbol } from "./legs.js";
 import { focusField, form, leave, shownOf, submit } from "./lengthform.js";
-import { button, dot, goes, nb } from "./parts.js";
+import { button, dot, goes, link, nb } from "./parts.js";
 import { flightOf, picksOf, routeOf } from "./picks.js";
 import { CallError } from "./planner.js";
 import {
@@ -49,6 +49,7 @@ import {
   signed,
   tenth,
 } from "./text.js";
+import { WayMap } from "./waymap.js";
 
 /** From how many letters on a point is looked for, as Go has it. */
 const SHORTEST = 1;
@@ -78,6 +79,8 @@ const UNDO = "undo-route";
  * @property {HTMLElement} summary what the changes make of the route, kept as
  *   the findings are, so that these follow while a field stays as it is typed in
  * @property {HTMLElement} findings
+ * @property {boolean} isOnMap whether it is changed on the map, else as a list
+ * @property {WayMap | null} map once it was
  */
 
 let typed = /** @type {RouteTyped | null} */ (null);
@@ -85,8 +88,18 @@ let typed = /** @type {RouteTyped | null} */ (null);
 const levelId = (/** @type {string} */ key) => `level-${key}`;
 
 /**
- * The way to the sheet: null for a SimBrief plan, which comes from there, and
- * in the example, which no file is added to.
+ * Whether the route can be changed: not one of a SimBrief plan, which comes from
+ * there, and none of the example, which no file is added to.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
+ */
+export const canChange = (app, flight, plan) =>
+  !app.state.example && !isOfSimBrief(flight, plan);
+
+/**
+ * The way to the sheet, null where there is none.
  *
  * @param {App} app
  * @param {Flight} flight
@@ -94,14 +107,19 @@ const levelId = (/** @type {string} */ key) => `level-${key}`;
  * @returns {Child}
  */
 export const changeLink = (app, flight, plan) =>
-  app.state.example || isOfSimBrief(flight, plan)
-    ? null
-    : goes(OPENER, ["Change", h("span", { class: "sr" }, " the route")], () =>
+  canChange(app, flight, plan)
+    ? goes(OPENER, ["Change", h("span", { class: "sr" }, " the route")], () =>
         openRoute(app),
-      );
+      )
+    : null;
 
-/** @param {App} app */
-function openRoute(app) {
+/**
+ * Opens the sheet.
+ *
+ * @param {App} app
+ * @param {boolean} [isOnMap] as RouteTyped has it
+ */
+export function openRoute(app, isOnMap = false) {
   const shown = shownOf(app);
   const own = shown && ownOf(app, shown);
   if (!shown || !own) {
@@ -119,8 +137,9 @@ function openRoute(app) {
     })),
     count: own.points.length,
     names: "waits",
-    summary: h("div", { class: "sums", "aria-live": "polite" }),
+    summary: h("div", { class: "sums stay", "aria-live": "polite" }),
     findings: h("div", { class: "findings" }),
+    ...{ isOnMap, map: null },
   };
   const opened = typed;
   app.sheet(
@@ -209,14 +228,22 @@ function isStill(typed, now) {
 
 /** @param {Of} of */
 function routePanel(of) {
-  const { app, flight, typed } = of;
+  const { flight, typed } = of;
   const { stops, summary, findings } = typed;
   const sketch = count(of);
+  const title = h("h2", null, "Change ", nb(flight.title));
+  if (typed.isOnMap) {
+    return form(
+      "route-form on-a-map",
+      () => void apply(of),
+      ...[title, summary, mapPart(of), foot(of)],
+    );
+  }
   search(of);
   return form(
     "route-form",
     () => void apply(of),
-    h("h2", null, "Change ", nb(flight.title)),
+    title,
     summary,
     addField(of),
     findings,
@@ -225,20 +252,69 @@ function routePanel(of) {
       { class: "stops" },
       stops.map((stop, i) => stopRow(of, i, sketch?.points[i])),
     ),
-    h(
-      "div",
-      { class: "two stay" },
-      submit("apply-route", "Apply"),
-      Object.assign(
-        button(UNDO, "Undo", () => {
-          typed.stops = typed.before.pop() ?? stops;
-          typed.changing = "";
-          app.draw();
-        }),
-        { disabled: typed.before.length === 0 },
-      ),
+    foot(of),
+  );
+}
+
+/** @param {Sheet} of */
+function foot({ app, typed }) {
+  return h(
+    "div",
+    { class: "two stay foot" },
+    submit("apply-route", "Apply"),
+    Object.assign(
+      button(UNDO, "Undo", () => {
+        typed.stops = typed.before.pop() ?? typed.stops;
+        typed.changing = "";
+        app.draw();
+      }),
+      { disabled: typed.before.length === 0 },
     ),
   );
+}
+
+/**
+ * The route on the map, which stays as long as the sheet does.
+ *
+ * @param {Of} of
+ */
+function mapPart(of) {
+  const { app, flight, plan, typed } = of;
+  if (!typed.map) {
+    typed.map = new WayMap(app, {
+      key: () => `${typed.count++}`,
+      over: (stops) => void total({ ...of, ...shownOf(app) }, stops),
+      drop: (stops) => change(app, typed, stops),
+      remove: (key) => {
+        settleTaps();
+        change(
+          app,
+          typed,
+          typed.stops.filter((stop) => stop.key !== key),
+        );
+      },
+      list: () => show(app, typed, false),
+    });
+    typed.map.open();
+  }
+  typed.map.show(flight, plan, typed.stops);
+  return typed.map.element;
+}
+
+/**
+ * Shows the route on the map, or as a list.
+ *
+ * @param {App} app
+ * @param {RouteTyped} typed
+ * @param {boolean} isOnMap
+ */
+function show(app, typed, isOnMap) {
+  settleTaps();
+  typed.isOnMap = isOnMap;
+  if (isOnMap) {
+    typed.map?.open();
+  }
+  app.draw();
 }
 
 // ---- What it makes of the route
@@ -379,7 +455,12 @@ function addField(of) {
   return h(
     "div",
     { class: "typed" },
-    h("label", { for: FIELD }, "Add a point"),
+    h(
+      "div",
+      { class: "line" },
+      h("label", { for: FIELD }, "Add a point"),
+      link("route-map", "On the map", () => show(app, typed, true)),
+    ),
     h(
       "span",
       { class: "meters" },
@@ -672,7 +753,7 @@ function take(of, i, event) {
   const isGrip = button?.classList.contains("hold");
   const list = document.querySelector(".stops");
   const box = list?.closest(".pane");
-  const foot = document.querySelector(".route-form .stay");
+  const foot = document.querySelector(".route-form .foot");
   if (
     !(isGrip || (!button && event.pointerType === "mouse")) ||
     !(box instanceof HTMLElement) ||
@@ -851,6 +932,8 @@ async function apply({ app, flight, plan, typed }) {
   const points = pointsOf(typed.stops);
   if (!points) {
     typed.isChecked = true;
+    // The list has its field.
+    typed.isOnMap = false;
     app.draw();
     focusField(levelId(wrongStop(typed.stops)));
     return;

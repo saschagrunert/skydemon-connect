@@ -564,6 +564,8 @@ path.fd-was {
   --fd-was: #3a4350;
   --fd-sky: #0e6cb0;
   --fd-warning: #a66000;
+  --fd-space: rgb(58 67 80 / 20%);
+  --fd-inside: rgb(224 142 0 / 30%);
 }
 .fd-charted .fd-scale path {
   stroke: var(--fd-text);
@@ -589,6 +591,21 @@ path.fd-was {
 .fd-map .fd-line.fd-edge {
   stroke: var(--fd-page);
   stroke-width: 6;
+}
+/* What of a route can be dragged: its points, the one held, and a leg. */
+.fd-handle {
+  fill: var(--fd-page);
+  fill-opacity: 0.75;
+  stroke: var(--fd-sky);
+  stroke-width: 2;
+}
+.fd-held {
+  stroke-width: 4;
+}
+.fd-middle {
+  fill: var(--fd-page);
+  stroke: var(--fd-sky);
+  stroke-width: 1.5;
 }
 .fd-field path {
   fill: none;

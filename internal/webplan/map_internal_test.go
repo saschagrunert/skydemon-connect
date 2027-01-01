@@ -16,7 +16,7 @@ import (
 func mapTested(tb testing.TB, p *Planner, aspect float64) RouteMap {
 	tb.Helper()
 
-	out, err := p.mapOf(MapArg{Flight: p.flights[0].Head.ID, Aspect: aspect})
+	out, err := p.mapOf(MapArg{Flight: p.flights[0].Head.ID, Aspect: aspect, Times: 1})
 	if err != nil {
 		tb.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestMap(t *testing.T) {
 		}
 	}
 
-	_, err := p.mapOf(MapArg{Flight: "t9", Aspect: 1})
+	_, err := p.mapOf(MapArg{Flight: "t9", Aspect: 1, Times: 1})
 	if code := problemOf(err).Code; code != ProblemGone {
 		t.Errorf("%s", code)
 	}
@@ -300,5 +300,22 @@ func TestMapOthersMost(t *testing.T) {
 
 	if got := p.mapOthers(shown, nil); len(got) != mostOthers {
 		t.Errorf("%d airfields, want %d", len(got), mostOthers)
+	}
+}
+
+// A wider map has the same middle, and is the world at most.
+func TestFrameTimes(t *testing.T) {
+	t.Parallel()
+
+	f := frame{West: 10, South: 40, Across: 8, Up: 4}
+	for n, want := range map[float64]frame{
+		0:   f,
+		1:   f,
+		3:   {West: 2, South: 36, Across: 24, Up: 12},
+		100: {West: -166, South: -48, Across: 360, Up: 180},
+	} {
+		if got := *f.times(n); got != want {
+			t.Errorf("%v: %+v", n, got)
+		}
 	}
 }

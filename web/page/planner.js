@@ -283,12 +283,13 @@ export class Planner {
    *
    * @param {Flight} flight
    * @param {number} aspect how wide it is by its height
+   * @param {number} [times] as MapArg has it
    */
-  map(flight, aspect) {
-    const key = JSON.stringify([flight.id, aspect]);
+  map(flight, aspect, times = 1) {
+    const key = JSON.stringify([flight.id, aspect, times]);
     let map = this.#maps.get(key);
     if (!map) {
-      map = this.ask("map", { flight: flight.id, aspect });
+      map = this.ask("map", { flight: flight.id, aspect, times });
       this.#maps.set(key, map);
     }
     return map;

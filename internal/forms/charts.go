@@ -50,7 +50,7 @@ func Charts(r *flightplan.Route, codes []string) (ChartsRoute, error) {
 	destination, isToCode := chartsEnd(&r.Points[last], codeAt(codes, last))
 
 	names := []string{departure}
-	for _, pt := range routePoints(r.Points, codes, preciseCoordinates) {
+	for _, pt := range routePoints(r.Points, codes, PreciseCoordinates) {
 		names = append(names, pt.name)
 	}
 
@@ -94,5 +94,5 @@ func chartsEnd(p *flightplan.Point, code string) (string, bool) {
 		return code, true
 	}
 
-	return preciseCoordinates(p.Lat, p.Lon), false
+	return PreciseCoordinates(p.Lat, p.Lon), false
 }

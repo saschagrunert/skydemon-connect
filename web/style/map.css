@@ -21,6 +21,10 @@
   gap: 8px;
 }
 
+.on-map[hidden] {
+  display: none;
+}
+
 .map-tools.on-left {
   left: 8px;
 }
@@ -54,11 +58,6 @@
 
 .on-map:not(:has(svg)) {
   padding: 0 12px;
-}
-
-.on-map[aria-pressed="true"] {
-  background: var(--picked);
-  color: var(--sky);
 }
 
 .on-map[aria-disabled="true"] {
@@ -170,27 +169,27 @@
   margin-inline: 0;
 }
 
-.big-map .map-frame {
+:is(.big-map, .on-a-map) .map-frame {
   flex: 1;
   min-height: 0;
   /* Go frames none narrower than half as wide as high. */
   max-height: 200vw;
 }
 
-.big-map .fd-map {
+:is(.big-map, .on-a-map) .fd-map {
   height: 100%;
   border-radius: 0;
   cursor: grab;
 }
 
-.big-map .fd-map,
-.big-map .fd-map svg {
+:is(.big-map, .on-a-map) .fd-map,
+:is(.big-map, .on-a-map) .fd-map svg {
   touch-action: none;
 }
 
 /* What a finger is on goes as it moves the map, and with it, on an iPhone, all
    that the finger does from then on: so it is the map itself. */
-.big-map .fd-map > * {
+:is(.big-map, .on-a-map) .fd-map > * {
   pointer-events: none;
 }
 
@@ -198,8 +197,44 @@
   pointer-events: visiblestroke;
 }
 
-.big-map .fd-map:focus-visible {
+:is(.big-map, .on-a-map) .fd-map:focus-visible {
   outline-offset: -3px;
+}
+
+/* The one the route is changed on, between what that takes and Apply. */
+.pane:has(.on-a-map) {
+  max-width: 100rem;
+}
+
+.on-a-map {
+  display: flex;
+  flex-direction: column;
+  height: 94vh;
+  height: 94dvh;
+}
+
+.on-a-map .sums {
+  margin-bottom: 0;
+}
+
+.on-a-map .map-frame {
+  margin-inline: -16px;
+}
+
+.map-point {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 16px;
+  right: auto;
+  bottom: 24px;
+  min-height: 44px;
+  padding-block: 4px;
+  pointer-events: none;
+}
+
+.map-point button {
+  pointer-events: auto;
 }
 
 .big-map .credit {
@@ -208,6 +243,12 @@
 
 .big-map .whose-areas {
   margin: 0 16px;
+}
+
+@media (min-width: 64em) {
+  .on-a-map .map-frame {
+    margin-inline: -24px;
+  }
 }
 
 @media (min-width: 45em) {

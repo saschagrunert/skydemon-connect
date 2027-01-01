@@ -439,6 +439,12 @@
   border-radius: 12px;
 }
 
+.route-form .typed .line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
 /* Above the legs as it is dragged, but not above what stays in sight. */
 .stops {
   isolation: isolate;
@@ -532,7 +538,7 @@
 
 /* Apply and Undo stay in sight below a long route, where there is the room. */
 @media (min-height: 30em) {
-  .route-form .stay {
+  .route-form .foot {
     position: sticky;
     z-index: 1;
     bottom: 0;
@@ -543,7 +549,7 @@
   }
 
   @media (min-width: 64em) {
-    .route-form .stay {
+    .route-form .foot {
       margin: 0 -24px -24px;
       padding: 12px 24px 20px;
     }

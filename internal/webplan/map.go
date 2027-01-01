@@ -117,6 +117,19 @@ func frameOf(ways [][]flightplan.Point, aspect float64) *frame {
 	return &frame{West: x - across/middle, South: y - up/middle, Across: across, Up: up}
 }
 
+// times is the frame with the same middle, n times as wide and as high: no less
+// than it is, and no further than once around.
+func (f *frame) times(n float64) *frame {
+	n = min(max(n, 1), max(position.FullCircle/f.Across, 1))
+
+	const middle = 2
+
+	return &frame{
+		West: f.West - f.Across*(n-1)/middle, South: f.South - f.Up*(n-1)/middle,
+		Across: f.Across * n, Up: f.Up * n,
+	}
+}
+
 // mapOf answers map.
 func (p *Planner) mapOf(arg MapArg) (RouteMap, error) {
 	f, err := p.flightOf(arg.Flight)
@@ -137,7 +150,7 @@ func (p *Planner) mapOf(arg MapArg) (RouteMap, error) {
 		}
 	}
 
-	shown := frameOf(ways, arg.Aspect)
+	shown := frameOf(ways, arg.Aspect).times(arg.Times)
 	fields := p.mapFields(f, shown)
 	ground, files := p.mapGround(shown)
 	// A degree of latitude there, of which one of longitude is a part.
