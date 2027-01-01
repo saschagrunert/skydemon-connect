@@ -11,8 +11,9 @@
 
   /**
    * What was planned for the flight flown: its time in seconds, its fuel
-   * in the route's unit and its distance, each null where not known.
-   * @typedef {{ sec: number | null, fuel: number | null, nm: number | null }} FlightPlanned
+   * in the route's unit, of which taxi is to taxi, and its distance, each null
+   * where not known.
+   * @typedef {{ sec: number | null, fuel: number | null, taxi: number, nm: number | null }} FlightPlanned
    */
 
   /**
@@ -206,10 +207,13 @@
       this.firstTakeoff = 0;
       // offAt is when the aircraft was first seen in the air since it touched
       // the ground, see Look.sec, null on it, and air for how long it was seen
-      // there, or was before it touched down last: see touchdown.
+      // there, or was before it touched down last, and notedAt when that was,
+      // null for a landing's first: see touchdown.
       /** @type {number | null} */
       this.offAt = null;
       this.air = 0;
+      /** @type {number | null} */
+      this.notedAt = null;
       this.keeper = new LevelKeeper();
     }
 
@@ -560,6 +564,7 @@
         this.kias = kias > 0 && kias < Infinity ? kias : null;
         if (read("PLANE ALT ABOVE GROUND", "feet") >= TAKEOFF_AGL_FT) {
           this.note = touchdownNote(read);
+          this.notedAt = null;
           this.up = true;
           if (this.stood) {
             this.landings = this.stood;
@@ -568,7 +573,7 @@
           return;
         }
       }
-      const note = landings.length > 0 && !this.up ? this.touchdown() : null;
+      const note = landings.length > 0 && !this.up ? this.touchdown(now) : null;
       if (note) {
         // Anew: stood and the summary keep those they have.
         const last = landings[landings.length - 1];
@@ -777,10 +782,12 @@
      * spot is then looked up, see findSpot, for the summary too where that is
      * shown already: null where the sim has no rate, or still an earlier
      * one's, e.g. as MSFS moved the aircraft to the ground. It tells a bounce
-     * by the time in the air before, see BOUNCE_S, also a landing's first.
+     * by the time in the air before, see BOUNCE_S, also a landing's first, or
+     * since the touch before.
+     * @param {Look} now
      * @returns {TouchdownNote | null}
      */
-    touchdown() {
+    touchdown(now) {
       const was = this.note;
       const note = touchdownNote(this.read);
       if (Object.is(note.fps, was.fps)) {
@@ -792,9 +799,14 @@
       if (!(fpm >= 1 && fpm < Infinity)) {
         return null;
       }
+      const apart = this.notedAt === null ? 0 : now.sec - this.notedAt;
+      const [least, most] = BOUNCE_APART_S;
       note.bounced =
-        this.air >= BOUNCE_S && fpm >= BOUNCE_FPM && !helicopter(this.read);
+        ((this.air >= BOUNCE_S && fpm >= BOUNCE_FPM) ||
+          (apart >= least && apart <= most && fpm >= BOUNCE_SURE_FPM)) &&
+        !helicopter(this.read);
       this.air = 0;
+      this.notedAt = now.sec;
       const needed = this.needed();
       const { notes } = this.landings[this.landings.length - 1];
       const taken = notes.length === 0 ? this.wayIn.taken() : null;
@@ -843,6 +855,7 @@
     return {
       sec: d.legs.sec,
       fuel: fuel === null ? null : fuel + taxi,
+      taxi,
       nm: d.legs.nm,
     };
   }

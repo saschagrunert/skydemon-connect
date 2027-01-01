@@ -27,6 +27,28 @@ const plotOf = () =>
     "aria-valuetext": "The start",
   });
 
+/** How many there were on the page, for the names of what each refers to. */
+let stages = 0;
+
+/** Wider than any drawing, px. */
+const WIDE = { x: -100, y: -100, width: 9999, height: 9999 };
+
+/**
+ * The line, and what it lacks beside an arrow: a mask takes that from it, as
+ * what is behind the line goes on there.
+ */
+function lineLayers() {
+  const id = `fd-line-${++stages}`;
+  const crumbs = svg("g", { class: "fd-late" });
+  const mask = svg(
+    "mask",
+    { id, maskUnits: "userSpaceOnUse", ...WIDE },
+    svg("rect", { ...WIDE, fill: "#fff" }),
+    crumbs,
+  );
+  return { mask, line: svg("g", { mask: `url(#${id})` }), crumbs };
+}
+
 /**
  * The layers of the drawing.
  *
@@ -51,8 +73,7 @@ export function stageOf(el) {
   const below = mute();
   const hills = mute("fd-hills");
   const way = mute();
-  // Between its line and its points, what closes the line beside an arrow.
-  const crumbs = svg("g", { class: "fd-late" });
+  const { mask, line, crumbs } = lineLayers();
   const options = svg("g", { class: "fd-options", role: "radiogroup" });
   const stillWords = svg("g");
   const lateWords = svg("g", { class: "fd-late" });
@@ -64,6 +85,7 @@ export function stageOf(el) {
   const picture = svg(
     "svg",
     {},
+    mask,
     ground,
     marks,
     others,
@@ -105,6 +127,7 @@ export function stageOf(el) {
     below,
     hills,
     way,
+    line,
     crumbs,
     options,
     stillWords,

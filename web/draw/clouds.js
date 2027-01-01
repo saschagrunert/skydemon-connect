@@ -159,8 +159,9 @@ const ZERO = "0 °C";
  * @param {Choice} pick
  * @param {Shape | null} shape
  * @param {DrawnAir} air
+ * @param {(box: Box) => number} hillCost see hills.js
  */
-export function setZero(places, pick, shape, { zero }) {
+export function setZero(places, pick, shape, { zero }, hillCost) {
   if (!shape) {
     return;
   }
@@ -174,17 +175,15 @@ export function setZero(places, pick, shape, { zero }) {
       const [from, first] = row[i];
       for (let x = from; x <= to; x += 6) {
         const y = first + ((last - first) * (x - from)) / (to - from || 1);
-        const cost = Math.min(x - row[0][0], row[row.length - 1][0] - x) / 60;
-        candidates.push(
-          { cost, x, y: y - 4, words: ZERO, anchor: "middle" },
-          {
-            cost: cost + 0.3,
-            x,
-            y: y + small + 1,
-            words: ZERO,
-            anchor: "middle",
-          },
-        );
+        const end = Math.min(x - row[0][0], row[row.length - 1][0] - x) / 60;
+        for (const [more, base] of [
+          [0, y - 4],
+          [0.3, y + small + 1],
+        ]) {
+          const box = places.boxOf(x, base, ZERO, small, false, "middle");
+          const cost = end + more + hillCost(box);
+          candidates.push({ cost, x, y: base, words: ZERO, anchor: "middle" });
+        }
       }
     });
   }

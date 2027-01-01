@@ -37,12 +37,14 @@ func TestMETARs(t *testing.T) {
 		"05004KT 0300 R25/0450N FZFG VV001 M02/M03 Q1029 RESN BECMG 1500 BR": "050° 4 kt, 300 m, " +
 			"freezing fog, recently snow, vertical visibility 100 ft, -2 °C, 1029 hPa. " +
 			"More: RVR, trend",
+		"AUTO 29006KT 9999 // BKN040/// 15/08 Q1018 RMK": "290° 6 kt, 10 km or more, broken clouds " +
+			"4,000 ft, 15 °C, 1018 hPa. Not measured: weather, CB. More: remarks",
 		"24018G35KT 210V280 2000 +TSRAGR SQ SCT012 BKN025CB 14/13 Q1006 TEMPO 26030G50KT": "240° " +
 			"18 kt, gusts 35, 210° to 280°, 2 km, thunderstorm with heavy rain and hail, " +
 			"squalls, scattered clouds 1,200 ft, broken CB 2,500 ft, 14 °C, 1006 hPa. " +
 			"More: trend",
 		"AUTO /////KT //// // ////// 12/09 Q////": "wind not known, visibility not known, " +
-			"weather not known, clouds not known, 12 °C, pressure not known",
+			"clouds not known, 12 °C, pressure not known. Not measured: weather",
 		"22012G21KT 1 1/2SM -RA BR BKN009 OVC015 12/11 A2992 RMK AO2 SLP132 TSB05": "220° 12 kt, " +
 			"gusts 21, 2.4 km, light rain, mist, broken clouds 900 ft, 12 °C, 1013 hPa. " +
 			"More: remarks",
@@ -95,7 +97,7 @@ func TestGroups(t *testing.T) {
 		"OVC020CB": "overcast CB 2,000 ft", "BKN///": "broken clouds, height not known",
 		"//////CB": "CB, height not known", "//////": "clouds not known",
 		"///015":    "clouds 1,500 ft, amount not known",
-		"FEW013///": "few clouds 1,300 ft, CB not known", "VV001": "vertical visibility 100 ft",
+		"FEW013///": "few clouds 1,300 ft. Not measured: CB", "VV001": "vertical visibility 100 ft",
 		"VV///": "vertical visibility not known", "VV001CB": "“VV001CB”", "FEW42": "“FEW42”",
 
 		"15/08": "15 °C", "M05/M07": "-5 °C", "M00/": "0 °C", "15///": "15 °C",
@@ -103,7 +105,7 @@ func TestGroups(t *testing.T) {
 		"Q1018": "1018 hPa", "Q0998": "998 hPa", "A2992": "1013 hPa",
 		"Q////": "pressure not known", "Q2992": "“Q2992”", "A1018": "“A1018”", "Q998": "“Q998”",
 
-		"WS020/24045KT": "wind shear", "WS": "“WS”", "//": "weather not known",
+		"WS020/24045KT": "wind shear", "WS": "“WS”", "//": "Not measured: weather",
 		"RERA": "recently rain", "RETSRA": "recently thunderstorm with rain",
 		"REVA": "recently volcanic ash", "REVCSH": "“REVCSH”",
 		"RE-RA": "“RE-RA”", "RE": "“RE”", "NSW": "weather ends",
@@ -165,7 +167,7 @@ func TestGroupsTogether(t *testing.T) {
 		"FEW010 BKN020 OVC030":   "few clouds 1,000 ft, broken clouds 2,000 ft",
 		"BKN020 SCT035CB OVC080": "broken clouds 2,000 ft, scattered CB 3,500 ft",
 		"BKN/// OVC030 OVC050":   "broken clouds, height not known, overcast 3,000 ft",
-		"FEW010/// BKN020///":    "few clouds 1,000 ft, broken clouds 2,000 ft, CB not known",
+		"FEW010/// BKN020///":    "few clouds 1,000 ft, broken clouds 2,000 ft. Not measured: CB",
 		"R25/0450N R07/0500N":    "More: RVR",
 		"R25/0450N XX ABCD EFGH": "“XX”, “ABCD”, “EFGH”. More: RVR",
 		"OVC010 FG 0300 29006KT": "290° 6 kt, 300 m, fog, overcast 1,000 ft",

@@ -2,13 +2,18 @@
 // darker once the civil twilight is over, with the time of each of the two.
 
 /** @import { DrawnAir } from "../planner.d.ts" */
-/** @import { Candidate, Frame } from "./types.d.ts" */
+/** @import { Box, Candidate, Frame } from "./types.d.ts" */
 /** @import { Places } from "./places.js" */
 
 import { round, sharp, svg } from "./svg.js";
 
 /** How far its time stands from the line of a sunset, px. */
 const BESIDE = 6;
+/** What each side of it costs, where the time is then, and its anchor. */
+const SIDES = /** @type {const} */ ([
+  [0, BESIDE, "start"],
+  [0.5, -BESIDE, "end"],
+]);
 
 /**
  * The shade over the sky.
@@ -51,8 +56,9 @@ export const turnElements = (frame, { turns }) =>
  *
  * @param {Places} places
  * @param {DrawnAir} air
+ * @param {(box: Box) => number} hillCost see hills.js
  */
-export function setTurns(places, { turns }) {
+export function setTurns(places, { turns }, hillCost) {
   const { frame } = places;
   const { small } = frame;
   for (const { min, at, rises } of turns) {
@@ -65,11 +71,12 @@ export function setTurns(places, { turns }) {
     /** @type {Candidate[]} */
     const candidates = [];
     for (let y = frame.sky + small + 2; y < frame.axis; y += 4) {
-      const cost = (y - frame.sky) / 40;
-      candidates.push(
-        { cost, x: x + BESIDE, y, words, anchor: "start" },
-        { cost: cost + 0.5, x: x - BESIDE, y, words, anchor: "end" },
-      );
+      for (const [more, side, anchor] of SIDES) {
+        const beside = x + side;
+        const box = places.boxOf(beside, y, words, small, false, anchor);
+        const cost = (y - frame.sky) / 40 + more + hillCost(box);
+        candidates.push({ cost, x: beside, y, words, anchor });
+      }
     }
     places.place(candidates, { size: small });
   }

@@ -466,8 +466,8 @@ browserTest(
       assert.match(
         await limitsOf(page),
         !places
-          ? /Not checked: balance, (runways, )?terrain, airspace\./
-          : /Not checked: (runways, )?terrain, airspace\./,
+          ? /Not checked: balance, (runways, )?(?:terrain|obstacles), airspace\./
+          : /Not checked: (runways, )?(?:terrain|obstacles), airspace\./,
         name,
       );
     }
@@ -833,24 +833,30 @@ browserTest(
       wholeOf(row(page, name));
     assert.match(await said("D-EXXX"), /2 mm too far aft/);
     assert.doesNotMatch(await said("D-EYYY"), /aft|balance/);
-    assert.match(await limits(), /Not checked: terrain, airspace\./);
+    assert.match(
+      await limits(),
+      /Not checked: (?:terrain|obstacles), airspace\./,
+    );
 
     await fly(page, url, STATES.tanks.changes, CESSNA);
     await ask();
     assert.match(await said("D-EXXX"), /balance depends on the tanks/);
 
     await fly(page, url, [], await changed(CESSNA, envelope("")));
-    assert.match(await limits(), /Not checked: terrain, airspace\./);
+    assert.match(
+      await limits(),
+      /Not checked: (?:terrain|obstacles), airspace\./,
+    );
     await ask();
     assert.doesNotMatch(await said("D-EYYY"), /balance/);
     assert.match(
       await limits(),
-      /Not checked: balance of D-EYYY, terrain, airspace\./,
+      /Not checked: balance of D-EYYY, (?:terrain|obstacles), airspace\./,
     );
     await row(page, "D-EYYY").click();
     assert.match(
       await limits(),
-      /Not checked: balance, runways, terrain, airspace\./,
+      /Not checked: balance, runways, (?:terrain|obstacles), airspace\./,
     );
     assert.match(await answers(page), /balance not checked$/);
   },
@@ -933,10 +939,13 @@ browserTest(
     const other = page.locator('.hero .fd-option[aria-checked="false"]');
     assert.match(
       await limits(),
-      /Not checked: balance of [^,]*Rhine[^,]*, terrain, airspace\./,
+      /Not checked: balance of [^,]*Rhine[^,]*, (?:terrain|obstacles), airspace\./,
     );
     await other.click();
-    assert.match(await limits(), /Not checked: balance, terrain, airspace\./);
+    assert.match(
+      await limits(),
+      /Not checked: balance, (?:terrain|obstacles), airspace\./,
+    );
   },
 );
 

@@ -487,9 +487,14 @@
   // A touch is a bounce's where the aircraft was seen in the air for BOUNCE_S
   // before, so at two looks a second apart, and came down at BOUNCE_FPM or
   // more: as it settles on its wheels, the sim notes another within a second,
-  // of 1 ft/min as seen.
+  // of 1 ft/min as seen. A small one fits between two looks: a touch at
+  // BOUNCE_SURE_FPM or more, from the first to the second of BOUNCE_APART_S after
+  // the one before, is one too, as one of 176 ft/min was, 65 m after one of 181.
+  // One later is a bump of the roll.
   const BOUNCE_S = 0.8;
   const BOUNCE_FPM = 20;
+  const BOUNCE_APART_S = [1.5, 4.5];
+  const BOUNCE_SURE_FPM = 60;
   // What the page says of a flight: why it took longer or shorter from
   // SPLIT_MIN minutes on, its last LANDINGS_SHOWN landings, and what to
   // type into SkyDemon's cruise profile from these shares of its true

@@ -468,7 +468,6 @@ class PlanPage {
       "waits",
       isComing(flight.id) && this.did.air === null,
     );
-    fill(this.limits, limitsPart(app, flight, plan));
     this.#writeTerrain();
     fill(
       this.legs,
@@ -505,6 +504,7 @@ class PlanPage {
       throw error;
     }
     this.#writeTerrain();
+    this.#fit();
   }
 
   /**
@@ -512,9 +512,12 @@ class PlanPage {
    * loaded.
    */
   #writeTerrain() {
-    this.app.fetchTerrain(this.plan.terrain.files);
-    this.map.show(this.flight, this.plan);
-    fill(this.terrain, terrainLine(this.plan, this.flight.fuelUnit));
+    const { app, flight, plan } = this;
+    app.fetchTerrain(plan.terrain.files);
+    this.map.show(flight, plan);
+    fill(this.terrain, terrainLine(plan, flight.fuelUnit));
+    // Without the ground nobody has checked that either.
+    fill(this.limits, limitsPart(app, flight, plan));
   }
 
   /** @returns {Child[]} */
@@ -1338,7 +1341,10 @@ function uncheckedWords(app, flight, plan) {
     isCounted(plan) &&
       plan.fields.some(({ sums }) => !sums.ends[0]?.needM) &&
       "runways, ",
-    "terrain, airspace.",
+    // The ground alone is no check of what stands on it.
+    plan.terrain.highest === null
+      ? "terrain, airspace."
+      : "obstacles, airspace.",
   ];
 }
 

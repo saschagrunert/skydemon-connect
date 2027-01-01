@@ -725,7 +725,8 @@ by the route from its start to its destination, it compares:
   against the plan's for the rest, with the last 1,000 ft.
 - **Fuel used**, from the engine start on, still counting until the
   engines stop. The fuel planned has the taxi fuel in it, which the pilot
-  log's total hasn't. There is none where you added fuel in between.
+  log's total hasn't: how much is told below it. There is none where you
+  added fuel in between.
 - **Distance** flown over the ground, against the route's.
 - **Cruise** and **Fuel burn** at the altitude you held longest, for 5
   minutes or more with a steady speed and power, beside the figures of

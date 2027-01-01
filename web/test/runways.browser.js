@@ -1630,7 +1630,7 @@ browserTest(
     );
     assert.match(
       await limitsOf(page),
-      /Not checked: .*runways, terrain, airspace\./,
+      /Not checked: .*runways, (?:terrain|obstacles), airspace\./,
     );
     assert.deepEqual(await faults(page), []);
 

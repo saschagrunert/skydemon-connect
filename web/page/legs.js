@@ -81,10 +81,9 @@ export function legsTable(app, flight, plan, inHours, probe) {
       "tbody",
       null,
       points.map((point, i) => {
-        const isOther = isChange(points[i - 1], point);
+        const before = points[i - 1];
         const begins = procedures.find(
-          ({ kind }) =>
-            kind === point.procedure && kind !== points[i - 1]?.procedure,
+          ({ kind }) => kind === point.procedure && kind !== before?.procedure,
         );
         return [
           begins && procedureLine(begins, columns, isLeft(points, i)),
@@ -94,13 +93,12 @@ export function legsTable(app, flight, plan, inHours, probe) {
               "data-leg": i,
               class: classes(
                 i === points.length - 1 && "end",
-                isOther && point.leg?.levelAtEnd && "late",
                 point.extra && "extra",
                 point.leg && point.fieldFt !== null && "at-field",
                 isLeft(points, i + 1) && "dashed",
               ),
             },
-            cells(point, flight, { levels, isWindy, isOther, inHours }),
+            cells(point, flight, { levels, isWindy, before, inHours }),
           ),
         ];
       }),
@@ -178,13 +176,13 @@ const heading = (name, text) => h("th", { class: name, scope: "col" }, text);
  * @param {object} its
  * @param {boolean} its.levels whether the column has flight levels
  * @param {boolean} its.isWindy whether there is a column of the wind
- * @param {boolean} its.isOther whether the leg is at another altitude than the
- *   one before it
+ * @param {PlanPoint | undefined} its.before the point before it
  * @param {boolean} its.inHours as of clock
  * @returns {Child}
  */
-function cells(point, flight, { levels, isWindy, isOther, inHours }) {
+function cells(point, flight, { levels, isWindy, before, inHours }) {
   const { leg, fieldFt, min, left } = point;
+  const isOther = isChange(before, point);
   return [
     h(
       "td",
@@ -206,10 +204,18 @@ function cells(point, flight, { levels, isWindy, isOther, inHours }) {
       "td",
       { class: classes("alt", leg && !isOther && "as-before"), "data-u": "" },
       leg && [
+        // A takeoff climbs from there anyway.
+        isOther &&
+          before?.leg &&
+          leg.levelAtEnd &&
+          lateSign(leg.levelFt > before.leg.levelFt),
         leg.flightLevel
           ? altitudeText(leg.levelFt, "FL")
           : inFeet(leg.levelFt, levels),
-        isOther && leg.levelAtEnd && h("span", null, "from its start"),
+        isOther &&
+          before?.leg &&
+          leg.levelAtEnd &&
+          h("small", { class: "sr" }, " from its start"),
       ],
       fieldFt !== null &&
         h(
@@ -236,6 +242,25 @@ function cells(point, flight, { levels, isWindy, isOther, inHours }) {
       ),
   ];
 }
+
+/**
+ * Before the altitude of a leg that begins with the climb or the descent to it:
+ * else that is over by then.
+ *
+ * @param {boolean} isUp
+ */
+const lateSign = (isUp) =>
+  s(
+    "svg",
+    {
+      class: "slope",
+      width: 11,
+      height: 9,
+      viewBox: "0 0 11 9",
+      "aria-hidden": "true",
+    },
+    s("path", { d: isUp ? "M1 8 5 1.5H10" : "M1 1 5 7.5H10" }),
+  );
 
 /**
  * The wind along a leg: how many knots it gives, to the right, or takes, to

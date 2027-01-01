@@ -1630,7 +1630,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
               ? " | Flown | Planned | Difference" +
                 " | Flight time | 0:0\\d | 0:07 | \\S+( min)?" +
                 " | Block time | \\d:\\d\\d | \u2013" +
-                " | Fuel used | L | [\\d.]+ | 7\\.2 | \\S+" +
+                " | Fuel used | L | [\\d.]+ | 7\\.2 | \\S+ | 4\\.0 of the plan is taxi fuel" +
                 " | Distance | NM | 1\\d | 14 | \\S+"
               : " | Flight time | \\d:\\d\\d" +
                 " | Block time | \\d:\\d\\d" +

@@ -114,9 +114,9 @@ of that leg, and **Over**: how long after the takeoff you are over the point,
 e.g. `+17 min`, as in the [pilot log](efb.md#the-pilot-log) of the EFB app.
 An altitude is grey where the leg before has the same. The departure, which
 no leg leads to, has its elevation there, in grey too, and the destination
-its own below the last altitude, each where it is known. With `from its start`
-the climb or descent to it begins at the start of that leg. Without, it is
-done by then, if the leg before is long enough.
+its own below the last altitude, each where it is known. With a small slope
+before the altitude the climb or descent to it begins at the start of that
+leg. Without, it is done by then, if the leg before is long enough.
 
 For time, fuel and weight the page needs your aircraft. A route shared
 from a tablet brings it along. One saved on the PC often only names it,
@@ -399,7 +399,8 @@ several altitudes with the leg where that is the least. The altitudes to pick
 from have a triangle or a cross in a ring for the same.
 
 **It is a hint, not a check**: that nothing is marked doesn't make an altitude
-safe, and terrain stays among what is `Not checked`. Look at the chart.
+safe, and obstacles stay among what is `Not checked`, as the terrain does as
+long as the page has no ground. Look at the chart.
 
 - **Masts, wind turbines and cables** mostly aren't in the data. It has the
   ground with its woods and larger buildings, as it was measured from 2010
@@ -667,8 +668,9 @@ and the AIP decide.
   `Cologne Bonn (EDDK), 6 NM away`. Of the TAF only what applies as you are
   there is said, and what is only for a time by itself, e.g.
   `At times 250° 25 kt, gusts 40, 3 km, thunderstorm with rain`. Clouds are
-  above the airport, not above sea level. A word the page doesn't know stands
-  there as it was sent.
+  above the airport, not above sea level. `Not measured: weather, CB` is of an
+  automatic station, which sees neither rain nor thunderclouds. A word the
+  page doesn't know stands there as it was sent.
   - **A tap on them** opens the texts as sent. The parts of the TAF that apply
     then have a bar beside them.
   - Where the page is just at them as they come, it says
@@ -780,11 +782,11 @@ opens such a link from iOS or iPadOS 16.4 on.
 
 **Whoever has the link sees who is aboard:** the names and the weights in the
 route, and the aircraft's registration. The page lists them above the button.
-To send a flight without them, change them in SkyDemon first. Nothing is
-uploaded, so a link can't be taken back either. It is long, some 2,000
-characters for the example: an app that cuts it breaks it, and the page
-then says so. Safari on an iPhone cuts a link pasted as an address after 8,192
-characters, which takes a very long route.
+To send a flight without them, change them first, [here](#change-the-loading)
+or in SkyDemon. Nothing is uploaded, so a link can't be taken back either. It
+is long, some 2,000 characters for the example: an app that cuts it breaks it,
+and the page then says so. Safari on an iPhone cuts a link pasted as an address
+after 8,192 characters, which takes a very long route.
 
 ### File it
 

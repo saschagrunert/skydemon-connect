@@ -34,7 +34,7 @@ func aloneText(kind string) string {
 		"SA": "sand", "HZ": "haze", "PO": "dust whirls", "SQ": "squalls",
 		"FC": "funnel cloud", "SS": "sandstorm", "DS": "duststorm", "IC": "ice crystals",
 		"TS": "thunderstorm", "+FC": "tornado or waterspout", "+SS": "heavy sandstorm",
-		"+DS": "heavy duststorm", "//": "weather not known",
+		"+DS": "heavy duststorm", "//": weatherUnseen,
 
 		"MIFG": "shallow fog", "BCFG": "fog patches", "PRFG": "fog in part",
 		"FZFG": "freezing fog", "DRSN": "low drifting snow", "DRDU": "low drifting dust",

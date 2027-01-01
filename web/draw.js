@@ -644,7 +644,7 @@ class View {
           )),
     );
     stage.crumbs.replaceChildren(
-      ...own.flatMap((box) => crumbsBeside(box, symbols).map(gapElement)),
+      ...own.flatMap((box) => crumbsBeside(box, symbols).map(crumbElement)),
     );
   }
 
@@ -675,12 +675,11 @@ class View {
     this.stage.hills.replaceChildren(
       ...hillElements(this.#frame, this.#scene.pick, shape, this.#ground),
     );
-    this.stage.way.replaceChildren(
+    this.stage.line.replaceChildren(
       ...line,
       ...lowElements(this.#frame, this.#scene.pick, shape, this.#ground),
-      this.stage.crumbs,
-      ...points,
     );
+    this.stage.way.replaceChildren(this.stage.line, ...points);
     this.#markBlock(this.#block);
   }
 
@@ -915,6 +914,20 @@ const crumbsBeside = (arrow, symbols) =>
         ? { ...arrow, left: arrow.right, right: middle }
         : { ...arrow, left: middle, right: arrow.left };
     });
+
+/**
+ * The element that takes such a crumb from the line, see stageOf.
+ *
+ * @param {Box} box
+ */
+const crumbElement = ({ left, top, right, bottom }) =>
+  svg("rect", {
+    class: "fd-crumb",
+    x: left,
+    y: top,
+    width: right - left,
+    height: bottom - top,
+  });
 
 /**
  * Whether two scenes have the same choices, but for the pick.

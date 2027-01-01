@@ -528,10 +528,10 @@ test("the stars drawn: the others as outlines, in words for a screen reader, or 
   );
 });
 
-test("a bounce is a touch after a second in the air, not one as the aircraft settles on its wheels", async () => {
+test("a bounce is a touch after a second in the air, or some seconds after another, not one as the aircraft settles on its wheels", async () => {
   const at = (/** @type {number} */ m) => off(260, m - 500);
   const hop = { "SIM ON GROUND": 0, "PLANE ALT ABOVE GROUND": 6 };
-  /** Lands at 180 ft/min, then as steps say, each a look or a touch. */
+  /** Lands at 180 ft/min, then as steps say: in the air, null on the ground, or a touch. */
   const landed = async (steps, values = {}) => {
     const p = pilot([runway("8-26", 80)]);
     Object.assign(p.values, values);
@@ -541,6 +541,8 @@ test("a bounce is a touch after a second in the air, not one as the aircraft set
     for (const [sec, fps] of steps) {
       if (fps === undefined) {
         await p.look(sec, hop);
+      } else if (fps === null) {
+        await p.look(sec);
       } else {
         await p.land(at((m += 20)), { sec, fps });
       }
@@ -555,7 +557,25 @@ test("a bounce is a touch after a second in the air, not one as the aircraft set
     // As seen in the sim, 0.9 s after the first.
     ["settling, not seen in the air", good, [[1, 0.02]]],
     ["settling harder", good, [[1, 2]]],
-    ["seen in the air at one look", good, [[1], [1, 2]]],
+    // As on a flight from EDSB to EDFM, 3 s and 65 m after the first.
+    [
+      "a small one between two looks",
+      once,
+      [
+        [2, null],
+        [1, 2.93],
+      ],
+    ],
+    ["seen in the air at one look", once, [[1], [1, 2]]],
+    ["the same, but settling", good, [[1], [1, 0.8]]],
+    [
+      "a bump of the roll",
+      good,
+      [
+        [7, null],
+        [1, 2],
+      ],
+    ],
     ["a second in the air", once, [[2], [1, 2]]],
     ["longer, then settling", once, [[4], [1, 2], [1, 0.02]]],
     ["set down again after it", good, [[3], [1, 0.02]]],

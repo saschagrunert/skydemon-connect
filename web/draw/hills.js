@@ -2,7 +2,7 @@
 // few NM of each place, as Ground has it.
 
 /** @import { Choice, Ground } from "../planner.d.ts" */
-/** @import { Candidate, Frame, Shape } from "./types.d.ts" */
+/** @import { Box, Candidate, Frame, Shape } from "./types.d.ts" */
 /** @import { Places } from "./places.js" */
 
 import { clamp, lerp } from "./geometry.js";
@@ -15,6 +15,9 @@ export const CLEAR = 1000;
 
 /** How far a place of the ground may be from a point it is at, NM. */
 const AT_POINT = 0.06;
+
+/** What a word of the sky costs all in the hills, see hillCost. */
+const IN_HILL = 4;
 
 /**
  * The highest a choice gets, down to a hundred feet, as it is only about as
@@ -166,6 +169,27 @@ function topsOf(frame, pick, shape, { nm, ft }) {
 }
 
 /**
+ * Says what words of the sky cost more the deeper they are in the hills: they
+ * are harder to read there, and seem to be of the ground.
+ *
+ * @param {Frame} frame
+ * @param {Choice} pick
+ * @param {Shape | null} shape
+ * @param {Ground} ground
+ * @returns {(box: Box) => number}
+ */
+export function hillCost(frame, pick, shape, ground) {
+  const tops = topsOf(frame, pick, shape, ground);
+  return ({ left, right, top, bottom }) => {
+    const highest = tops.reduce((high, [x, y], i) => {
+      const [before, first] = tops[i - 1] ?? [x, y];
+      return before < right && x > left ? Math.min(high, first, y) : high;
+    }, bottom);
+    return IN_HILL * clamp((bottom - highest) / (bottom - top), 0, 1);
+  };
+}
+
+/**
  * The path around what is between an outline and a height.
  *
  * @param {[number, number][]} tops
@@ -266,7 +290,9 @@ export function setPeak(places, pick, shape, ground) {
     for (let base = frame.sky + small + 2; base < frame.axis; base += 4) {
       for (let px = 0; px <= frame.width / 2; px += 6) {
         for (const x of [middle - px, middle + px]) {
-          const cost = px / 20 + Math.abs(base - y) / 40;
+          // Up in the sky it would seem to be of an altitude there.
+          const off = base < y ? (y - base) / 10 : (base - y) / 40;
+          const cost = px / 20 + off;
           all.push({ cost, x, y: base, words, anchor: "middle" });
         }
       }

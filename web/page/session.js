@@ -894,7 +894,7 @@ export class Session {
    * Loads files of the ground below a flight, once the browser has drawn it.
    * Those that don't come aren't asked for again with each pick, but see
    * terrainAgain, and nobody is told: the page then says nothing of the
-   * ground, but that the terrain isn't checked, as it always does.
+   * ground, but that the terrain isn't checked.
    *
    * @param {string[]} files PlanTerrain.files
    */
