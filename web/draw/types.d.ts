@@ -185,10 +185,10 @@ export interface Frame {
   /** The size of the words, and of the quiet ones. */
   size: number;
   small: number;
-  /** The start and the space right of the longest flight, px. */
+  /** The start and the space right of the clock, px. */
   left: number;
   right: number;
-  /** The minutes across, or NM where the aircraft isn't known. */
+  /** The minutes across, or NM where the aircraft isn't known: see spanOf. */
   span: number;
   /** Scene.inHours. */
   inHours: boolean;

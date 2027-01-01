@@ -135,7 +135,8 @@ export function windElements(frame, choice, isFree, isOwn = false) {
     if (block.phase !== "cruise") {
       continue;
     }
-    const [a, b] = [frame.x(block.from), frame.x(block.to)];
+    const a = frame.x(block.from);
+    const b = Math.min(frame.x(block.to), frame.width);
     /** @type {(x: number, isWithin: (box: Box) => boolean) => boolean} */
     const blow = (x, isWithin) =>
       (isOwn ? MOVES : [0]).some((by) => {

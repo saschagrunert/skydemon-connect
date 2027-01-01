@@ -1,9 +1,10 @@
-// The flight by the clock: its line in the sky, and below it, on the same
-// minutes, the choices of one question, each with its fuel. The page gives
+// The flight by the clock: its line in the sky, and below it, as rows on the
+// same minutes, the choices of one question, each with its fuel. The page gives
 // a flight and what is picked, and gets what the pilot picks.
 //
 //   draw/scene.js     what is shown: the choices, the pick, the plan
-//   draw/frame.js     where everything stands, which no pick changes
+//   draw/frame.js     where everything stands, which no pick changes, and
+//                     how long the clock is
 //   draw/options.js   the choices, as rows (rows.js) or as keys (keys.js)
 //   draw/control.js   the questions, of HTML
 //   draw/sky.js       the pick's line with its points, the other lines
@@ -50,7 +51,7 @@ import {
 import { controlElements, fitAdd } from "./draw/control.js";
 import { darkWords, nightElements, turnElements } from "./draw/daylight.js";
 import { atDistance, blockAt, blocks, lasts } from "./draw/flight.js";
-import { frameOf, textScale } from "./draw/frame.js";
+import { frameOf, setSpan, textScale } from "./draw/frame.js";
 import { clamp, crosses, grown, meets } from "./draw/geometry.js";
 import { hillElements } from "./draw/hills.js";
 import { labelsOf, linesThrough, sentenceStart } from "./draw/labels.js";
@@ -312,6 +313,7 @@ class View {
     const sameList = !flight && isSameList(was, this.#scene);
     if (sameList) {
       markPick(this.stage.options, this.#scene, this.flight.fuelUnit);
+      setSpan(this.#frame, this.#scene);
       this.#setControl();
     } else {
       this.#frame = this.#layout();
