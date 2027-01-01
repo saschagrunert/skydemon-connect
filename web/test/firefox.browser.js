@@ -5,6 +5,7 @@
  * most: all of them a third time would say little more than these.
  */
 import assert from "node:assert/strict";
+import { withAirspace } from "./airspaces.js";
 import { browserTest } from "./browsers.js";
 import {
   DA40,
@@ -12,6 +13,7 @@ import {
   act,
   answers,
   awake,
+  becomesTrue,
   exampleFile,
   flightsKept,
   headline,
@@ -20,6 +22,7 @@ import {
   row,
   savedBy,
   tap,
+  tappable,
 } from "./pilot.js";
 import { linkTo } from "./zip.js";
 
@@ -92,5 +95,28 @@ browserTest(
     await way("Keep");
     await flightsKept(page, 1);
     await linked.waitFor({ state: "detached" });
+  },
+);
+
+browserTest(
+  "the airspace is drawn, and the profile opens large and looks closer",
+  FIREFOX,
+  async ({ page, url }) => {
+    await withAirspace(page);
+    await page.goto(url);
+    await open(page, await exampleFile("EDKB-EDFE.flightplan"));
+    await page.locator(".draw path.fd-space.fd-asks").first().waitFor();
+    await tap(page, "profile");
+    const way = page.locator(".fd-profile .fd-line");
+    await way.waitFor();
+    const wide = () =>
+      way.evaluate((line) => line.getBoundingClientRect().width);
+    await tappable(page);
+    const whole = await wide();
+    await page.locator(".fd-profile").hover();
+    await page.mouse.wheel(0, -400);
+    await becomesTrue(async () => (await wide()) > whole * 1.5);
+    await tap(page, "close");
+    await page.locator(".fd-profile").waitFor({ state: "hidden" });
   },
 );

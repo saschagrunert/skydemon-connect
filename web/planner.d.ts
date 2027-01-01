@@ -278,6 +278,14 @@ export interface Calls {
   ground: { arg: GroundArg; answer: Ground };
   /** Where to ask for NOTAMs for a flight. Problem: gone. */
   notamWay: { arg: GroundArg; answer: NotamWay };
+  /**
+   * Reads a file of the folder airspace beside the page, bytes in, gzipped or
+   * not: one of Spaces.files. It is kept beside those read before. Problem:
+   * damaged.
+   */
+  airspace: { arg: None; answer: None };
+  /** The airspace on the way of a flight. Problems: gone, wind-gone. */
+  spaces: { arg: SpacesArg; answer: Spaces };
   /** A small map of a flight's routes. Problem: gone. */
   map: { arg: MapArg; answer: RouteMap };
   /**
@@ -1072,17 +1080,17 @@ export interface Route {
   wayBack: boolean;
   /**
    * Whether it is a direct line the page made, see quick, or the way back of
-   * one: SkyDemon doesn't have it, and nobody looked at the airspace.
+   * one: SkyDemon doesn't have it, and it isn't planned around airspace.
    */
   direct: boolean;
   /**
    * Whether it is a route changed here, see reroute, or the way back of one: as
-   * of direct, nobody looked at the airspace.
+   * one of direct, it isn't planned around airspace.
    */
   changed: boolean;
   /**
-   * Whether it is made of a text, see paste, or the way back of one: as of
-   * direct, nobody looked at the airspace.
+   * Whether it is made of a text, see paste, or the way back of one:
+   * nobody knows whether it is planned around airspace.
    */
   pasted: boolean;
 }
@@ -1708,6 +1716,63 @@ export interface NotamPoint {
   lat: number;
   lon: number;
 }
+
+/** A flight as picked. */
+export interface SpacesArg {
+  flight: string;
+  picks: PartialPicks;
+  air: Air | null;
+}
+
+/**
+ * The airspace on the way of a flight, by openAIP: a hint, and no check. Nobody
+ * but pilots and volunteers looks after it, and it says neither when one is
+ * active nor what is new by a NOTAM: never say that a way is clear by it.
+ */
+export interface Spaces {
+  /** The files of the folder airspace to load for the call airspace. */
+  files: string[];
+  /**
+   * Whether the files and the ground below are read: as long as they aren't
+   * nothing else is known.
+   */
+  known: boolean;
+  /** Where nobody knows of any airspace, in NM from the start, to some 5 NM. */
+  gaps: [number, number][];
+  /** From the start on, the lowest of several first. */
+  spaces: Space[];
+  /**
+   * The strictest kind the flight is in that it needs a clearance for, or has
+   * to stay out of: null for none, for a flight by IFR, and where that is only
+   * the zone of the airfield it starts from or ends at.
+   */
+  worst: SpaceKind | null;
+}
+
+/** Where the way goes through an airspace: one it leaves and enters is two. */
+export interface Space {
+  kind: SpaceKind;
+  /** Without its kind, e.g. "Köln-Bonn", "" for none. */
+  name: string;
+  /** Its limits as on a chart, e.g. "GND", "2,500 ft", "FL 100". */
+  floor: string;
+  ceiling: string;
+  /** Its limits at each of the places nm, ft above the sea. */
+  nm: number[];
+  low: number[];
+  high: number[];
+  /** Where the flight is in it, in NM from the start. */
+  in: [number, number][];
+  /** Whether the flight is in it and needs a clearance, see Spaces.worst. */
+  asks: boolean;
+}
+
+/**
+ * A class, a control zone, "P" for prohibited, "R" restricted, "Q" dangerous,
+ * "TRA" reserved at times, and where a radio or a transponder is needed.
+ */
+export type SpaceKind =
+  "P" | "R" | "A" | "B" | "C" | "CTR" | "D" | "RMZ" | "TMZ" | "Q" | "TRA";
 
 /** A flight, all of whose routes are on the map, whatever is picked. */
 export interface MapArg {
@@ -2664,8 +2729,8 @@ export interface Note {
    *   check.
    * - "border": that a VFR flight lands in another country, or goes by an
    *   airfield there, and so needs a flight plan, which isn't to check either.
-   * - "direct": that nobody looked at the airspace, see Route.direct,
-   *   Route.changed and Route.pasted.
+   * - "direct": that it isn't planned around airspace, see Route.direct and
+   *   Route.changed, or that nobody knows whether it is, see Route.pasted.
    * - "weather": the marks of PlanField.sky at each airfield.
    */
   code:

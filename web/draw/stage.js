@@ -49,6 +49,27 @@ function lineLayers() {
   return { mask, line: svg("g", { mask: `url(#${id})` }), crumbs };
 }
 
+/** The sign of what opens large. */
+export const LARGE = "M9.5 2.5h4v4M13 3 9.3 6.7M6.5 13.5h-4v-4M3 13l3.7-3.7";
+
+/** What opens the drawing large, where the page does that. */
+const largeButton = () =>
+  html(
+    "button",
+    {
+      type: "button",
+      class: "fd-large",
+      hidden: "",
+      "data-do": "profile",
+      "aria-label": "Open the profile large",
+    },
+    svg(
+      "svg",
+      { width: 16, height: 16, viewBox: "0 0 16 16", "aria-hidden": "true" },
+      svg("path", { d: LARGE }),
+    ),
+  );
+
 /**
  * The layers of the drawing.
  *
@@ -105,14 +126,16 @@ export function stageOf(el) {
     bar,
   );
   const ask = html("div", { class: "fd-ask" });
+  const large = largeButton();
   // It changes with the drawing's width and the reader's text size, but,
   // unlike el, not with what is drawn.
   const ruler = html("span", { class: "fd-ruler", "aria-hidden": "true" });
   el.classList.add("fd");
-  el.replaceChildren(ask, picture, ruler);
+  el.replaceChildren(ask, picture, large, ruler);
   return {
     el,
     ask,
+    large,
     picture,
     ruler,
     ground,

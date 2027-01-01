@@ -25,6 +25,8 @@ import { serve } from "./serve.js";
 const FOLDER = /app-[0-9a-f]{12}/;
 /** The ground below EDKB-EDFE. */
 const GROUND = "terrain/N40E000.gz";
+/** The airspace there, of which a build without openAIP's key has none. */
+const AIRSPACE = "airspace/N40E000.gz";
 
 /** A copy of the page, with its server, and its next version once asked. */
 async function published() {
@@ -100,10 +102,11 @@ browserTest(
     ...PHONE,
     from: published,
     serviceWorkers: "allow",
-    // What isn't kept: the icons, and the ground no route asked for. And what
-    // a stopped server says, and WebKit where sw.js gets nothing of it.
+    // What isn't kept: the icons, and the ground and the airspace no route
+    // asked for. And what a stopped server says, and WebKit where sw.js gets
+    // nothing of it.
     wrong:
-      /icons|terrain|Failed to load resource|Could not connect|FetchEvent\.respondWith received an error: TypeError: Load failed/,
+      /icons|terrain|airspace|Failed to load resource|Could not connect|FetchEvent\.respondWith received an error: TypeError: Load failed/,
   },
   async ({ page, url, server }) => {
     await page.goto(url);
@@ -112,7 +115,11 @@ browserTest(
     assert.ok(all.some((one) => one.endsWith("/planner.wasm")));
     assert.ok(all.some((one) => one.endsWith("/airports.txt")));
     // Only once a route asks for them.
-    assert.ok(!all.some((one) => /\/(places\.bin\.gz|terrain\/.*)$/.test(one)));
+    assert.ok(
+      !all.some((one) =>
+        /\/(places\.bin\.gz|(terrain|airspace)\/.*)$/.test(one),
+      ),
+    );
 
     const newer = await server.next();
     await page.reload();
@@ -141,13 +148,13 @@ browserTest(
   },
   async ({ page, url, server }) => {
     const hills = page.locator(".fd-hills path").first();
-    const size = async (folder) => {
+    const size = async (folder, file = GROUND) => {
       let bytes = 0;
       await becomesTrue(async () => {
         bytes = await page.evaluate(
           async (name) =>
             (await (await caches.match(name))?.arrayBuffer())?.byteLength ?? 0,
-          `${folder}/${GROUND}`,
+          `${folder}/${file}`,
         );
         return bytes > 0;
       });
@@ -159,12 +166,14 @@ browserTest(
     await hills.waitFor();
     await kept(page, server.folder);
     const first = await size(server.folder);
+    await size(server.folder, AIRSPACE);
 
     // Then only the start page of the next versions.
     const see = async (newer) => {
       await page.goto(url);
       await awake(page);
       await kept(page, newer);
+      await size(newer, AIRSPACE);
       return size(newer);
     };
     assert.equal(await see(await server.next()), first);

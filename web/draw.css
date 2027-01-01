@@ -47,6 +47,12 @@
   --fd-cloud: rgb(200 210 226 / 17%);
   --fd-ceiling: #c6ccd7;
   --fd-under: rgb(255 107 112 / 42%);
+  /* The airspace on the way and its edge, what of it the flight is in, and
+     what it can't be in. */
+  --fd-space: rgb(200 210 226 / 4%);
+  --fd-edge: rgb(200 210 226 / 30%);
+  --fd-inside: rgb(255 194 74 / 8%);
+  --fd-shut: rgb(255 107 112 / 16%);
 
   position: relative;
   color: var(--fd-text);
@@ -88,6 +94,10 @@
     --fd-cloud: rgb(84 98 122 / 17%);
     --fd-ceiling: #535d6d;
     --fd-under: rgb(196 32 58 / 40%);
+    --fd-space: rgb(84 98 122 / 4%);
+    --fd-edge: rgb(84 98 122 / 38%);
+    --fd-inside: rgb(224 142 0 / 8%);
+    --fd-shut: rgb(196 32 58 / 11%);
   }
 }
 
@@ -173,6 +183,96 @@
   stroke-linecap: round;
 }
 
+/* What opens the profile large, in the corner above where the flight ends. */
+.fd-large {
+  position: absolute;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 1.75em;
+  height: 1.75em;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: var(--fd-page);
+  color: var(--fd-pale);
+  font: inherit;
+  cursor: pointer;
+}
+.fd-large[hidden] {
+  display: none;
+}
+.fd-large::before {
+  position: absolute;
+  /* Not beyond the edge: the page would be wider for it. */
+  inset: -0.5em 0 -0.5em -0.5em;
+  content: "";
+}
+.fd-large:focus-visible {
+  outline: 2px solid var(--fd-text);
+}
+.fd-large path {
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The profile opened large. */
+.fd-profile {
+  height: 100%;
+  overflow: hidden;
+  background: var(--fd-page);
+  cursor: grab;
+}
+.fd-profile svg,
+.fd-profile {
+  touch-action: none;
+}
+.fd-profile svg {
+  pointer-events: none;
+}
+.fd-profile svg svg {
+  overflow: hidden;
+}
+.fd-halo {
+  stroke: var(--fd-page);
+  stroke-width: 3.5px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+.fd .fd-in-space .fd-bold {
+  fill: inherit;
+}
+.fd-space.fd-at-times {
+  fill: none;
+  stroke-dasharray: 3 4;
+}
+.fd-hatch {
+  stroke: var(--fd-hair);
+}
+
+/* A choice that leads through airspace to ask for has its kind there, e.g. C,
+   and what no flight by VFR may be in is red. */
+.fd:not(.fd-rows) :is(.fd-is-low, .fd-is-under) .fd-space-mark {
+  translate: -15px;
+}
+.fd-space-mark rect {
+  fill: var(--fd-warning);
+  stroke: var(--fd-page);
+  stroke-width: 1.5;
+}
+.fd-space-mark .fd-closed rect {
+  fill: var(--fd-bad);
+}
+.fd .fd-option[aria-checked] .fd-space-mark text {
+  fill: var(--fd-page);
+  font-weight: 700;
+  word-spacing: normal;
+}
+
 /* The sky. */
 
 .fd-dusk {
@@ -188,6 +288,29 @@
 }
 .fd-cloud {
   fill: var(--fd-cloud);
+}
+/* The airspace on the way, and what of it the flight is in. */
+.fd-space {
+  fill: var(--fd-space);
+  stroke: var(--fd-edge);
+  stroke-width: 0.75;
+}
+.fd-space.fd-asks {
+  fill: var(--fd-inside);
+  stroke: var(--fd-warning);
+  stroke-width: 1;
+}
+.fd-space.fd-closed {
+  fill: var(--fd-shut);
+  stroke: var(--fd-bad);
+  stroke-width: 1;
+}
+.fd .fd-in-space {
+  fill: var(--fd-warning);
+  font-weight: 700;
+}
+.fd .fd-in-space.fd-closed {
+  fill: var(--fd-bad);
 }
 .fd-zero {
   fill: none;
@@ -1101,7 +1224,8 @@ path.fd-was {
 
 /* On paper there is nothing to press. */
 @media print {
-  .fd-ask .fd-add {
+  .fd-ask .fd-add,
+  .fd-large {
     visibility: hidden;
   }
 }

@@ -23,7 +23,7 @@ import {
 } from "./pilot.js";
 
 const FLIGHT = "EDKB-EDFE.flightplan";
-const NOTE = "Pasted here: airspace isn't checked.";
+const NOTE = "Pasted here: check its airspace.";
 
 const form = (page) => page.getByRole("form", { name: "Pasted route" });
 const field = (page) => page.locator("#paste-text");
@@ -51,7 +51,7 @@ for (const [device, options] of Object.entries({ PC, phone: PHONE })) {
     async ({ page, url }) => {
       await again(page, url);
       assert.deepEqual(await faults(page), []);
-      const more = form(page).getByText("airspace isn't checked");
+      const more = form(page).getByText("check its airspace");
       assert.equal(await more.isVisible(), false);
 
       // As Navigraph Charts has it, in two lines.
@@ -95,9 +95,21 @@ browserTest(
   PHONE,
   async ({ page, url }) => {
     await again(page, url);
-    // At once, before the page has read it.
-    await field(page).fill("EDKB Z850 EDDF EDFE");
-    await field(page).press("Enter");
+    // At once, before the page has read it: in one go, as a busy machine takes
+    // longer than the page waits from one call to the next.
+    await field(page).evaluate((element, text) => {
+      element.value = text;
+      for (const event of [
+        new globalThis.Event("input", { bubbles: true }),
+        new globalThis.KeyboardEvent("keydown", {
+          key: "Enter",
+          bubbles: true,
+          cancelable: true,
+        }),
+      ]) {
+        element.dispatchEvent(event);
+      }
+    }, "EDKB Z850 EDDF EDFE");
     await says(page, "Not known, left out: Z850");
     await settled(page);
     assert.ok(await form(page).isVisible());
@@ -139,7 +151,7 @@ browserTest(
     await tap(page, "paste");
     await page
       .locator(".notes")
-      .getByText("Direct line: airspace isn't checked.")
+      .getByText("Direct line: not planned around airspace.")
       .waitFor();
 
     await page.goto(url);

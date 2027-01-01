@@ -71,6 +71,9 @@ type planned struct {
 	// Pieces are its way, cut for the wind the first time they are asked
 	// for, see pieces.
 	Pieces []piece
+	// Airway is the airspace on its way, kept once all files of it are read,
+	// see crossedBy.
+	Airway *airway
 	// Diversion is the way from its end to its alternate, made the first time
 	// it is asked for, see diversion.
 	Diversion *planned

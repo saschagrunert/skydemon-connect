@@ -352,15 +352,15 @@ func (p *place) point() *flightplan.Point {
 	return &flightplan.Point{Lat: p.Lat, Lon: p.Lon, Type: "Aerodrome", Aerodrome: true}
 }
 
-// unseenNote says of r, where the page made its way, what nobody looked at.
+// unseenNote says of r, where the page made its way, that no airspace was minded.
 func (r *planned) unseenNote() []told {
 	switch {
 	case r.File.Direct:
-		return noted("", NoteDirect, "Direct line: airspace isn't checked.", true)
+		return noted("", NoteDirect, "Direct line: not planned around airspace.", true)
 	case r.File.Changed:
-		return noted("", NoteDirect, "Changed here: airspace isn't checked.", true)
+		return noted("", NoteDirect, "Changed here: not planned around airspace.", true)
 	case r.File.Pasted:
-		return noted("", NoteDirect, "Pasted here: airspace isn't checked.", true)
+		return noted("", NoteDirect, "Pasted here: check its airspace.", true)
 	}
 
 	return nil

@@ -42,6 +42,7 @@ export function faultsOf(el, shown, { touch = false, reads = false } = {}) {
     ...picture.broken(),
     ...picture.badWords(),
     ...picture.coveredWords(),
+    ...picture.belowButton(),
     ...picture.badSymbols(),
     ...picture.badWind(),
     ...(reads ? [] : [...picture.cutLines(), ...picture.strayNames(shown)]),
@@ -115,8 +116,10 @@ class Picture {
     const y = (at) => (at - this.edge.top) / this.scale;
     // The control's names are cut by their own box.
     const own = element.getBoundingClientRect();
-    const base = isSvg
-      ? attribute(element, "y")
+    // As it is seen: some are moved with what they are in.
+    const at = isSvg && element.getScreenCTM();
+    const base = at
+      ? y(at.f + at.d * attribute(element, "y"))
       : y((top + bottom) / 2) + px / 3;
     return {
       element,
@@ -217,6 +220,30 @@ class Picture {
         0.5,
       ),
     ];
+  }
+
+  /** Words below the button that opens the profile large. */
+  belowButton() {
+    const button = this.el.querySelector(".fd-large:not([hidden])");
+    if (!button) {
+      return [];
+    }
+    const { left, top, right, bottom } = button.getBoundingClientRect();
+    const own = box(
+      (left - this.edge.left) / this.scale,
+      (top - this.edge.top) / this.scale,
+      (right - this.edge.left) / this.scale,
+      (bottom - this.edge.top) / this.scale,
+    );
+    return this.words
+      .filter(
+        (word) =>
+          word.left < own.right &&
+          word.right > own.left &&
+          word.top < own.bottom &&
+          word.bottom > own.top,
+      )
+      .map(({ text }) => `below the button: ${text}`);
   }
 
   symbols() {
@@ -404,8 +431,10 @@ class Picture {
       }
       const inner = grown(box(x, y, x + width, y + height), -1.4);
       for (const word of this.words) {
+        // The mark of the airspace is on its edge.
         const isOut =
           option.contains(word.element) &&
+          !word.element.closest(".fd-space-mark") &&
           !(
             word.left >= inner.left &&
             word.right <= inner.right &&

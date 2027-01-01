@@ -104,6 +104,29 @@ func TestName(t *testing.T) {
 	}
 }
 
+// A position beyond 180° is where it is on the other side, and a pole is in
+// the tiles around it.
+func TestCornerOf(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		lat, lon float64
+		want     terrain.Corner
+	}{
+		{50.9, 7.1, terrain.Corner{Lat: 40, Lon: 0}},
+		{40, 20, terrain.Corner{Lat: 40, Lon: 20}},
+		{-0.1, -0.1, terrain.Corner{Lat: -20, Lon: -20}},
+		{5, 180.5, terrain.Corner{Lat: 0, Lon: -180}},
+		{5, -180.5, terrain.Corner{Lat: 0, Lon: 160}},
+		{90, 0, terrain.Corner{Lat: 80, Lon: 0}},
+		{-90, 0, terrain.Corner{Lat: -100, Lon: 0}},
+	} {
+		if got := terrain.CornerOf(tc.lat, tc.lon); got != tc.want {
+			t.Errorf("%v, %v: %v, want %v", tc.lat, tc.lon, got, tc.want)
+		}
+	}
+}
+
 // numbered are the tiles of the world, each cell another height than those
 // around it.
 func numbered() terrain.Ground {

@@ -1,6 +1,6 @@
 /**
  * Takes the pictures of the page, each of build/web in Chromium, of the
- * example's files and at the same time of day, so that one that looks as
+ * example's files, with made-up airspace, and at the same time of day, so that one that looks as
  * before stays the same file: those in docs/images/web, which docs/web.md
  * shows, and web/social.png, which links to the page show, e.g. in a forum
  * or a chat, see index.html. make web-pictures runs it in Playwright's
@@ -9,6 +9,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { withAirspace } from "./airspaces.js";
 import { dateIs } from "./date.js";
 import {
   CESSNA,
@@ -24,6 +25,7 @@ import {
   open,
   showReports,
   tap,
+  tappable,
 } from "./pilot.js";
 import { serve } from "./serve.js";
 import { REPORTS, asksForReport, reportsOf, windOf } from "./weather.js";
@@ -44,6 +46,7 @@ const OXIPNG_LEVEL = 4;
 async function openExample(page) {
   await tap(page, "example");
   await page.locator(".facts").waitFor();
+  await page.locator(".draw .fd-space").first().waitFor();
 }
 
 const DAY = 24 * 60 * 60_000;
@@ -126,6 +129,17 @@ const PICTURES = {
       // What is left at the airfields is by these, too.
       await page.locator(".reports").first().waitFor();
       await pick(page, /^6,500 ft/);
+    },
+  },
+  [DOCS + "profile-1440.png"]: {
+    width: 1440,
+    height: 800,
+    act: async (page) => {
+      await openExample(page);
+      await tap(page, "profile");
+      await page.locator(".fd-profile svg").first().waitFor();
+      await tappable(page);
+      await page.evaluate(() => document.activeElement?.blur());
     },
   },
   [DOCS + "map-1440.png"]: {
@@ -217,6 +231,7 @@ async function pictureOf(browser, url, picture) {
       ),
   );
   const page = await context.newPage();
+  await withAirspace(page);
   await dateIs(page.context(), NOW);
   // The chart isn't the project's own.
   await page.addInitScript(() =>

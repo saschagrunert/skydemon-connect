@@ -2,8 +2,8 @@
  * The quick flight: the direct line between two airfields by their codes, in
  * an aircraft kept on this device, to see about what it takes before SkyDemon
  * has a route. The Go part makes a file of it, as of a way back, so it is
- * opened, kept and closed as any other. Nobody looked at the airspace on its
- * way: that stands here, and as a note with the flight, see Route.direct.
+ * opened, kept and closed as any other. It isn't planned around airspace:
+ * that stands here, and as a note with the flight, see Route.direct.
  */
 
 /** @import { QuickEnds } from "../planner.d.ts" */
@@ -110,7 +110,7 @@ function made(app) {
           "p",
           { class: "fine" },
           dot("open"),
-          h("span", null, "Direct line: airspace isn't checked"),
+          h("span", null, "Direct line: not planned around airspace"),
         ),
       ),
     )

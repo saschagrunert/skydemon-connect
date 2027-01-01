@@ -98,6 +98,7 @@ async function draw(page, url, name, { width, ...options }) {
         ...more,
         onPick: (question, id) => window.said.push(`${question} ${id}`),
         onQuestion: (question) => window.said.push(`asks ${question}`),
+        onOpen: () => window.said.push("opens"),
         onProbe: (place) => window.said.push(place ? "reads" : "read"),
         adds: (label) => {
           const field = document.createElement("button");
@@ -173,7 +174,8 @@ async function sweep([{ width, text }, every, reads]) {
   };
   for (const [name, flight] of Object.entries(flights)) {
     const adds = () => document.createElement("span");
-    const view = mount(el, flight, { still: true, touch, adds });
+    const onOpen = () => {};
+    const view = mount(el, flight, { still: true, touch, adds, onOpen });
     // Of the questions with one line of keys.
     const alike = new Set();
     let isSpare = false;

@@ -18,7 +18,7 @@ const SUMS = "SHA256SUMS";
  * Large, and for some routes only: kept once a page asked for it, and of the
  * versions after that too.
  */
-const LATER = /^(?:places\.bin\.gz$|terrain\/)/;
+const LATER = /^(?:places\.bin\.gz$|(?:terrain|airspace)\/)/;
 
 /** The page's address, and that of its folders. */
 const PAGE = new URL("./", worker.location.href).href;

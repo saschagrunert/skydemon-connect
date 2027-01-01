@@ -93,9 +93,28 @@ const BRINGS_NAMES = new Set(["names", "simbrief"]);
  * @property {(error: unknown) => void} nameless the names of places can't
  *   be loaded
  * @property {() => void} townless those of towns can't be loaded
- * @property {() => void} terrain what was asked for of the ground
- *   came, or didn't
+ * @property {() => void} terrain what was asked for of the ground or the
+ *   airspace came, or didn't
  */
+
+/**
+ * The files of a folder beside the page, which the call of its name reads:
+ * whether some are on their way, those asked for last, and whether some of them
+ * didn't come.
+ *
+ * @typedef {{
+ *   of: "terrain" | "airspace",
+ *   isComing: boolean,
+ *   for: string,
+ *   lacks: boolean,
+ * }} Tiles
+ */
+
+/**
+ * @param {Tiles["of"]} of
+ * @returns {Tiles}
+ */
+const tilesOf = (of) => ({ of, isComing: false, for: "", lacks: false });
 
 export class Session {
   /** The Go part, null until it runs. */
@@ -151,12 +170,9 @@ export class Session {
   #isNaming = false;
   /** What was open as they were asked for last. */
   #townsFor = "";
-  /** Whether files of the ground are on their way, see fetchTerrain. */
-  #isTerrainComing = false;
-  /** Those asked for last. */
-  #terrainFor = "";
-  /** Whether some of them didn't come. */
-  #lacksTerrain = false;
+  /** The files of the ground, and those of the airspace, see fetchTiles. */
+  #terrain = tilesOf("terrain");
+  #airspace = tilesOf("airspace");
   /** The files that came for a route without sw.js, see loadAgain. */
   #late = /** @type {Set<string>} */ (new Set());
   /** Done once what was asked for last is: one thing after the other. */
@@ -891,34 +907,53 @@ export class Session {
   }
 
   /**
-   * Loads files of the ground below a flight, once the browser has drawn it.
-   * Those that don't come aren't asked for again with each pick, but see
-   * terrainAgain, and nobody is told: the page then says nothing of the
-   * ground, but that the terrain isn't checked.
+   * Loads files of the ground below a flight, see Tiles.
    *
    * @param {string[]} files PlanTerrain.files
    */
-  async fetchTerrain(files) {
+  fetchTerrain(files) {
+    return this.#fetchTiles(this.#terrain, files);
+  }
+
+  /**
+   * Loads files of the airspace on its way.
+   *
+   * @param {string[]} files Spaces.files
+   */
+  fetchAirspace(files) {
+    return this.#fetchTiles(this.#airspace, files);
+  }
+
+  /**
+   * Loads files of a folder, once the browser has drawn the flight. Those that
+   * don't come aren't asked for again with each pick, but see tilesAgain, and
+   * nobody is told: the page then says nothing of what is in them, but that it
+   * isn't checked.
+   *
+   * @param {Tiles} tiles
+   * @param {string[]} files
+   */
+  async #fetchTiles(tiles, files) {
     const wanted = files.join(" ");
-    if (!wanted || this.#isTerrainComing || wanted === this.#terrainFor) {
+    if (!wanted || tiles.isComing || wanted === tiles.for) {
       return;
     }
-    this.#isTerrainComing = true;
-    this.#terrainFor = wanted;
+    tiles.isComing = true;
+    tiles.for = wanted;
     try {
       await drawn();
       const all = await Promise.all(
-        files.map((name) => this.#loadLate("terrain/" + name)),
+        files.map((name) => this.#loadLate(`${tiles.of}/${name}`)),
       );
       for (const bytes of all) {
-        this.planner?.ask("terrain", {}, bytes);
+        this.planner?.ask(tiles.of, {}, bytes);
       }
-      this.#lacksTerrain = false;
+      tiles.lacks = false;
     } catch {
       // Drawn all the same: another flight may wait for its own meanwhile.
-      this.#lacksTerrain = true;
+      tiles.lacks = true;
     } finally {
-      this.#isTerrainComing = false;
+      tiles.isComing = false;
     }
     this.told.terrain();
   }
@@ -970,10 +1005,12 @@ export class Session {
     this.#late.clear();
   }
 
-  /** Has the ground that didn't come asked for once more, as next drawn. */
-  terrainAgain() {
-    if (this.#lacksTerrain) {
-      this.#terrainFor = "";
+  /** Has the files that didn't come asked for once more, as next drawn. */
+  tilesAgain() {
+    for (const tiles of [this.#terrain, this.#airspace]) {
+      if (tiles.lacks) {
+        tiles.for = "";
+      }
     }
   }
 

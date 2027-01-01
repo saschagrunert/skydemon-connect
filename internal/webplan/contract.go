@@ -203,6 +203,53 @@ type ZeroLine struct {
 	Ft []*int    `json:"ft"`
 }
 
+// SpacesArg names a flight as picked.
+type SpacesArg struct {
+	Flight string `json:"flight"`
+	Picks  Picks  `json:"picks"`
+	Air    *Air   `json:"air"`
+}
+
+// Spaces is the airspace on the way of a flight.
+type Spaces struct {
+	Files  []string     `json:"files"`
+	Known  bool         `json:"known"`
+	Gaps   [][2]float64 `json:"gaps"`
+	Spaces []Space      `json:"spaces"`
+	Worst  *SpaceKind   `json:"worst"`
+}
+
+// Space is where a way goes through an airspace, and In where the flight does.
+type Space struct {
+	Kind    SpaceKind    `json:"kind"`
+	Name    string       `json:"name"`
+	Floor   string       `json:"floor"`
+	Ceiling string       `json:"ceiling"`
+	NM      []float64    `json:"nm"`
+	Low     []int        `json:"low"`
+	High    []int        `json:"high"`
+	In      [][2]float64 `json:"in"`
+	Asks    bool         `json:"asks"`
+}
+
+// SpaceKind is what an airspace is.
+type SpaceKind string
+
+// The kinds are those of package airspace, by their names there.
+const (
+	SpaceProhibited SpaceKind = "P"
+	SpaceRestricted SpaceKind = "R"
+	SpaceA          SpaceKind = "A"
+	SpaceB          SpaceKind = "B"
+	SpaceC          SpaceKind = "C"
+	SpaceCTR        SpaceKind = "CTR"
+	SpaceD          SpaceKind = "D"
+	SpaceRMZ        SpaceKind = "RMZ"
+	SpaceTMZ        SpaceKind = "TMZ"
+	SpaceDanger     SpaceKind = "Q"
+	SpaceTRA        SpaceKind = "TRA"
+)
+
 // TripArg names a trip, with the picks and the air of its flights by their
 // IDs.
 type TripArg struct {

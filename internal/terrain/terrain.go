@@ -251,6 +251,14 @@ func (g Ground) Highest(lat, lon, within float64, missing func(Corner)) int {
 	return int(highest) * UnitFt
 }
 
+// CornerOf is that of the tile a position is in, whose longitude may be beyond
+// 180°.
+func CornerOf(lat, lon float64) Corner {
+	c, _ := cellAt(min(max(rowOf(lat), firstRow), lastRow), colOf(lon))
+
+	return c
+}
+
 // rowOf is the row of cells at a latitude, from SouthLat on, and colOf the
 // column at a longitude, from WestLon on, neither within the world yet.
 func rowOf(lat float64) int { return int(math.Floor((lat - SouthLat) * PerDegree)) }

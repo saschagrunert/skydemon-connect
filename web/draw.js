@@ -12,6 +12,7 @@
 //   draw/slopes.js    where the climb and the descent are near to that
 //   draw/daylight.js  the night behind it
 //   draw/clouds.js    and the clouds
+//   draw/spaces.js    the airspace on the way
 //   draw/wind.js      the wind on the lines, and beside the choices
 //   draw/labels.js    all words around it, see the files it imports
 //   draw/shape.js     the line on its way from one pick to the next
@@ -22,7 +23,7 @@
 // The page needs draw.css beside it. All names, e.g. of a pilot's file, get
 // into the page as the text of an element, never as HTML.
 
-/** @import { DrawnAir, Ground } from "./planner.d.ts" */
+/** @import { Choice, DrawnAir, Ground, Spaces } from "./planner.d.ts" */
 /**
  * @import {
  *   Asked,
@@ -53,14 +54,14 @@ import {
 import { controlElements, fitAdd } from "./draw/control.js";
 import { darkWords, nightElements, turnElements } from "./draw/daylight.js";
 import { atDistance, blockAt, blocks, lasts } from "./draw/flight.js";
-import { frameOf, setSpan, textScale } from "./draw/frame.js";
+import { cornerOf, frameOf, setSpan, textScale } from "./draw/frame.js";
 import { clamp, crosses, grown, meets } from "./draw/geometry.js";
 import { hillElements } from "./draw/hills.js";
 import { labelsOf, linesThrough, sentenceStart } from "./draw/labels.js";
 import { pointNames } from "./draw/names.js";
 import {
   blockNote,
-  markGround,
+  markAround,
   markPick,
   optionBoxes,
   optionElements,
@@ -72,6 +73,7 @@ import { pointerElements, readingAt, readoutWords } from "./draw/readout.js";
 import { QUESTIONS, everyList, isLow, pickOf, sceneOf } from "./draw/scene.js";
 import { between, perNM, shapeOf, spotsOf } from "./draw/shape.js";
 import { lowElements, lowWords } from "./draw/slopes.js";
+import { spaceElements, spaceWords } from "./draw/spaces.js";
 import {
   SYMBOL_RADIUS,
   belowElements,
@@ -96,6 +98,15 @@ const NO_AIR = /** @type {DrawnAir} */ ({
   turns: [],
   clouds: [],
   zero: { nm: [], ft: [] },
+});
+
+/** As long as nobody knows of any airspace. */
+const NO_SPACES = /** @type {Spaces} */ ({
+  files: [],
+  known: false,
+  gaps: [],
+  spaces: [],
+  worst: null,
 });
 
 /** How long the line takes from one pick to the next, ms. */
@@ -145,6 +156,7 @@ class View {
   #gaps = /** @type {Gap[]} */ ([]);
   #ground = /** @type {Ground} */ ({ nm: [], ft: [] });
   #air = NO_AIR;
+  #spaces = NO_SPACES;
   /** The ceilings at the start and the end, ft above the sea. */
   #ceilings = /** @type {(number | null)[]} */ ([]);
   /** The points with a symbol. */
@@ -226,7 +238,8 @@ class View {
 
   /** Listens to all of the drawing, and returns what stops its timer. */
   #listen() {
-    const { ask, options, plot, bar } = this.stage;
+    const { ask, options, plot, bar, large } = this.stage;
+    large.addEventListener("click", () => this.options.onOpen?.());
     listenToControl(ask, (question) => this.#turn(question));
     listenToChoices(options, {
       shown: () => ({ frame: this.#frame, scene: this.#scene }),
@@ -330,8 +343,9 @@ class View {
   }
 
   /**
-   * Draws the ground, too, but nothing the pilot may be about to press: unless
-   * a key is known to be low by now, so that another one is the best.
+   * Draws the ground and the airspace, too, but nothing the pilot may be about to
+   * press: unless a key is known to be low by now, so that another one is the
+   * best.
    */
   updateGround() {
     if (this.#frame.keys && this.#lows() !== this.#low) {
@@ -416,7 +430,7 @@ class View {
 
   /** Lays all out, sets what no pick changes, and returns the frame. */
   #layout() {
-    const { el, picture, options, plot, bar } = this.stage;
+    const { el, picture, options, plot, bar, large } = this.stage;
     this.#width = el.clientWidth;
     const { flight } = this;
     const frame = frameOf(flight, this.#scene, this.picks, {
@@ -445,6 +459,8 @@ class View {
       width: strip ? width - frame.left - frame.right + 16 : 0,
       height: strip ? strip.y - strip.words + strip.height + BAR_WORDS + 6 : 0,
     });
+    large.hidden = !this.options.onOpen;
+    large.style.top = `${cornerOf(frame).top / 16}em`;
     el.classList.toggle("fd-rows", frame.form === "rows");
     el.classList.toggle("fd-unknown", frame.form === "blank");
     el.style.fontSize = `${16 * scale}px`;
@@ -539,8 +555,19 @@ class View {
     this.#ceilings = flight
       .ceilings()
       .map((ft, i) => (ft === null ? null : ft + pick.elev[i]));
-    markGround(stage.options, scene, flight.fuelUnit, (choice) =>
-      flight.ground({ ...this.picks, [scene.question]: choice.id }),
+    this.#spaces = flight.spaces(picks);
+    /** @type {(choice: Choice) => DrawnPicks} */
+    const picksOf = ({ id }) => ({ ...this.picks, [scene.question]: id });
+    markAround(
+      stage.options,
+      scene,
+      flight.fuelUnit,
+      (choice) => flight.ground(picksOf(choice)),
+      // Each departure goes through the same.
+      (choice) =>
+        scene.question === "departure"
+          ? null
+          : flight.spaces(picksOf(choice)).worst,
     );
     this.#gaps = shape
       ? []
@@ -559,6 +586,7 @@ class View {
       gaps: this.#gaps,
       ground: this.#ground,
       air: this.#air,
+      spaces: this.#spaces,
       ceilings: this.#ceilings,
       adds: this.#adds(),
     });
@@ -572,6 +600,7 @@ class View {
     stage.air.replaceChildren(
       ...nightElements(frame, this.#air),
       ...cloudElements(frame, pick, shape, this.#air),
+      ...spaceElements(frame, pick, shape, this.#spaces),
       ...ceilingElements(frame, shape, this.#ceilings),
     );
     const xs = spotsOf(frame, pick, shape).map(({ x }) => x);
@@ -837,6 +866,7 @@ class View {
       : [
           lowWords(this.#scene.pick, this.#ground, min),
           cloudWords(this.#air, nm, ft),
+          spaceWords(this.#spaces, nm),
           darkWords(this.#air, min),
         ].filter(Boolean);
   }

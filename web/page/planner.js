@@ -18,6 +18,7 @@
  *   Question,
  *   Choice,
  *   DrawnAir,
+ *   Spaces,
  * } from "../planner.d.ts"
  */
 /** @import { DrawnFlight, DrawnPicks } from "../draw/types.d.ts" */
@@ -123,7 +124,7 @@ export class CallError extends Error {
 
 /**
  * Go's calls with their JSON read and written, and the choices, the ground, the
- * air and the map of each flight remembered.
+ * air, the airspace and the map of each flight remembered.
  */
 export class Planner {
   /** The choices by flight, question and the other picks, see choices. */
@@ -140,6 +141,8 @@ export class Planner {
   );
   /** How often the same departures had other figures or marks since. */
   hoursAnew = 0;
+  /** The airspace by flight and picks, see spaces. */
+  #spaces = /** @type {Map<string, Spaces>} */ (new Map());
   /** The pilot's own as Go has them, but for the powers, as JSON. */
   #mine = "";
 
@@ -182,9 +185,13 @@ export class Planner {
       this.#ground.clear();
       this.#maps.clear();
       this.#airs.clear();
+      this.#spaces.clear();
     } else if (name === "terrain") {
       this.#ground.clear();
       this.#maps.clear();
+      this.#spaces.clear();
+    } else if (name === "airspace") {
+      this.#spaces.clear();
     }
     if (name === "report" || name === "mine") {
       // Most reports change none of them, nor does most of the pilot's own: the
@@ -330,6 +337,28 @@ export class Planner {
   }
 
   /**
+   * The airspace on the way picked, kept as the choices are.
+   *
+   * @param {Flight} flight
+   * @param {PartialPicks} picks
+   * @param {Air | null} air
+   */
+  spaces(flight, picks, air) {
+    const key = JSON.stringify([
+      flight.id,
+      ...QUESTIONS.map((one) => picks[one] ?? flight.planned[one]),
+      air?.winds,
+      air?.departure,
+    ]);
+    let spaces = this.#spaces.get(key);
+    if (!spaces) {
+      spaces = this.ask("spaces", { flight: flight.id, picks, air });
+      this.#spaces.set(key, spaces);
+    }
+    return spaces;
+  }
+
+  /**
    * A flight as the drawing takes it: with its choices, its ground and its air,
    * but for the ceilings, which the page knows, and the departures to compare,
    * see hours.js.
@@ -351,6 +380,8 @@ export class Planner {
       ground: (picks) => this.ground(flight, ownPicks(picks)),
       air: (picks, minutes) =>
         this.air(flight, ownPicks(picks), minutes, airAt(air, picks)),
+      spaces: (picks) =>
+        this.spaces(flight, ownPicks(picks), airAt(air, picks)),
       ceilings: () => [null, null],
     };
   }

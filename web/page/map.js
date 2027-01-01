@@ -11,6 +11,7 @@ import { textScale } from "../draw/frame.js";
 import { placeAt } from "../draw/map.js";
 import { MapView } from "../draw/mapview.js";
 import { watchSize } from "../draw/sizes.js";
+import { LARGE } from "../draw/stage.js";
 import { WHOLE } from "../draw/view.js";
 import { BigMap } from "./bigmap.js";
 import { WHOSE, chartSwitch, isCharted, tellChart } from "./charted.js";
@@ -69,7 +70,7 @@ export class MapPart {
       mapButton(
         "map",
         { "aria-label": "Open the map large", onclick: () => this.#open() },
-        sign("M9.5 2.5h4v4M13 3 9.3 6.7M6.5 13.5h-4v-4M3 13l3.7-3.7"),
+        sign(LARGE),
       ),
     );
     this.note = h("p", { class: "chart-note", hidden: true });

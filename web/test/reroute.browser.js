@@ -139,7 +139,7 @@ for (const [where, how] of Object.entries({ PHONE, PC })) {
       assert.ok(await row(page, "via EDDF").isChecked());
       assert.match(
         await textOf(page.locator(".notes")),
-        /Changed here: airspace isn't checked\./,
+        /Changed here: not planned around airspace\./,
       );
       const { name, text } = await savedBy(page, () => tap(page, "new-file"));
       assert.equal(name, "EDKB-EDFE changed via EDDF.flightplan");

@@ -3,7 +3,7 @@
 // clock of a phone is the pick's.
 
 /** @import { Choice } from "../planner.d.ts" */
-/** @import { Asked, DrawnFlight, DrawnPicks, Frame, KeyForm, Scene } from "./types.d.ts" */
+/** @import { Asked, Box, DrawnFlight, DrawnPicks, Frame, KeyForm, Scene } from "./types.d.ts" */
 
 import { lasts } from "./flight.js";
 import { clamp } from "./geometry.js";
@@ -386,4 +386,18 @@ function placeBlank(frame, flight, scene) {
     height: FINGER,
   };
   frame.height = frame.options + lines * (FINGER + BLANK_GAP) - BLANK_GAP + 1;
+}
+
+/** How wide and high the button that opens the profile large is, px. */
+const LARGE = 28;
+
+/**
+ * Where that button is: in the corner of the sky, below the words above it.
+ *
+ * @param {Frame} frame
+ * @returns {Box}
+ */
+export function cornerOf({ width, sky, flag }) {
+  const top = Math.max(sky, flag + 6) + 2;
+  return { left: width - LARGE, top, right: width, bottom: top + LARGE };
 }

@@ -368,6 +368,8 @@ const clock = (minutes) =>
  *   air       the night, the clouds and 0 °C on any of its routes, as webplan
  *             has them, but by how much of the way instead of NM, null for
  *             none
+ *   airspace  what any of its routes leads through: each a kind, from and to how
+ *             much of the way it is, and its limits, ft
  *   ceilings  what is DrawnFlight.ceilings
  *   lent      true where the aircraft is another than the route's own, so
  *             that none is the planned one, and nothing is as planned
@@ -391,6 +393,7 @@ export function flightOf({
   lent = false,
   hills = [],
   air = null,
+  airspace = [],
   ceilings = [null, null],
 }) {
   const all = { ...AIRCRAFT, ...hangar };
@@ -714,6 +717,11 @@ export function flightOf({
       }),
     air: ({ route = planned.route }) =>
       airOn(last(points[route] ?? points[planned.route]).nm, air),
+    spaces: (picks = {}) => {
+      const all = choices("altitude", picks);
+      const pick = all.find(({ id }) => id === (picks.altitude ?? "planned"));
+      return spacesOn(pick ?? all[0], airspace);
+    },
     ceilings: () => ceilings,
     routes: Object.keys(routes).map(() => ({ simbrief: null })),
   };
@@ -733,6 +741,54 @@ const airOn = (dist, air) => ({
     ft: (air?.zero ?? []).map(([, ft]) => ft),
   },
 });
+
+/** The kinds that a flight asks for, the strictest first. */
+const STRICT = ["P", "R", "A", "B", "C", "CTR", "D"];
+
+/** An airspace by shares of the way, on a flight: as webplan has it. */
+function spacesOn({ dist, path, points, levels }, airspace) {
+  const way =
+    path.length > 0
+      ? path
+      : levels.flatMap((ft, i) => [
+          [points[i].nm, ft],
+          [points[i + 1].nm, ft],
+        ]);
+  const spaces = airspace.map(({ kind, from, to, low, high }) => {
+    const inside = way
+      .flatMap(([nm, ft], i) => {
+        const [far, next] = way[i + 1] ?? [nm, ft];
+        // A tenth of a part each: near enough to look at.
+        return Array.from({ length: 10 }, (_, k) => [
+          nm + ((far - nm) * k) / 10,
+          ft + ((next - ft) * k) / 10,
+        ]);
+      })
+      .filter(
+        ([nm, ft]) =>
+          nm >= from * dist && nm <= to * dist && ft > low && ft < high,
+      )
+      .map(([nm]) => nm);
+    const isIn = inside.length > 0;
+    return {
+      kind,
+      name: kind === "D" ? "Example" : "",
+      floor: `${number(low)} ft`,
+      ceiling: `${number(high)} ft`,
+      nm: [from * dist, to * dist],
+      low: [low, low],
+      high: [high, high],
+      in: isIn ? [[Math.min(...inside), Math.max(...inside)]] : [],
+      asks: isIn && STRICT.includes(kind),
+    };
+  });
+  const worst =
+    STRICT.find((one) =>
+      spaces.some(({ kind, asks }) => asks && kind === one),
+    ) ?? null;
+  const known = airspace.length > 0;
+  return { files: [], known, gaps: [], spaces, worst };
+}
 
 /** What isn't known without the aircraft. */
 const UNKNOWN = {
@@ -842,6 +898,19 @@ export const FLIGHTS = {
       "via KOBLN": VIA_KOBLN,
       "via GIESN": VIA_GIESN,
     },
+  }),
+  // Through airspace at some altitudes, and below and above it at others.
+  airspace: flightOf({
+    hills: HILLS,
+    aircraft: ["D-EXXX", "D-EYYY"],
+    airspace: [
+      { kind: "RMZ", from: 0, to: 0.1, low: 0, high: 1500 },
+      { kind: "C", from: 0.05, to: 0.35, low: 5000, high: 10_000 },
+      { kind: "CTR", from: 0.45, to: 0.55, low: 0, high: 3000 },
+      { kind: "D", from: 0.6, to: 0.9, low: 3600, high: 6500 },
+      { kind: "D", from: 0.85, to: 0.95, low: 3000, high: 6500 },
+    ],
+    routes: { "via SGB": VIA_SGB, "via KOBLN": VIA_KOBLN },
   }),
   // Among clouds, into the night, and out of it between hills.
   evening: flightOf({
@@ -1172,6 +1241,20 @@ export const EXTREMES = {
     routes: { "via P05": [manyPoints(12, 900), 6500] },
   }),
   // Altitudes: high fields, and up where a level has three figures.
+  // One airspace beside another, all through the night and the clouds.
+  crowded: flightOf({
+    hills: HILLS,
+    air: EVENING,
+    unit: "FL",
+    levels: [5000, 7000, 9000, 11000],
+    airspace: ["CTR", "P", "RMZ", "R", "C", "A", "TMZ", "B", "CTR", "D"].map(
+      (kind, i) => ({
+        ...{ kind, from: i / 10, to: (i + 1.5) / 10 },
+        ...{ low: 500 * i, high: 12_000 - 700 * (i % 3) },
+      }),
+    ),
+    routes: { "via SGB": ["EDKB:A:0 SGB:V:31 EDFE:A:43", 9000] },
+  }),
   alps: flightOf({
     elev: [5600, 5050],
     hills: [

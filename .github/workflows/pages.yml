@@ -116,7 +116,8 @@ jobs:
   # One at a time, and none cancelled half way. Only main's newest commit,
   # also when run again: an older one would take the place of a newer. The
   # newer one's own run publishes what this one had, but where only the
-  # lists of airports, reporting points and towns are newer: those wait for the next run.
+  # lists of airports, reporting points, airspace and towns are newer: those
+  # wait for the next run.
   deploy:
     needs: build
     if: github.ref == 'refs/heads/main'

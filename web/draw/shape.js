@@ -2,7 +2,7 @@
 // pick's: one flight changes into the next within a quarter of a second.
 
 /** @import { Choice } from "../planner.d.ts" */
-/** @import { Block, Frame, Shape } from "./types.d.ts" */
+/** @import { Block, Frame, Shape, Sky } from "./types.d.ts" */
 
 import {
   atDistance,
@@ -86,7 +86,7 @@ export function between(from, to, share) {
  * where the aircraft isn't known, else, of a flight the wind is too strong
  * for, so much that it goes from end to end of the others' clock.
  *
- * @param {Frame} frame
+ * @param {Sky} frame
  * @param {Choice} choice
  */
 export const perNM = (frame, { dist }) =>

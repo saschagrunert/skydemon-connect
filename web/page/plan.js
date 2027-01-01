@@ -13,9 +13,11 @@
  *   Plan,
  *   PlanPoint,
  *   Question,
+ *   Spaces,
  *   TripTotals,
  * } from "../planner.d.ts"
  */
+/** @import { Around } from "../draw/profile.js" */
 /** @import { Asked, Drawing, DrawnFlight, DrawnPicks, Money, Place } from "../draw/types.d.ts" */
 /** @import { App, View } from "./types.d.ts" */
 /** @import { Child } from "./dom.js" */
@@ -35,6 +37,7 @@ import {
 } from "./alternate.js";
 import { PLANNED, answers } from "./answers.js";
 import { isLookedAt, some } from "./balance.js";
+import { BigProfile, OPENAIP } from "./bigprofile.js";
 import { isComing } from "./byitself.js";
 import { costCard, costLine } from "./cost.js";
 import { fill, find, h, refill } from "./dom.js";
@@ -182,6 +185,8 @@ class PlanPage {
   #money = /** @type {Money | null} */ (null);
   /** The rates, the prices and the currency the drawing has. */
   #costs = "";
+  /** The profile opened large, while it is. */
+  #large = /** @type {BigProfile | null} */ (null);
   /** The ceilings the drawing has. */
   #capped = "";
 
@@ -320,6 +325,7 @@ class PlanPage {
         this.app.drawSoon();
       },
       onProbe: (place) => this.#point(place),
+      onOpen: () => this.#openLarge(),
       // Not in the example, which the pilot's own files would close.
       adds: this.app.state.example
         ? undefined
@@ -469,6 +475,7 @@ class PlanPage {
       // Without a stop to the line on its way, or to what is read out.
       this.#drawing?.updateGround();
     }
+    this.#large?.draw();
     this.#showBalance();
     this.#fit();
     return true;
@@ -567,6 +574,7 @@ class PlanPage {
     try {
       this.plan = this.#planned();
       this.#drawing?.updateGround();
+      this.#large?.draw();
     } catch (error) {
       // Closed already for files that are being opened: once they are, the
       // page is drawn with them, and their ground.
@@ -587,10 +595,51 @@ class PlanPage {
   #writeTerrain() {
     const { app, flight, plan } = this;
     app.fetchTerrain(plan.terrain.files);
+    const spaces = this.#spaces();
+    app.fetchAirspace(spaces?.files ?? []);
     this.map.show(flight, plan);
     fill(this.terrain, terrainLine(plan, flight.fuelUnit));
     // Without the ground nobody has checked that either.
-    fill(this.limits, limitsPart(app, flight, plan));
+    fill(this.limits, limitsPart(app, flight, plan, spaces));
+  }
+
+  /** Opens the profile large. */
+  #openLarge() {
+    this.#large = new BigProfile(
+      this.app,
+      this.flight,
+      () => this.#around(),
+      () => {
+        this.#large = null;
+      },
+    );
+  }
+
+  /**
+   * The flight as picked, and what is around it, for the large profile.
+   *
+   * @returns {Around}
+   */
+  #around() {
+    const { planner } = this.app;
+    if (!planner) {
+      throw new Error("no Go part");
+    }
+    const drawn = this.#drawnFlight(planner);
+    const { picks } = this;
+    const pick = pickOf(drawn.choices("altitude", picks), picks.altitude);
+    return {
+      pick,
+      ground: drawn.ground(picks),
+      air: drawn.air(picks, Math.ceil(pick.minutes ?? 0)),
+      spaces: drawn.spaces(picks),
+    };
+  }
+
+  /** The airspace on its way, null before the Go part runs. */
+  #spaces() {
+    const { app, flight, did } = this;
+    return app.planner?.spaces(flight, ownPicks(this.picks), did.air) ?? null;
   }
 
   /** @returns {Child[]} */
@@ -1407,13 +1456,15 @@ const hasWindWords = (app, flight) =>
  * @param {App} app
  * @param {Flight} flight
  * @param {Plan} plan
+ * @param {Spaces | null} spaces
  */
-const limitsPart = (app, flight, plan) =>
+const limitsPart = (app, flight, plan, spaces) =>
   fold(app, "limits", {
     tag: "div",
     of: "limits",
-    head: (open) => !app.room.big && open(uncheckedWords(app, flight, plan)),
-    more: limitsWords(app, flight, plan),
+    head: (open) =>
+      !app.room.big && open(uncheckedWords(app, flight, plan, spaces)),
+    more: limitsWords(app, flight, plan, spaces),
   });
 
 /**
@@ -1422,9 +1473,12 @@ const limitsPart = (app, flight, plan) =>
  * @param {App} app
  * @param {Flight} flight
  * @param {Plan} plan
+ * @param {Spaces | null} spaces
  * @returns {Child}
  */
-function uncheckedWords(app, flight, plan) {
+function uncheckedWords(app, flight, plan, spaces) {
+  const isKnown = spaces?.known === true && spaces.gaps.length === 0;
+  const isPartly = spaces?.known === true && spaces.spaces.length > 0;
   const balance = uncheckedBalance(app, flight, plan);
   return [
     "Not checked: ",
@@ -1433,9 +1487,11 @@ function uncheckedWords(app, flight, plan) {
       plan.fields.some(({ sums }) => !sums.ends[0]?.needM) &&
       "runways, ",
     // The ground alone is no check of what stands on it.
-    plan.terrain.highest === null
-      ? "terrain, airspace."
-      : "obstacles, airspace.",
+    plan.terrain.highest === null ? "terrain" : "obstacles",
+    !isKnown && (isPartly ? ", airspace on a part of the way" : ", airspace"),
+    ".",
+    // Nor is that a check.
+    isKnown && " Airspace: a hint.",
   ];
 }
 
@@ -1445,15 +1501,18 @@ function uncheckedWords(app, flight, plan) {
  * @param {App} app
  * @param {Flight} flight
  * @param {Plan} plan
+ * @param {Spaces | null} spaces
  * @returns {Child}
  */
-function limitsWords(app, flight, plan) {
+function limitsWords(app, flight, plan, spaces) {
   // With the reserves the alternate is counted, too, or a note tells of it.
   const isNeeded = plan.flown.needed !== null;
   const route = routeOf(flight, plan);
   const { alternate } = route;
   // Else it is what opens this.
-  const unchecked = app.room.big ? uncheckedWords(app, flight, plan) : "";
+  const unchecked = app.room.big
+    ? uncheckedWords(app, flight, plan, spaces)
+    : "";
   const isWindy = app.flightState(flight.id).air !== null;
   const isWindyNext = hasWindWords(app, flight);
   const left = [
@@ -1493,6 +1552,11 @@ function limitsWords(app, flight, plan) {
     // What the drawing has no room for, see #fit.
     h("p", { class: "reads" }),
     checks,
+    Boolean(spaces?.spaces.length) && [
+      " Airspace by ",
+      away(OPENAIP, "openAIP"),
+      ", without NOTAMs.",
+    ],
     credit,
     // The space is for paper, which has them in one paragraph.
     others && [" ", h("br"), others],

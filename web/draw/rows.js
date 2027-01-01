@@ -20,7 +20,7 @@ import { markWidth, windMark } from "./wind.js";
 import { clock, fuelText, plain, rich, zeros } from "./words.js";
 
 /** How far the words of a row stand from its edge, px. */
-const PAD = 12;
+export const ROW_PAD = 12;
 /** The space between two columns of figures. */
 const COLUMN_GAP = 20;
 /** The space between the wind and the flight's clock, px. */
@@ -77,8 +77,12 @@ export function rowColumns(width, { size, small }, unit, scene, lists) {
     scene.windOf === null
       ? 0
       : widest([...all.map((choice) => markWidth(choice, size)), LEAST_MARK]);
-  const wind = mark && { left: PAD + name + 14, right: PAD + name + 14 + mark };
-  const left = Math.round(wind ? wind.right + WIND_GAP : PAD + name + 18) + 0.5;
+  const wind = mark && {
+    left: ROW_PAD + name + 14,
+    right: ROW_PAD + name + 14 + mark,
+  };
+  const left =
+    Math.round(wind ? wind.right + WIND_GAP : ROW_PAD + name + 18) + 0.5;
 
   const last = widest([
     widthOf("planned", small),
@@ -91,7 +95,7 @@ export function rowColumns(width, { size, small }, unit, scene, lists) {
   const times = all.map((choice) => large(timeText(scene, choice), true));
   const beside =
     last + widest([...trips, widthOf("Trip fuel", small)]) + 2 * COLUMN_GAP;
-  const figures = widest(times) + beside + PAD + 24;
+  const figures = widest(times) + beside + ROW_PAD + 24;
 
   // Facts are a second line below the figures. A warning has a column of
   // its own beside them, so that each row stays one line to compare.
@@ -112,7 +116,7 @@ export function rowColumns(width, { size, small }, unit, scene, lists) {
     notesBeside,
   );
   const warnings = isApart && widestNote > 0 ? widestNote + COLUMN_GAP : 0;
-  const end = width - PAD - warnings;
+  const end = width - ROW_PAD - warnings;
   const difference = end - costs;
   return {
     left,
@@ -302,13 +306,13 @@ export function rowElements(frame, columns, scene, choice, unit, middle) {
     });
   return [
     text(
-      PAD,
+      ROW_PAD,
       middle + (sub ? -4 : 5),
       cut(choice.name, columns.name + 6, frame.size, true),
       { class: named ? `${main} fd-id` : main },
     ),
     sub &&
-      text(PAD, middle + 13, cut(sub, columns.name + 6, small), {
+      text(ROW_PAD, middle + 13, cut(sub, columns.name + 6, small), {
         class: noted ? "fd-d fd-id" : "fd-d",
         "font-size": small,
       }),
