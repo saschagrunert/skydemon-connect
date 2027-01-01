@@ -245,8 +245,8 @@ NDBs; and from [GeoNames](https://www.geonames.org), the towns. See
   settings and the options.
 - [Troubleshooting](docs/troubleshooting.md): the problems, and what
   each text the app shows means.
-- [The exact rules](docs/rules.md), for the curious and for support,
-  with the thresholds: you don't need them to fly.
+- [The exact rules](docs/rules.md), for the curious and for support: you
+  don't need them to fly.
 - To build it yourself:
   [Development](https://github.com/saschagrunert/skydemon-connect/blob/main/docs/development.md)
   and

@@ -16,154 +16,124 @@ with MSFS; [Log](reference.md#log) says which files to attach when you
 
 ## Common problems
 
-- **I don't see the tray icon:** Windows 11 hides new icons at first.
-  Click ^ at the right of the taskbar; to keep it in view, drag it from
-  there onto the taskbar.
+- **I don't see the tray icon:** Windows 11 hides new icons at first. Click ^
+  at the right of the taskbar, and drag it from there onto the taskbar to keep
+  it in view.
 - **Windows warns of the exe, or it disappeared:** it isn't signed, so
   SmartScreen asks first, and an antivirus may quarantine it, see
   [Windows warnings](install.md#windows-warnings) and
   [Where to put it](install.md#where-to-put-it).
-- **The icon is green, but SkyDemon shows no position:** in SkyDemon,
-  choose **Go Flying → Connect to X-Plane**, on each device. Close any
-  other simulator bridge, so that SkyDemon gets one feed only. A firewall
-  in other security software, e.g. an antivirus suite, may block what
+- **The icon is green, but SkyDemon shows no position:** in SkyDemon, choose
+  **Go Flying → Connect to X-Plane**, on each device, and close any other
+  simulator bridge. A firewall in other security software may block what
   SkyDemonConnect sends: allow `SkyDemonConnect.exe` there. With several
-  addresses in **Tablet address**, this PC gets nothing unless
-  `127.0.0.1` is one of them.
-- **The tablet gets nothing:** it must be on the same network as the PC,
-  not a guest Wi-Fi, and without a VPN in the way. On an iPad or iPhone,
-  SkyDemon needs the local network: in Settings → Privacy & Security →
-  Local Network, turn SkyDemon on. Some routers don't pass broadcasts to
-  Wi-Fi: send to the tablet directly, see
-  [Tablets and phones](../README.md#tablets-and-phones). With a **Tablet
-  address** set, compare it with the one its Wi-Fi settings show now: the
-  router may have given it another.
-- **The G1000, G3000 or G3X Touch doesn't get the route:** if MSFS
-  hasn't restarted since SkyDemonConnect first started, or runs in Safe
-  Mode after a crash, restart it once. A route saved in SkyDemon on this
-  PC loads by itself
+  addresses in **Tablet address**, this PC gets nothing unless `127.0.0.1` is
+  one of them.
+- **The tablet gets nothing:** it must be on the same network as the PC, not a
+  guest Wi-Fi, and without a VPN in the way. On an iPad or iPhone, turn
+  SkyDemon on in Settings → Privacy & Security → Local Network. Some routers
+  don't pass broadcasts to Wi-Fi: send to the tablet directly, see
+  [Tablets and phones](../README.md#tablets-and-phones). Compare a **Tablet
+  address** you set with the one its Wi-Fi settings show now: the router may
+  have given it another.
+- **The G1000, G3000 or G3X Touch doesn't get the route:** if MSFS hasn't
+  restarted since SkyDemonConnect first started, or runs in Safe Mode after a
+  crash, restart it once. A route saved in SkyDemon on this PC loads by itself
   [at its start](routes.md#at-the-routes-start), in an aircraft of
   [Which aircraft get the route?](../README.md#which-aircraft-get-the-route);
   elsewhere, one [saved before the flight](routes.md#saved-before-the-flight)
-  needs a tap on **Load in the G1000** in the EFB app. The tray menu says
-  why the routes don't reach the avionics, and **Open log**'s `route:`
-  lines what happened.
-- **I missed a balloon:** see
-  [Balloons and notices](reference.md#balloons-and-notices); **Open log**
-  has what they told.
-- **I missed the MFD's message:** each shows for up to 12 seconds, at
-  least 6 before the next, also while the display is still off. The tray
-  menu says what became of the route, e.g. `Route: EDDP-EDAC, loaded`,
-  and the EFB app's page **Cockpit** what was set. **Open log** has
-  SkyDemonConnect's side.
-- **The route's points are `VRP01`, `WPT01` and the like:** they get
-  names with an [openAIP key](names.md#names-from-openaip) of your own,
-  in **Settings…**. Without one, only the sim's waypoints, VORs and NDBs,
-  towns and your own user waypoints have names.
-- **The icon stays grey in a flight:** grey means that it waits for
-  MSFS 2024, which isn't running, still loads or is in its menu. Once the
-  flight runs it turns green by itself; if not, see **Open log**.
+  needs a tap on **Load in the G1000** in the EFB app. The tray menu says why
+  the routes don't reach the avionics.
+- **I missed a balloon or the MFD's message:** **Open log** has what the
+  balloons told, see
+  [Balloons and notices](reference.md#balloons-and-notices). The tray menu
+  says what became of the route, and the EFB app's page **Cockpit** what was
+  set.
+- **The route's points are `VRP01`, `WPT01` and the like:** they get names
+  with an [openAIP key](names.md#names-from-openaip) of your own, in
+  **Settings…**.
+- **The icon stays grey in a flight:** it waits for MSFS 2024, and turns green
+  by itself once the flight runs. If not, see **Open log**.
 - **The icon is red, with a cross:** hover over it for the problem, see
   [the tray icon and menu](#in-the-tray-icon-and-menu).
-- **The cockpit, or one radio, wasn't set:** the EFB app's page
-  **Cockpit** says why: the step it still waits for, e.g. the avionics
-  to turn on; in amber what the aircraft didn't take, to set yourself;
-  and, all of it below **All it set, and why**, what it didn't set,
-  e.g. as MSFS's data of the field has no such frequency. By itself it
-  sets up once a flight, on the ground at the route's start, see [When
-  it sets up](cockpit-setup.md#when-it-sets-up), with the
-  [switch](cockpit-setup.md#the-switch) on; to have it done again,
-  stand still and tap **Set up the cockpit now**. What is set, and
-  when not: [What it sets](cockpit-setup.md#what-it-sets).
-- **The cockpit was set up wrongly:** the EFB app's page **Cockpit**
-  says what was set and from where: set it yourself, and report it; the
-  [switch](cockpit-setup.md#the-switch) there turns the set-up off.
+- **The cockpit, or one radio, wasn't set:** the EFB app's page **Cockpit**
+  says why: the step it still waits for, in amber what the aircraft didn't
+  take, and below **All it set, and why** what it didn't set. By itself it
+  sets up once a flight, on the ground at the route's start, with the
+  [switch](cockpit-setup.md#the-switch) on, see
+  [When it sets up](cockpit-setup.md#when-it-sets-up). To have it done again,
+  stand still and tap **Set up the cockpit now**.
+- **The cockpit was set up wrongly:** the same page says what was set and from
+  where: set it yourself, and report it.
 
 ## By feature
 
-- **The EFB app isn't there:** if MSFS hasn't restarted since
-  SkyDemonConnect first started, restart it once. On the EFB it is the
-  app **SkyDemonConnect**, in every aircraft; with SkyDemon routes off it
-  isn't installed. In Safe Mode, which MSFS offers after a crash, MSFS
-  loads no add-ons: quit it and start it normally. See
-  [The EFB app](efb.md#the-efb-app).
-- **The EFB page doesn't open as MSFS starts:** with **Open the EFB page
-  when MSFS starts** ticked in **Settings…**, it comes only as MSFS
-  starts: not again once you closed it, nor where SkyDemonConnect started
-  minutes after MSFS. Click **Open the EFB page in a window** in the tray
-  menu. If it never comes, the log's `window:` lines say why.
-- **The wrong route of a plan with several landings:** the tray menu
-  says which is handed out; pick another one there, under **Route for the
-  avionics**, or on the EFB app's page **Plan**, with **Use this route**,
-  see [Routes with several landings](routes.md#routes-with-several-landings).
-- **The GTN doesn't list SKYDEMON, importing it fails, or points show
-  as `USRnnn`:** see [the TDS GTNXi](avionics.md#the-tds-gtnxi).
-- **Load fuel and payload did nothing, or loaded `by total`:** some
-  aircraft keep their own, e.g. on their own tablet: load it there. With
-  MSFS 2024's modular fuel system the fuel goes in by total, but for a
-  SkyDemon aircraft made with
-  [Create SkyDemon aircraft](efb.md#create-skydemon-aircraft). See
-  [Fuel and payload](efb.md#fuel-and-payload).
-- **An update doesn't install:** it installs only while MSFS isn't
-  running; see
-  [When an update doesn't work](reference.md#when-an-update-doesnt-work).
+- **The EFB app isn't there:** on the EFB it is the app **SkyDemonConnect**,
+  in every aircraft, but not with SkyDemon routes off. Restart MSFS once if it
+  hasn't since SkyDemonConnect first started. In Safe Mode, which MSFS offers
+  after a crash, it loads no add-ons: quit it and start it normally.
+- **The EFB page doesn't open as MSFS starts:** with **Open the EFB page when
+  MSFS starts** ticked in **Settings…**, it comes only as MSFS starts. Click
+  **Open the EFB page in a window** in the tray menu. If it never comes, the
+  log's `window:` lines say why.
+- **The wrong route of a plan with several landings:** pick another one in the
+  tray menu, under **Route for the avionics**, or on the EFB app's page
+  **Plan**, see
+  [Routes with several landings](routes.md#routes-with-several-landings).
+- **The GTN doesn't list SKYDEMON, importing it fails, or points show as
+  `USRnnn`:** see [the TDS GTNXi](avionics.md#the-tds-gtnxi).
+- **Load fuel and payload did nothing, or loaded `by total`:** some aircraft
+  keep their own, e.g. on their own tablet: load it there. With MSFS 2024's
+  modular fuel system the fuel goes in by total, but for a SkyDemon aircraft
+  made with [Create SkyDemon aircraft](efb.md#create-skydemon-aircraft).
+- **An update doesn't install:** it installs only while MSFS isn't running,
+  see [When an update doesn't work](reference.md#when-an-update-doesnt-work).
 - **SkyDemon shows no METARs, or no traffic symbols:** choose **GDL90
-  Compatible** in SkyDemon's **Go Flying**, and for the METARs turn on
-  the bulletins, see [Weather](reference.md#weather); why an airport
-  nearby has none is in the log's `gdl90: weather: lookups:` line, see
+  Compatible** in SkyDemon's **Go Flying**, and for the METARs turn on the
+  bulletins, see [Weather](reference.md#weather). Why an airport nearby has
+  none is in the log's `gdl90: weather: lookups:` line, see
   [the log, line by line](rules.md#the-log-line-by-line).
-- **A SimBrief plan doesn't come in by itself:** check in **Settings…**
-  that your **SimBrief user** is set and **Import new SimBrief plans**
-  ticked. In flight it waits, and after errors it can take an hour. One
-  you made from your SkyDemon route, or before you last saved a route in
-  SkyDemon, stays in SimBrief, and one from another airport than you
-  stand at in MSFS waits: the log's `simbrief: new plan` lines say so.
-  **Import latest SimBrief plan** brings it in, see
+- **A SimBrief plan doesn't come in by itself:** check in **Settings…** that
+  your **SimBrief user** is set and **Import new SimBrief plans** ticked. In
+  flight it waits, and after errors it can take an hour. Some plans are left
+  out, as the log's `simbrief: new plan` lines say. **Import latest SimBrief
+  plan** brings it in, see
   [New plans by themselves](simbrief.md#new-plans-by-themselves).
-- **The map still jumps:** another simulator bridge still runs, or the
-  tablet gets the positions twice, see
+- **The map still jumps:** another simulator bridge still runs, or the tablet
+  gets the positions twice, see
   [Sending to a tablet](reference.md#sending-to-a-tablet).
-- **MSFS starts it, but it doesn't run:** e.g. with the exe still in the
-  zip or another copy still running, it writes why to
-  `SkyDemonConnect.other.log` where the [log](reference.md#log) goes.
-  For another copy, quit it (its tray icon, or its console window), then
-  start MSFS again.
+- **MSFS starts it, but it doesn't run:** it writes why to
+  `SkyDemonConnect.other.log` where the [log](reference.md#log) goes, e.g.
+  that another copy runs: quit that, then start MSFS again.
   [Why](rules.md#the-tray-and-the-log)
 
 ## The message list
 
-Each text the app shows, quoted only here, a long one cut with `…`: what
-it means, what to do, and Why, a link to its rule. The MFD (on the G3000
-the GTC, on the G3X Touch its display) shows its texts after
-`SkyDemonConnect: `, with the route's name, e.g. `EDDP-EDAC`.
+The texts the app shows, quoted only here, a long one cut with `…`: what each
+means, what to do, and Why, a link to its rule. A text that isn't here needs
+nothing done, or says itself what to do. The MFD (on the G3000 the GTC, on the
+G3X Touch its display) shows its texts after `SkyDemonConnect: `, with the
+route's name, e.g. `EDDP-EDAC`.
 
 ### On the MFD
 
 With the EFB app's words in brackets, where they differ.
-
-- `EDDP-EDAC loaded` (EFB: `The G1000: EDDP-EDAC loaded`, and, e.g.
-  while it loads, `The G1000 loads SkyDemon's routes in this aircraft`),
-  `SkyDemonConnect is back: SkyDemon routes load again`
-
-  Nothing to do.
 
 - **LOAD** or **KEEP** (EFB:
   `The G1000 asks whether to load EDDP-EDAC: answer LOAD or KEEP on the MFD`,
   `EDDP-EDAC not loaded yet: first answer the G1000's own question on the MFD`,
   `EDDP-EDAC not loaded: you chose KEEP or closed the question. To load it, tap Load in the G1000`)
 
-  **LOAD** replaces the flight plan, **KEEP** leaves it. After **KEEP**,
-  tap **Load in the G1000** in the EFB app to load it after all, or get
-  to its start before you have flown to be asked again. If you closed
-  the G1000's question with CLR, it loads there by itself, without
-  asking. [Why](rules.md#the-avionics)
+  **LOAD** replaces the flight plan, **KEEP** leaves it. After **KEEP**, tap
+  **Load in the G1000** in the EFB app to load it after all. If you closed the
+  G1000's question with CLR, it loads there by itself.
+  [Why](rules.md#the-avionics)
 
 - `EDDP-EDAC loaded; 2 points not found yet, retrying`
 
-  MSFS still loads its data: at the route's start it loads again once
-  they are found. Without `retrying` it doesn't, e.g. as the aircraft
-  moved off first: tap **Load again in the G1000** on the EFB app's
-  page **Cockpit**. [Why](rules.md#points-matched-to-the-sims)
+  MSFS still loads its data, and the route loads again once they are found.
+  Without `retrying` it doesn't: tap **Load again in the G1000** on the EFB
+  app's page **Cockpit**. [Why](rules.md#points-matched-to-the-sims)
 
 - `EDDP-EDAC loaded without 3 altitudes`
 
@@ -181,9 +151,8 @@ With the EFB app's words in brackets, where they differ.
 - EFB:
   `EDDP-EDAC no longer loaded: the G3000 emptied its flight plan as its power went off. To load it, tap Load in the G3000`
 
-  Do so once the avionics are on again, or get to the route's start
-  before you have flown: it loads there by itself.
-  [Why](rules.md#the-avionics)
+  Do so once the avionics are on again, or get to the route's start before you
+  have flown. [Why](rules.md#the-avionics)
 
 - `No route for this flight: EDDP-EDAC starts 42 NM away` (EFB:
   `No route for this flight: your newest, EDDP-EDAC, starts 42 NM away`,
@@ -201,10 +170,10 @@ With the EFB app's words in brackets, where they differ.
 - EFB:
   `EDDP-EDAC ends here. To fly it from here, reverse it in SkyDemon and save it`
 
-  You are at the route's destination, not its start: do so, or plan the
-  next route. In amber, you saved it for this flight, so start and
-  destination may be swapped. To load it all the same, tap **Send to
-  avionics** or **Load in the G1000**. [Why](rules.md#which-route-counts)
+  You are at its destination, not its start: do so, or plan the next route. In
+  amber, start and destination may be swapped. To load it all the same, tap
+  **Send to avionics** or **Load in the G1000**.
+  [Why](rules.md#which-route-counts)
 
 - `EDDP-EDAC flown. Next: save a route in SkyDemon` (EFB:
   `EDDP-EDAC flown. For the next flight, save its route in SkyDemon`)
@@ -226,11 +195,8 @@ With the EFB app's words in brackets, where they differ.
 - `EDDP-EDAC not offered: tap Send to avionics in the EFB` (EFB:
   `EDDP-EDAC not offered (…): tap Send to avionics`)
 
-  The plugin can't ask in these avionics: saving it again doesn't help.
-  Not tapped, a route saved in flight loads by itself once you shut down
-  at its start, unless you changed the flight plan or it came with
-  **Send to avionics**: then tap it again.
-  [Why](rules.md#the-avionics)
+  Do so: the plugin can't ask in these avionics, and saving the route again
+  doesn't help. [Why](rules.md#the-avionics)
 
 - `EDDP-EDAC has too many points for the G1000` (EFB:
   `EDDP-EDAC not loaded: too many points for the G1000. Split it in SkyDemon`)
@@ -251,11 +217,8 @@ With the EFB app's words in brackets, where they differ.
   `This aircraft didn't take all of the cockpit set-up`, `Cockpit set 14:32Z`,
   `Cockpit set-up 14:32Z`, `Set by hand, not taken by this aircraft:`)
 
-  The aircraft didn't take those, also when set again: set them
-  yourself. From the takeoff on only the line's mark is amber, and five
-  minutes after you could first see it, the line says what became of the
-  route again. The EFB app's page **Cockpit** goes on saying which and
-  why, e.g.
+  Set those yourself: the aircraft didn't take them, also when set again. The
+  EFB app's page **Cockpit** says which and why, e.g.
   `COM1 went back to 124.850 after it was set, also when set again: the aircraft's radio keeps its own`,
   `…, not set again: the avionics' power is off or just came`.
   [Why](rules.md#when-the-cockpit-is-set-up)
@@ -269,8 +232,7 @@ With the EFB app's words in brackets, where they differ.
 - `Cockpit set: …; not taken: XPDR` (EFB:
   `Transponder 7000 not taken by this aircraft`)
 
-  Some add-ons' transponders take no code from outside: dial it in. The
-  MFD names it only where all else fits.
+  Dial it in: some add-ons' transponders take no code from outside.
   [Why](rules.md#the-transponder)
 
 - `Transponder not set: it is set only once, before the first takeoff`,
@@ -291,13 +253,10 @@ With the EFB app's words in brackets, where they differ.
   `Cockpit set again 14:40Z (the route changed)`,
   `Cockpit set again 14:40Z (changed in the sim)`)
 
-  The route was saved again, or another from there loaded or sent: what
-  it changed is set again, what you changed stays, and so does what the
-  route has none of now, as **All it set, and why** says, e.g.
-  `ALT 4500 stays: no altitude on the route now`: set it yourself. The
-  EFB app's page marks each value set again with `changed`, and lists
-  what was set the first time below `Set before:`.
-  [Why](rules.md#when-the-cockpit-is-set-up)
+  The route was saved again, or another from there loaded or sent: what it
+  changed is set again, what you changed stays. What the route has none of now
+  stays too, e.g. `ALT 4500 stays: no altitude on the route now`: set it
+  yourself. [Why](rules.md#when-the-cockpit-is-set-up)
 
 - `Arrival EDDP: STBY APP 120.855, ATIS 126.405, QNH 1012` (EFB:
   `Arrival EDDP: COM1 standby Approach 120.855, COM2 standby arrival ATIS 126.405, QNH 1012`),
@@ -313,9 +272,10 @@ With the EFB app's words in brackets, where they differ.
   `Next call: TWR 118.300; not taken: COM1 STBY` (EFB:
   `Next call: COM1 standby Tower 118.300 not taken by this aircraft`)
 
-  Flip-flop when it is time; tune one not taken yourself. To have none
-  set, turn off **Next frequency on standby** below the last line of the
-  EFB app's page **Cockpit**. [Why](rules.md#the-next-call)
+  Flip-flop when it is time; tune one not taken yourself. To have none set,
+  turn off **Next frequency on standby**, a
+  [switch](cockpit-setup.md#the-switch) on the EFB app's page **Cockpit**.
+  [Why](rules.md#the-next-call)
 
 - `Next VOR: STBY RDG 114.70` (EFB: `Next VOR: NAV1 standby 114.70 RDG`), or
   `Next VOR: RDG 114.70; not taken: NAV1 STBY` (EFB:
@@ -332,10 +292,9 @@ With the EFB app's words in brackets, where they differ.
   `NAV1 course 155°, leg to OSMOX: it follows the GPS's legs`
 
   Set as you lined up or were established on final, for **HDG** to fly on
-  straight ahead, and the course for an HSI, from the first leg on to each of
-  the GPS's while the CDI is on GPS; turn one not taken yourself. To have
-  none set, turn off **Heading bug and course** below the last line of the
-  EFB app's page **Cockpit**.
+  straight ahead, and the course for an HSI; turn one not taken yourself. To
+  have none set, turn off **Heading bug and course**, a
+  [switch](cockpit-setup.md#the-switch) on the EFB app's page **Cockpit**.
   [Why](rules.md#the-heading-bug)
 
 - `SkyDemonConnect isn't answering: start it, and tick Start with MSFS`
@@ -388,27 +347,9 @@ With the EFB app's words in brackets, where they differ.
 
 ### On the EFB app's page
 
-Its status line, pages and own notifications; SkyDemonConnect's notices
-it shows too are under [balloons](#in-balloons-and-the-trays-boxes). Left
-out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`,
-`Nothing else known` and `Tap a point for its details, a frequency to tune it`.
+Its status line, pages and own notifications; SkyDemonConnect's notices it
+shows too are under [balloons](#in-balloons-and-the-trays-boxes).
 [Its window in the browser](#in-the-efb-pages-window) has its own.
-
-- `Flight started: asking SkyDemonConnect for the route`,
-  `Not sent yet: waiting for the aircraft's position`,
-  `Not sent yet: waiting to see whether the avionics load it by themselves`,
-  `Sending to the avionics…`, `Being created on the PC`,
-  `Being loaded again, as changed in SkyDemon`,
-  `Importing your latest SimBrief plan on the PC…`,
-  `Replacing it with SimBrief's plan on the PC…`, `Keeping yours…`,
-  `Opening it in SkyDemon on the PC…`,
-  `Cockpit set-up waits for the avionics' power to last`,
-  `Cockpit set-up started: the avionics' power lasted, setting up`,
-  `Cockpit set-up waits for the avionics' power, to set again what the route changed`,
-  `Cockpit set-up started, to set again what the route changed`,
-  `Cockpit set-up has yet to load the fuel and payload`
-
-  Under way: the line then says how it went.
 
 - `Turn on the battery`, `Turn on the avionics or start the engine`,
   `Turn on the avionics`, `Stop to have the cockpit set` or `Go to EDDP`
@@ -416,8 +357,9 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   while the line tells something more urgent, the card with the steps has
   also `Now turn on the avionics` and `Stop the aircraft`
 
-  The next step to a set cockpit: do so, and the cockpit is set by
-  itself; the avionics may wait until the engine runs. [Why](rules.md#when-the-cockpit-is-set-up)
+  The next step to a set cockpit: do so, and the cockpit is set by itself. The
+  avionics may wait until the engine runs.
+  [Why](rules.md#when-the-cockpit-is-set-up)
 
 - `Set the parking brake too, before the engine start: the fuel and payload load then`
 
@@ -434,19 +376,9 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   `Fuel and payload loaded in 3 seconds`,
   `Loading the fuel and payload`
 
-  You set the cockpit with a tap after the landing, with the engine
-  running: turn on the battery and the avionics, and they are loaded.
+  Turn on the battery and the avionics, and they are loaded: you set the
+  cockpit with a tap after the landing, with the engine running.
   [Why](rules.md#when-the-cockpit-is-set-up)
-
-- `Avionics are starting`, `Cockpit set in 3 seconds`,
-  `Setting the cockpit`; `Will be set`, `Will be set for EDDP`,
-  `Will be set again`,
-  `Also the COM radios for EDDP and the NAV radios for the route`,
-  `The QNH and the COM radios`, `Will be loaded with the cockpit set-up`,
-  `Not set yet`
-
-  Nothing to do: the page then says `Route loaded, cockpit set 14:32Z`,
-  `Loaded with the cockpit set-up`.
 
 - `Payload loaded with the cockpit set-up, the fuel aboard stays`,
   `The payload will be loaded with the cockpit set-up, the fuel aboard stays`,
@@ -457,11 +389,6 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   At a stop with that [switch](cockpit-setup.md#the-switch) off, the fuel is
   left to you: tap **Load fuel and payload** for the fuel planned.
   [Why](rules.md#fuel-and-payload)
-
-- `Cockpit set 14:32Z, avionics off`, before the flight
-
-  Nothing to do: what was set stays, and nothing is set twice. Once the
-  avionics are on, the page says again that the route is loaded.
 
 - `On already? Then this aircraft doesn't tell the app that it has power, so the app can't set the cockpit: set it by hand`
 
@@ -478,15 +405,15 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   status line before the engine start
   `Balance: 4 mm too far aft at worst, by tank`
 
-  Used in another order than all alike, the tanks take the aircraft out of
-  its limits: choose the first one by that, or load otherwise.
+  Used in another order than all alike, the tanks take the aircraft out of its
+  limits: choose the first one by that, or load otherwise.
 
 - `With less than 96 L left`, `Too far aft`; in the status line before the
   engine start `Balance: too far aft with less than 96 L left`
 
-  You land within the limits as planned. Don't fly on with less fuel than
+  You land within the limits as planned: don't fly on with less fuel than
   that. With `96 L usable left` add the unusable fuel to compare it with the
-  pilot log and the fuel on board, which include it.
+  pilot log and the fuel on board.
 
 - `Arms and limits as SkyDemon has them, the fuel taken from all tanks alike, in still air.`,
   `Arms across the aircraft aren't checked.`
@@ -507,8 +434,8 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
 
 - `The aircraft differs from SkyDemon's`
 
-  Tap it: the seats, tanks or weights of the two aircraft differ, e.g. a
-  profile made for another variant. Check the load.
+  Tap it, and check the load: the seats, tanks or weights of the two aircraft
+  differ, e.g. a profile made for another variant.
   [Why](rules.md#fuel-and-payload)
 
 - `No SkyDemon route on this PC yet: save one in SkyDemon on the PC`,
@@ -528,27 +455,14 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   Tap **Send to avionics**, or keep the flight plan.
   [Why](rules.md#loading-and-sending)
 
-- `Next route ready: it is sent once you shut down at its start. To fly it now, tap Send to avionics`
-
-  Nothing to do: the pilot log stays with the route you fly until you land.
-  [Why](rules.md#which-route-counts)
-
 - `No route for this flight: your newest, EDDP-EDAC, starts near here, but this flight began elsewhere. To use it, tap Load in the G1000`
 
   Do so, or park there and shut down. [Why](rules.md#which-route-counts)
 
-- `Fuel on board 10.0 gal`, `Weight now 871 kg`, `of 1,111 kg`; in place of
-  the route's name `EDDS (no route)`, `EDDS → EDMA (no route)`,
-  `EDDS → no airport (no route)`
-
-  Nothing to do: no route counts for the flight.
-  [Why](rules.md#which-route-counts)
-
 - `Asking the G1000 to load EDDP-EDAC…`,
   `Asking the G1000 to set up the cockpit…`
 
-  It does within a few seconds, and the page says so. If nothing
-  comes, tap again.
+  It does within a few seconds. If nothing comes, tap again.
 
 - `The G1000 wasn't asked to load EDDP-EDAC (…)`,
   `The G1000 wasn't asked to set up the cockpit (…)`, e.g.
@@ -556,10 +470,6 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   `another route is the newest by now: tap again`
 
   Tap again, once the avionics are on.
-
-- `Handed to the avionics at 14:05Z`
-
-  Check the flight plan.
 
 - `Handed to SkyDemon on the PC: its window may be behind MSFS.`
 
@@ -584,10 +494,9 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   `Save its route in SkyDemon, or turn the avionics off and on`, with them
   off `Save its route in SkyDemon, or turn the avionics on`
 
-  You landed and shut down, and no next route starts there, or you
-  answered it with **KEEP**: your radios and the altimeter stay as they
-  are until you do either or tap **Set up the cockpit now**, see
-  [Without a route](cockpit-setup.md#without-a-route).
+  Do either, or tap **Set up the cockpit now**: you landed and shut down, and
+  no next route starts there. Until then your radios and the altimeter stay as
+  they are, see [Without a route](cockpit-setup.md#without-a-route).
   [Why](rules.md#when-the-cockpit-is-set-up)
 
 - `Cockpit not set up: …`, `Not loaded by the cockpit set-up: …`, e.g.
@@ -604,34 +513,22 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
 - `Not loaded by the cockpit set-up: Leipzig - Leipzig starts near where the aircraft took off. Tap Set up the cockpit now to set it up`,
   `Cockpit left as it is: Leipzig - Leipzig starts near where the aircraft took off. Tap Set up the cockpit now to set it up` (route plugin's: after `The G1000: `)
 
-  Back where it took off, e.g. after circuits: tap **Set up the cockpit
-  now** to set it up. Taxiing and in flight, where the page can't have
-  that button, the text ends before it.
+  Back where it took off, e.g. after circuits: tap **Set up the cockpit now**,
+  which the page has once you stand.
   [Why](rules.md#when-the-cockpit-is-set-up)
 
 - `Cockpit not set up: no airport where the aircraft stands`,
   `Cockpit not set up: the sim didn't answer the search for an airport`,
   ending `not asked again after 3 tries`
 
-  No route counts, and MSFS has no airport within 5 NM, or didn't
-  answer. [Why](rules.md#when-the-cockpit-is-set-up)
-
-- `Cockpit set 14:32Z`, and below **All it set, and why**
-  `For EDDS, without a route: your newest route starts 120 NM away`,
-  `For EDDS, without a route: no SkyDemon route on this PC`,
-  `For EDDS, without a route: after the landing, the avionics on again`,
-  `For EDDS, without a route: set up anew with a tap` or, with a route too,
-  `… set up with a tap at 14:32:10Z`
-
-  No route counts, or you tapped away from its start: the airport was
-  set up, see [Without a route](cockpit-setup.md#without-a-route).
-  [Why](rules.md#when-the-cockpit-is-set-up)
+  Set it yourself: no route counts, and MSFS has no airport within 5 NM, or
+  didn't answer. [Why](rules.md#when-the-cockpit-is-set-up)
 
 - `Cockpit set 14:32Z, for the route before`
 
-  Another route came since, e.g. loaded in flight: the cockpit wasn't set
-  for it. It is at that route's start, or with a tap on **Set up the
-  cockpit now** once there. [Why](rules.md#when-the-cockpit-is-set-up)
+  Another route came since: the cockpit is set for it at that route's start,
+  or with a tap on **Set up the cockpit now** once there.
+  [Why](rules.md#when-the-cockpit-is-set-up)
 
 - `Cockpit not set up anew: …`, after a tap (on the MFD too, there also
   `Cockpit not set up: taxiing`), `Cockpit not set up (MSFS didn't answer)`,
@@ -646,10 +543,8 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   `Cockpit set-up aborted: the flight was left before it read back`,
   with `it set nothing, so it tries again`
 
-  Where another route came, none was saved any more or SkyDemon routes
-  are off, it sets up once the route is the newest again; where a route
-  plugin loads the routes, that sets up; one that set nothing tries
-  again; else set it yourself.
+  It sets up once the route is the newest again; one that set nothing tries
+  again by itself; else set it yourself.
   [Why](rules.md#when-the-cockpit-is-set-up)
 
 - `Cockpit set-up is off`, `Not loaded by the cockpit set-up`,
@@ -667,23 +562,15 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   `The cockpit set-up won't load them: the engines run` or
   `Not the fuel and payload: the engines run`
 
-  Set the parking brake, which loads them while the engines are off, tap
-  **Load fuel and payload**, stop the engines before the set-up, load a
-  route you kept out of the avionics, keep the aircraft's, or let the
-  set-up load them, with
-  [their switch](cockpit-setup.md#the-switch) on.
-  [Why](rules.md#fuel-and-payload)
+  Tap **Load fuel and payload**, or keep the aircraft's. The set-up loads them
+  only with [their switch](cockpit-setup.md#the-switch) on, the engines off
+  and the parking brake set. [Why](rules.md#fuel-and-payload)
 
 - `Not set: … fuel and payload (none in the route)`, or only
   `fuel (none in the route)` or `payload (none in the route)`
 
   The route's weight and balance is 0 in SkyDemon, so the aircraft keeps
   its own. Fill it in there and save the route, or set them yourself.
-  [Why](rules.md#fuel-and-payload)
-
-- `Fuel and payload loaded again at 14:40Z, changed in SkyDemon: fuel 140.0 L (37.0 gal); payload on 3 stations`
-
-  The route was saved again with another load before the flight.
   [Why](rules.md#fuel-and-payload)
 
 - `Fuel and payload only partly loaded again at …`,
@@ -705,11 +592,11 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
 - `Less than 45 min of usable fuel left at EDFE`,
   `No usable fuel left at EDFE` (notification: the same, once a flight each)
 
-  With the wind now you reach the destination, or the alternate, with too
-  little: land on the way for fuel, or burn less. The minutes are your
-  aircraft's holding time and final reserve in SkyDemon, at least 30. On the
-  page **Plan**, and before the engine start, it is as planned: take more
-  fuel. [Why](rules.md#the-pilot-log)
+  Land on the way for fuel, or burn less: with the wind now you reach the
+  destination, or the alternate, with too little. On the page **Plan**, and
+  before the engine start, it is as planned: take more fuel. The minutes are
+  your aircraft's holding time and final reserve in SkyDemon, at least 30.
+  [Why](rules.md#the-pilot-log)
 
 - `EDKB runway 29: 90 m too short`, `EDKB runway 29: tight, 70 m left`, in
   the status line before the engine start
@@ -726,11 +613,9 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
 
 - `Change tanks: left 11.0, right 15.5 gal`
 
-  The tank in use holds half an hour's fuel less than the other: turn the
-  fuel selector to the fuller one. If it never comes in an aircraft
-  without a setting for both, send the [log](reference.md#log): its line
-  `… fuel: in 60 s: FUEL LEFT …` says what MSFS told of the tanks.
-  [Why](rules.md#the-pilot-log)
+  Turn the fuel selector to the fuller one: the tank in use holds half an
+  hour's fuel less. If it never comes in an aircraft without a setting for
+  both, send the [log](reference.md#log). [Why](rules.md#the-pilot-log)
 
 - `Fuel 80.0 L, planned 120.0 L`, `Payload 160 kg, planned 240 kg`
   (notification: `Before takeoff: …`)
@@ -758,10 +643,9 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
 - `SkyDemon isn't connected: Go Flying, Connect to X-Plane`,
   `SkyDemon isn't connected: Go Flying, GDL90 Compatible`
 
-  SkyDemon runs on this PC, but gets no position: connect it as the line
-  says, the way it was connected last, and the line goes within seconds.
-  Leave it if you fly with SkyDemon on a tablet: it goes with the takeoff
-  and stays away until you connect SkyDemon on this PC again.
+  SkyDemon runs on this PC, but gets no position: connect it as the line says.
+  Leave it if you fly with SkyDemon on a tablet: it goes with the takeoff, and
+  stays away until you connect SkyDemon on this PC again.
   [Why](rules.md#the-efb-apps-page)
 
 - `Fuel and payload can only be loaded on the ground`,
@@ -795,15 +679,15 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   `COM1 standby 118.755 not taken: tune it on the radio`,
   `This aircraft has no COM1`; for an ATIS `COM2 …`, for a VOR `NAV1 …`
 
-  COM1 or NAV1 has it on standby, or COM2 or NAV2 as the active one. Flip-flop
-  when it is time; tune one not taken, or changed, yourself.
+  Where the frequency is, `1` for COM1 or NAV1, `2` for COM2 or NAV2.
+  Flip-flop when it is time; tune one not taken, or changed, yourself.
   [Why](rules.md#the-pilot-log)
 
 - `Wind favours RWY 26: ↓ 9 → 4 kt, 1,400 m asphalt`, below the
   METAR of the field you land at
 
-  Worked out of that METAR and MSFS's runways; the ATIS or the tower may
-  have another one in use. [Why](rules.md#the-pilot-log)
+  Worked out of that METAR: the ATIS or the tower may have another one in use.
+  [Why](rules.md#the-pilot-log)
 
 - `FIS 126.950`, below the log `FIS: Muenchen Information`
 
@@ -824,28 +708,26 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
 
 - No `Approach` and its stars above the landing's
 
-  It couldn't be told: straight only below 200 ft, not seen whole, or to no
-  runway MSFS knows. The log's `approach to RWY …` says what was seen of it,
-  e.g. the needles of an ILS.
+  It couldn't be told, e.g. straight only below 200 ft. The log's
+  `approach to RWY …` says what was seen of it.
   [How it is told](rules.md#the-stars)
 
 - No `Takeoff` and its stars above the approach's
 
-  It couldn't be told: from no runway MSFS knows, in a helicopter or a glider,
-  or with a slew. The log's `takeoff: …` says what was seen of it.
+  It couldn't be told, e.g. in a helicopter or from no runway MSFS knows. The
+  log's `takeoff: …` says what was seen of it.
   [What costs a star](rules.md#the-stars)
 
 - `Straight` for the takeoff, without `on speed` and `handbook …`
 
-  SkyDemonConnect has no speed to rotate at from your aircraft's handbook, or
-  none with the flaps as you had them or above its last weight: yours are shown,
-  but cost no star. [Which it has](distances.md#the-handbooks)
+  SkyDemonConnect has no speed of your aircraft's handbook for it: yours are
+  shown, but cost no star. [Which it has](distances.md#the-handbooks)
 
 - `Rotated 12 kt early`, though you rotated on speed
 
   It is told by the nose coming up by 2°, as MSFS doesn't say it. The log's
-  `takeoff: …` has the nose and the airspeed of the last seconds before the
-  lift-off. [What costs a star](rules.md#the-stars)
+  `takeoff: …` has the last seconds before the lift-off.
+  [What costs a star](rules.md#the-stars)
 
 - `By eye, …` or `GPS approach 26, …`, though you flew an ILS
 
@@ -857,14 +739,12 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
 - A landing without its runway and `280 m past the threshold`
 
   MSFS noted no place for it, or none on a runway it knows, e.g. as add-on
-  scenery has another: the log's `touchdown: …` says which.
-  [Why](rules.md#the-flight-summed-up)
+  scenery has another. [Why](rules.md#the-flight-summed-up)
 
 - `Soft, well left of centre`, though you were on the centre line
 
-  Add-on scenery draws the runway beside where MSFS's data has it: each landing
-  there is as far off. The log's `touchdown: …` says how far, and how wide the
-  runway is.
+  Add-on scenery draws the runway beside where MSFS's data has it: each
+  landing there is as far off. The log's `touchdown: …` says how far.
   [What costs a star](rules.md#the-stars)
 
 - The landing has another rate than the log's last `touchdown: …`
@@ -882,9 +762,8 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
 
 - `Needs 150 ft/min to 1,400 ft at EDFE`, on the final approach
 
-  The avionics don't tell that you are past the final approach fix, e.g.
-  vectored without activating the leg to it: fly the glidepath, not this
-  rate. From the fix on it says e.g. `3.0° takes 640 ft/min`.
+  Fly the glidepath, not this rate: the avionics don't tell that you are past
+  the final approach fix, e.g. vectored without activating the leg to it.
   [Why](efb.md#the-trip-from-the-side)
 
 - `What the tanks lost: the fuel flow says 32.3 L (8.5 gal)`,
@@ -902,10 +781,8 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   `You flew about as with Fast, planned with Normal. …`
 
   Your burn fits another of the aircraft's cruise profiles: pick that one in
-  SkyDemon next time. Only what `To plan with it, type …` says after it goes
-  into that one, nothing after
-  `Plan with the one flown: its figures fit, nothing to type`.
-  [Why](rules.md#the-flight-summed-up)
+  SkyDemon next time. What `To plan with it, type …` says after it goes into
+  that one. [Why](rules.md#the-flight-summed-up)
 
 - `Hold: time not counted`, `Procedure turn: time not counted`,
   `Vectors: counted as a straight line`, above
@@ -924,12 +801,6 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
 
   Nothing to do where you were cleared for another. Else fly to the next
   point of it in the avionics: the log then has its points again.
-  [Why](efb.md#the-sid-and-the-star-without-the-avionics-plan)
-
-- `With the SimBrief plan's SID and STAR 92 NM`, `SkyDemon's plan 75 NM`
-
-  Nothing to do: the ETAs and the fuel left count the longer way, the fuel
-  planned doesn't.
   [Why](efb.md#the-sid-and-the-star-without-the-avionics-plan)
 
 - `Set the parking brake and stop the engine: the cockpit, fuel and payload are then set`,
@@ -1009,19 +880,15 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
 which is grey while it is an old one, or, of a click, below it, with the
 name of what you clicked:
 
-- `Waiting for the EFB app in MSFS…`, `On its way to MSFS…`
-
-  Nothing to do.
-
 - `Not done: Keep mine. The EFB app in MSFS didn't take your tap, e.g. as the sim is paused, loading or closed. Tap again.`
 
-  Do so once the sim runs. What you clicked won't be done by itself later.
+  Do so once the sim runs: it won't be done by itself later.
   [Why](rules.md#the-efb-apps-page)
 
 - `Not done: Set up the cockpit now. The page changed as you tapped. Look at it again, then tap.`
 
-  Another route came or something else on the page is another now: nothing
-  was done. Click again if you still want it.
+  Another route came, or something else on the page is another now. Click
+  again if you still want it.
 
 - `Not done: File on VATSIM. The page is an old one, as its top says. Tap again once it is back.`
 
@@ -1040,8 +907,8 @@ name of what you clicked:
 
 - `Nothing from the EFB app in MSFS yet. With a flight loaded, the page comes by itself within half a minute. …`
 
-  Start MSFS and load a flight; if the page doesn't come, open the EFB tablet in the cockpit once. The
-  EFB app must be there, see [By feature](#by-feature).
+  Start MSFS and load a flight; if the page doesn't come, open the EFB tablet
+  in the cockpit once. Is the EFB app there? See [By feature](#by-feature).
   [Why](rules.md#the-efb-apps-page)
 
 - `Restart MSFS once: it loads SkyDemonConnect's EFB app only as it starts.`
@@ -1055,8 +922,8 @@ name of what you clicked:
 
 - `The EFB app in MSFS is of another version of SkyDemonConnect, and isn't updated while SkyDemon routes are off: tick them in SkyDemonConnect's Settings, restart it, then MSFS.`
 
-  Do so, or start without `-no-route`; afterwards you may turn them off
-  again. [Why](rules.md#loading-and-sending)
+  Do so; afterwards you may turn them off again.
+  [Why](rules.md#loading-and-sending)
 
 - `The EFB app in MSFS is of another version of SkyDemonConnect: restart MSFS.`
 
@@ -1069,8 +936,8 @@ name of what you clicked:
 
 - `SkyDemonConnect's page doesn't open from another page: type http://localhost:49081/ in the address bar`
 
-  Do so, or open it from the tray menu: a link on a website doesn't open
-  it, so that no website can place its buttons under your click.
+  Do so, or open it from the tray menu: no website shall place its buttons
+  under your click.
 
 - `This page can't be shown. Load it again with F5.`
 
@@ -1084,8 +951,7 @@ a menu line says why the routes don't reach the avionics while it lasts.
 - `Route: EDDP-EDAC, loaded`, `Route: EDDP-EDAC, asks LOAD or KEEP`,
   `Route: EDDP-EDAC, not loaded`
 
-  What the G1000, the G3000 or the G3X Touch did with it: the EFB app
-  says why and what to do.
+  What the avionics did with it: the EFB app says why and what to do.
 
 - `SimConnect.dll not found: keep it next to SkyDemonConnect.exe, as in the zip`
 
@@ -1144,11 +1010,10 @@ a menu line says why the routes don't reach the avionics while it lasts.
   `SkyDemonConnect couldn't install its MSFS plugin: the avionics and the EFB app get no routes. …`),
   `MSFS plugin not installed: no MSFS 2024 found`
 
-  Start MSFS 2024 once as this Windows user and close it again:
-  SkyDemonConnect then installs its plugin. If not, check that you may
-  write to the folder of the log's `route: MSFS plugin:` line (see
-  [Windows warnings](install.md#windows-warnings)), then start
-  SkyDemonConnect again. [Why](rules.md#loading-and-sending)
+  Start MSFS 2024 once as this Windows user and close it again. If that
+  doesn't help, check that you may write to the folder of the log's
+  `route: MSFS plugin:` line, then start SkyDemonConnect again.
+  [Why](rules.md#loading-and-sending)
 
 - `MSFS plugin not installed: another is in its place`
 
@@ -1170,10 +1035,10 @@ a menu line says why the routes don't reach the avionics while it lasts.
   `Route not served: EDDP-EDAC` (the balloon `SkyDemon routes not served`,
   `Another program uses the routes' port, 127.0.0.1:49080, e.g. another copy of SkyDemonConnect of another Windows user, …`)
 
-  Quit another Windows user's SkyDemonConnect, or, where Windows reserves
-  the port (`netsh int ipv4 show excludedportrange protocol=tcp`), run
-  `net stop winnat` and `net start winnat` as administrator. It takes
-  the port once it is free. [Why](rules.md#loading-and-sending)
+  Quit another Windows user's SkyDemonConnect, or, where Windows reserves the
+  port (`netsh int ipv4 show excludedportrange protocol=tcp`), run
+  `net stop winnat` and `net start winnat` as administrator.
+  [Why](rules.md#loading-and-sending)
 
 - `Routes not served: couldn't serve on 127.0.0.1:49080` (the balloon
   `SkyDemon routes aren't served: SkyDemonConnect couldn't serve on 127.0.0.1:49080, so the avionics and the EFB app get nothing from it. See Open log in the tray menu.`)
@@ -1213,9 +1078,9 @@ The EFB app shows most of them too.
 
 - `Couldn't read the key of SkyDemonConnect's MSFS plugin: …`
 
-  Restart MSFS if the avionics or the EFB app don't take the routes. If
-  it comes back, something holds the plugin's files, e.g. a virus
-  scanner: see **Open log**. [Why](rules.md#loading-and-sending)
+  Restart MSFS if the avionics or the EFB app don't take the routes. If it
+  comes back, something holds the plugin's files, e.g. a virus scanner.
+  [Why](rules.md#loading-and-sending)
 
 - `Restart MSFS once, for the route plugin and the EFB app. In SkyDemon: …`
 
@@ -1325,10 +1190,8 @@ The EFB app shows most of them too.
   `The alternate EDDL is left out: no valid position.`,
   `It is now the route the avionics and the EFB app get.`
 
-  Open it in SkyDemon and check what it names. The EFB app's page **Plan**
-  shows the fuel, the alternate and
-  [the SID and the STAR](simbrief.md#the-sid-and-the-star) with the route, so
-  its text has only what to check. [Why](rules.md#simbriefs-import)
+  Open it in SkyDemon and check what it names.
+  [Why](rules.md#simbriefs-import)
 
 - `SimBrief's changes of altitude are left out, as it isn't clear where on the way one is (NVO): set them in SkyDemon.`,
   or as `one can't be read (…)`,
@@ -1336,13 +1199,11 @@ The EFB app shows most of them too.
   `its route and its step climbs have different ones` or
   `its navlog is at other altitudes`
 
-  The route is at the plan's first altitude all the way: set the others
-  on its legs in SkyDemon. Also on the web planner. The balloon of a plan
-  that came in by itself leaves out why:
-  `SimBrief's changes of altitude are left out: set them in SkyDemon.` If SimBrief's own
-  plan has them right, please report it with the log's line
-  `simbrief: plan … as read: …`.
-  [Why](rules.md#simbriefs-import)
+  Set them on the legs in SkyDemon: the route is at the plan's first altitude
+  all the way. The balloon of a plan that came in by itself says it without
+  why: `SimBrief's changes of altitude are left out: set them in SkyDemon.` If
+  SimBrief's own plan has them right, please report it with the log's line
+  `simbrief: plan … as read: …`. [Why](rules.md#simbriefs-import)
 
 - `Check it is the plan you want: …`, e.g.
   `the aircraft is on the ground 42 NM from EDDK, its departure`
@@ -1377,12 +1238,10 @@ The EFB app shows most of them too.
 - `Takeoff weight 1,340 kg, your Diamond DA40D may have 1,150 kg: change the load.`
   or `… change the load or the aircraft.`
 
-  The plan is saved, but too heavy for your SkyDemon aircraft: take less
-  fuel, baggage or people in SimBrief and import again, or in SkyDemon.
-  With `or the aircraft`, it may not be the one you fly, or isn't like the
-  airframe you saved in SimBrief: pick yours in SkyDemon if it isn't. If
-  the maximum or the empty weight is wrong, correct it in SkyDemon's
-  aircraft. [Why](rules.md#simbriefs-import)
+  Take less fuel, baggage or people in SimBrief and import again, or in
+  SkyDemon. With `or the aircraft`, it may not be the one you fly: pick yours
+  in SkyDemon. If its maximum or empty weight is wrong, correct it there.
+  [Why](rules.md#simbriefs-import)
 
 - `SimBrief's plan has no one aboard: the pilot's seat keeps SkyDemon's weight.`,
   `SimBrief's plan gives no empty weight: its first passenger is taken as the pilot.`
@@ -1431,9 +1290,8 @@ The EFB app shows most of them too.
 - `SkyDemon saved EDDK-EDLN over your SimBrief plan EDDK-EDLE. Close it in SkyDemon, then import again.`,
   also with `an older route`, as `SimBrief plan saved over` (the title)
 
-  Also on the EFB app's page **Plan**. SkyDemon had the file of the plan
-  open with the route it held before. Do as it says; to fly the old
-  route, save it under another name (**Save As**).
+  Do as it says: SkyDemon had the file of the plan open with the route it held
+  before. To fly the old route, save it under another name (**Save As**).
   [Why](rules.md#simbriefs-import)
 
 - `SimBrief's plan … is already imported as SimBrief.flightplan, and you changed it in SkyDemon since (e.g. fuel or payload). Replace it with SimBrief's plan?`,
@@ -1481,8 +1339,8 @@ The EFB app shows most of them too.
   `SimBrief.flightplan keeps the older route: SimBrief's plan LOWI-LIPB isn't imported again, only a new one you generate there.`;
   on the EFB app's page `Yours is kept.`
 
-  Nothing to do: only a new plan you generate at SimBrief is imported. Import
-  again to be asked again. [Why](rules.md#simbriefs-import)
+  Nothing to do: only a new plan is imported by itself. Import again to be
+  asked again. [Why](rules.md#simbriefs-import)
 
 - `SkyDemonConnect stopped unexpectedly` (the balloon's title),
   `SkyDemonConnect stopped unexpectedly in an earlier run. Unless the PC crashed or you ended it yourself, please report it with SkyDemonConnect.crash.log, next to SkyDemonConnect.log.`
@@ -1534,11 +1392,8 @@ The EFB app shows most of them too.
   or, started by MSFS,
   `MSFS couldn't start SkyDemonConnect with this option of its entry in exe.xml. To mend it, start SkyDemonConnect yourself and tick Start with MSFS in Settings… of its tray menu.`
 
-  Do as it says. Ticking it replaces the entry: set the other options it
-  had in **Settings…**. The options are in
-  [Options](reference.md#options). The options gone after v0.10.0, `-com`
-  and `-baud`, do nothing, but for a line in the log; an empty `-udp` is
-  `auto`.
+  Do as it says. Ticking it replaces the entry: set the other options it had
+  in **Settings…**. All are in [Options](reference.md#options).
   [Why](rules.md#the-tray-and-the-log)
 
 - `SkyDemonConnect is already running. Its icon is in the system tray (click ^ if it is hidden).`,
@@ -1665,8 +1520,8 @@ What each line means is in
 
 - `route: the G3000's hooks: dialog open (openPopup), …: found`
 
-  As each starts, the avionics and the EFB app say whether they found
-  what an update of MSFS may change: report one `not found`.
+  Whether the avionics and the EFB app found what an update of MSFS may
+  change: report one `not found`.
 
 - `route: the G1000's error: …`,
   `route: the EFB app didn't start in MSFS: …`,
@@ -1695,9 +1550,8 @@ What each line means is in
   `skydemon: flown without SkyDemon: not told of until it listens`,
   `skydemon: no SkyDemon runs on this PC`
 
-  Whether the SkyDemon on this PC is connected, for the EFB app's page.
-  Report the last while SkyDemon runs, or the first while it isn't
-  connected.
+  Whether the SkyDemon on this PC is connected, for the EFB app's page. Report
+  it where it is wrong.
 
 - `route: the EFB's cockpit set-up: …`, `gdl90: weather: lookups: …`
 
@@ -1708,9 +1562,8 @@ What each line means is in
   `aircraft: without the cruise measured: …`,
   `aircraft: measured.json is none of SkyDemonConnect's, so it is noted anew: …`
 
-  The cruise of your flight, kept for **Create SkyDemon aircraft**. Where
-  another program holds `measured.json`, the EFB app tries again for 10
-  minutes; a file changed by hand so that it doesn't read starts anew.
+  The cruise of your flight, kept for **Create SkyDemon aircraft**. A
+  `measured.json` changed by hand so that it doesn't read starts anew.
   [Why](rules.md#the-flight-summed-up)
 
 - `distances: takeoff at EDDP 26, 800 m, asphalt, level: needs 520 m, 280 m left`,
@@ -1724,8 +1577,7 @@ What each line means is in
   `distances: distances.json is none of SkyDemonConnect's, so it is noted anew: …`
 
   Another program may hold `distances.json`: the EFB app tries again each
-  minute. A file changed by hand so that it doesn't read starts anew:
-  enter yours again.
+  minute. Where it is noted anew, enter yours again.
 
 - `distances: no request for distances: …; the next ones for a minute aren't logged`
 
@@ -1763,8 +1615,8 @@ figures. How they are made is in
 
 - `This aircraft has no place for Row 1 Left and Row 1 Right: their weight is on Front Passenger.`
 
-  The aircraft picked has fewer seats than the route has people, or no
-  place for baggage. Their weight counts, but not everybody can fly in it.
+  Their weight counts, but not everybody can fly in the aircraft picked: it
+  has fewer seats than the route has people, or no place for baggage.
 
 - `SkyDemon has no fuel for this aircraft, neither in the route nor in its tanks, so what is left isn't known.`
 
@@ -1775,14 +1627,13 @@ figures. How they are made is in
   `The elevation of the destination isn't known, so the descent is counted to 1,000 ft above sea level.`,
   `The elevations of both airfields aren't known, so the climb and the descent are counted from and to sea level.`
 
-  The page has no airfield there. From a high one, the climb is shorter
-  than counted.
+  The page has no airfield there. From a high one, the climb is shorter than
+  counted.
 
 - `Lands 51 min after sunset at EDFE (19:38Z). In Europe, VFR at night needs a flight plan.`
 
-  Some of the flight is after the evening's civil twilight, or before the
-  morning's. File a flight plan if you leave the vicinity of the airfield,
-  or take off earlier.
+  File a flight plan if you leave the vicinity of the airfield, or take off
+  earlier.
 
 - `The names and elevations of airfields are missing.`
 
@@ -1792,21 +1643,18 @@ figures. How they are made is in
 - `The planner didn't start. An extension of your browser may stop it. Open the page in another browser, or turn the extension off, then reload.`,
   `What you tap on this page doesn't get there.`
 
-  Do so. Below the first stands what is known of the reason, e.g. a file
-  that didn't come. If it stays in a browser without extensions,
+  Do so. If it stays in a browser without extensions,
   [report it](https://github.com/saschagrunert/skydemon-connect/issues/new?template=planner.yml)
-  with that.
+  with what stands below.
 
 - `Something on this page went wrong (…).`
 
-  An error of the page's own. Tap **Reload the page**: what you have open
-  stays open. **Report it** opens the form for it: add the words in the
-  brackets and what you did before.
+  Tap **Reload the page**: what you have open stays open. **Report it** opens
+  the form for it: add the words in the brackets and what you did before.
 
 - `There is a new version of this page.`
 
-  A file of the version you have open isn't online any more. Tap **Reload
-  the page**: what you have open stays open.
+  Tap **Reload the page**: what you have open stays open.
 
 - `This browser can't run the planner.`
 
@@ -1819,74 +1667,64 @@ figures. How they are made is in
   `Keep has no room for … of this tab.`,
   `Keep also takes its names of waypoints for all your routes.`
 
-  Closing the tab loses what is in it. Tap **Keep** to have it among your
-  last flights: [a link](web.md#from-the-share-sheet) keeps nothing by
-  itself. The others say what that takes or changes of yours: a route or an
-  aircraft the tab has another version of, the last flights there is no room
-  for beside its own, and what waypoints are called. Nor does it keep more
-  than five flights of the tab. To keep all as it is, don't tap **Keep**.
-  The button waits while the page still opens the tab. Where the line changes
-  as you tap it, another tab kept something meanwhile: read it, and tap again.
+  Tap **Keep** to have it among your last flights: closing the tab loses what
+  is in it, as [a link](web.md#from-the-share-sheet) keeps nothing by itself.
+  The others say what that takes or changes of yours: to keep all as it is,
+  don't tap **Keep**.
 
 - `A link brings EDFE-EDKB. Open it in place of what is open here?`,
   `Open EDKB-EDFE in place of what is open here?`,
   `What is open here isn't kept on this device.`
 
-  **Open** closes what is open in this tab. Your last flights stay on the
-  start page. Where the page says the last as well, what is open would be
-  lost: tap **Not now**, and **Keep** first, or open the other in a new tab.
+  **Open** closes what is open in this tab. Where the page says the last as
+  well, that would be lost: tap **Not now**, and **Keep** first, or open the
+  other in a new tab.
 
 - `This browser didn't keep it.`,
   `It may have no room left, or keep nothing in a private window. It is open until you close the tab.`
 
-  You tapped **Keep** in the tab of a link. Nothing of yours has changed. In a
-  private window, open the link in another one. Else make room, e.g. forget a
-  flight on the start page, and tap **Keep** again.
+  Make room, e.g. forget a flight on the start page, and tap **Keep** again;
+  from a private window, open the link in another one. Nothing of yours has
+  changed.
 
 - `This browser didn't keep the aircraft.`,
   `This browser didn't keep the names of waypoints.`,
   `This browser didn't keep what you entered.`,
   `It may have no room left. Tap Keep to try again.`
 
-  You tapped **Keep** in the tab of a link, and the browser kept the tab's
-  flights, but not all else. What it didn't keep is still in the tab: make
-  room, and tap **Keep** again before you close it.
+  What it didn't keep is still in the tab: make room, and tap **Keep** again
+  before you close it.
 
 - `The files in this link can't be read.`,
   `No files came with this link.`,
   `This browser can't open the files in a link.`
 
-  The first: it was cut short or changed on its way, as some apps do with a
-  long link. If your own shortcut made it, check that it has all steps, [as
-  here](web.md#from-the-share-sheet). Else have the link sent again another
-  way, e.g. in a mail. The second: nothing stands behind its
-  `#open=`. The third: that takes iOS or iPadOS 16.4 or newer. In any case you
-  can save the files from SkyDemon's **Share** and open them with **Open
-  SkyDemon files**.
+  The first: it was cut short or changed on its way. If your own shortcut made
+  it, check that it has all steps, [as here](web.md#from-the-share-sheet);
+  else have it sent again another way, e.g. in a mail. The second: nothing
+  stands behind its `#open=`. The third: that takes iOS or iPadOS 16.4 or
+  newer. In any case you can save the files from SkyDemon's **Share** and open
+  them with **Open SkyDemon files**.
 
 - `Open-Meteo can't be reached from this page. It may be down, or a blocker in this browser keeps the page from it.`,
   `Open-Meteo doesn't answer.`,
   `Open-Meteo takes no more requests from this connection for now. Try again later.`,
   `This page has asked for many forecasts within the hour. It asks for this one at a tap.`
 
-  No forecast came, and the figures stay as they are. Allow
-  `api.open-meteo.com` in an ad blocker, or tap **Try again** later:
-  others in your network may have used up what it gives away in an hour or
-  a day.
+  Allow `api.open-meteo.com` in an ad blocker, or tap **Try again** later:
+  others in your network may have used up what it gives away. The figures stay
+  as they are.
 
 - `The airfields' own forecast didn't come.`
 
-  The wind and the air at the runways are those of the GFS model at a place up
-  to 20 NM off. Tap **Forecast** and then **Get the newest** to ask again.
+  Tap **Forecast** and then **Get the newest** to ask again. Until then the
+  runways have the wind of the GFS model up to 20 NM off.
 
 - `No METAR or TAF came`, `No other METAR or TAF came`
 
-  metars.eu has none within 30 NM of your airfields, or can't be reached: all
-  else is as without them. Allow `metars.eu` in an ad blocker, and tap
-  **Forecast** and then **Get the newest** after 10 minutes, as the page asks
-  for none before. None are shown for a flight later than some 30 hours
-  ahead, nor before a forecast was added, nor is a METAR for a takeoff more
-  than 3 hours away.
+  metars.eu has none within 30 NM of your airfields, or can't be reached.
+  Allow `metars.eu` in an ad blocker, and tap **Forecast** and then **Get the
+  newest** after 10 minutes.
 
 - `The forecast doesn't cover all of this flight now. The figures are in still air.`
 
@@ -1907,9 +1745,8 @@ figures. How they are made is in
 - `The way at 9,500 ft is too short to get that high: the flight gets up to about 5,300 ft.`,
   `The way at 2,500 ft is too short to get that low: the flight gets down to about 5,900 ft.`
 
-  The time and the fuel are of the flight as far as it gets. Plan these
-  legs at an altitude nearer to the ones beside them, or pick one for all
-  under **Altitude**.
+  The time and the fuel are of the flight as far as it gets. Plan these legs
+  at an altitude nearer to the ones beside them.
 
 - `The elevation of the alternate isn't known, so the descent there is counted to 1,000 ft above sea level.`
 
@@ -1922,9 +1759,8 @@ figures. How they are made is in
   `The flight to the alternate doesn't get up to 1,000 ft above it.`,
   `14,500 ft on the way to the alternate is above this aircraft's ceiling of 13,900 ft in SkyDemon.`
 
-  Check the alternate's altitude, or the aircraft's ceiling in SkyDemon.
-  An alternate without an altitude of its own goes with the one under
-  **Altitude**. The page doesn't know the terrain on the way.
+  Check the alternate's altitude, or the aircraft's ceiling in SkyDemon. The
+  page doesn't know the terrain on the way.
 
 - `The alternate is the destination itself, so no fuel is counted to fly to another airfield.`
 
@@ -1939,8 +1775,7 @@ figures. How they are made is in
 
 - `The wind on the way to the alternate is too strong, so the fuel the flight needs isn't counted.`
 
-  It leaves 10 kt or less over the ground, or blows faster across the track
-  than the aircraft flies. Pick another altitude or alternate.
+  Pick another altitude or alternate.
 
 - `A route of this file is left out, as it can't be flown: …`,
   `2 routes of this file are left out, as they can't be flown: …`
@@ -1949,9 +1784,8 @@ figures. How they are made is in
 
 - `The route is planned with the power "65 %", which the aircraft doesn't have: "Normal" is taken instead.`
 
-  The cruise profile was renamed or removed: pick the one you fly under
-  **Power**. With another power or aircraft picked, the page doesn't tell
-  it.
+  Pick the one you fly under **Power**: the cruise profile was renamed or
+  removed.
 
 - `SimBrief planned it for D-EXXX of type DA40. Open your aircraft from SkyDemon to see time and fuel.`,
   `SimBrief planned it for D-EXXX of type DA40, which none of your aircraft here is. Open its file to see time and fuel.`
@@ -1979,14 +1813,13 @@ figures. How they are made is in
   `The alternate EDFM is left out: …`
 
   Load the SID and the STAR in the avionics, by
-  [their points](simbrief.md#the-sid-and-the-star): the page has these under
-  **Legs**. SkyDemon's own distance, time and fuel are without them. An
-  alternate left out you can add in SkyDemon.
+  [their points](simbrief.md#the-sid-and-the-star), which the page has under
+  **Legs**. An alternate left out you can add in SkyDemon.
 
 - `This route was made of a SimBrief plan: if that had a SID or a STAR, their way isn't in it.`
 
-  So the time and the fuel, and the fuel left at the landing, are without
-  that way. Import the plan itself to see which SID and STAR it has.
+  The time and the fuel are without that way. Import the plan itself to see
+  which SID and STAR it has.
 
 - `Added FL10 higher than the way there, for the other direction.`,
   `Added FL10 lower than the way there, for the other direction: check it against the ground.`,
@@ -1994,9 +1827,8 @@ figures. How they are made is in
   `Added at the altitudes of the way there: check that they suit this direction.`,
   `Added without the SID and STAR of the way there.`
 
-  What [a way back you added](web.md#compare) has otherwise than the way
-  there, also once you picked another altitude: `…, without its SID, STAR and alternate`
-  names what was left out. Pick another under **Altitude**, or change it in
+  What [a way back you added](web.md#trips-and-the-way-back) has otherwise
+  than the way there. Pick another under **Altitude**, or change it in
   SkyDemon.
 
 - `Direct line: airspace isn't checked.`
@@ -2007,14 +1839,13 @@ figures. How they are made is in
 
 - `No airfield EDXX`
 
-  No airfield in the page's data has that code. It takes the code
-  [OurAirports](https://ourairports.com) has for the airfield, which for a
-  small one may be another than SkyDemon's.
+  No airfield in the page's data has that code: it takes
+  [OurAirports](https://ourairports.com)' one, which for a small airfield may
+  be another than SkyDemon's.
 
 - `The way there has other people, baggage or fuel by now. To have them here, too, close this flight and add it again.`
 
-  You opened the way there again after you added its way back, which keeps
-  what it was made with.
+  Do so: the way back keeps what it was made with.
 
 - `SimBrief made this plan more than 12 hours ago: check that it is the one you fly.`
 
