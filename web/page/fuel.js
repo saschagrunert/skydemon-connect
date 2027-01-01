@@ -52,6 +52,7 @@ import {
  * @property {string} craft what to call the aircraft
  * @property {string} change what to do where it isn't enough, "" where that
  *   is said
+ * @property {Child} load the way to change it, null where there is none
  * @property {Route} route
  * @property {boolean} inHours whether the flight's times are, see isInHours
  * @property {boolean} isWindy
@@ -155,7 +156,7 @@ export function linesOf(needed, minutes, alternate, inHours) {
  */
 function neededCard(app, plan, needed, about) {
   const { flown, fuel } = plan;
-  const { unit, route, change, craft, inHours, goingOn } = about;
+  const { unit, route, change, load, craft, inHours, goingOn } = about;
   const { alternate } = route;
   const { total, spare } = needed;
   const lines = linesOf(needed, flown.minutes, alternate, inHours);
@@ -177,7 +178,7 @@ function neededCard(app, plan, needed, about) {
     tag: "section",
     of: "card oil",
     head: (open) => [
-      h("h2", null, open("Fuel")),
+      h("div", { class: "over" }, h("h2", null, open("Fuel")), load),
       h(
         "p",
         { class: classes("verdict", sign) },
@@ -210,7 +211,12 @@ function neededCard(app, plan, needed, about) {
 }
 
 /** What is in the tanks where the route doesn't say it: see Fuel.from. */
-const FILLINGS = { route: "", usual: "its usual fuel", full: "full tanks" };
+const FILLINGS = {
+  route: "",
+  usual: "its usual fuel",
+  full: "full tanks",
+  picked: "",
+};
 
 /**
  * The rows of the lines, and what there is to say of the way to the
@@ -517,7 +523,8 @@ export function minimumLine({ room }, { flown, fuel, changed }, unit) {
     return line(`without ${without.brief}`);
   }
   // Of another aircraft the line of its name says it, and the card.
-  if (spare >= 0 && fuel?.from !== "route" && !changed.includes("aircraft")) {
+  const filling = fuel ? FILLINGS[fuel.from] : "";
+  if (spare >= 0 && filling && !changed.includes("aircraft")) {
     return line(fuel?.from === "full" ? "with full tanks" : "with usual fuel");
   }
   if (spare === 0) {
@@ -550,13 +557,14 @@ export function minimumLine({ room }, { flown, fuel, changed }, unit) {
  * @param {Fuel} fuel
  * @param {About} about
  */
-function usedCard(app, plan, fuel, { craft, change, route, inHours }) {
+function usedCard(app, plan, fuel, about) {
+  const { craft, change, load, route, inHours } = about;
   const missing = capital(uncountedWords(uncounted(plan.flown)));
   return fold(app, "fuel", {
     tag: "section",
     of: "card oil",
     head: (open) => [
-      h("h2", null, open("Fuel")),
+      h("div", { class: "over" }, h("h2", null, open("Fuel")), load),
       bar(fuel),
       fuel.empty &&
         h(
@@ -687,6 +695,7 @@ function tanksWords({ unit, tanks, unusable, from }, craft) {
     route: "",
     usual: craft ? `${craft}'s usual fuel in SkyDemon. ` : "",
     full: "Counted with full tanks. ",
+    picked: "Changed here. ",
   }[from];
   return [
     whose,

@@ -118,7 +118,17 @@ function tooFine(value, at) {
       ? []
       : [`${at}: ${value}`];
   }
-  const fine = ["path", "at", "otherPerUnit", "lat", "lon", "x", "y", "world"];
+  const fine = [
+    "path",
+    "at",
+    "otherPerUnit",
+    "kgPerUnit",
+    "lat",
+    "lon",
+    "x",
+    "y",
+    "world",
+  ];
   return typeof value !== "object" || value === null
     ? []
     : Object.entries(value)

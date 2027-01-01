@@ -325,10 +325,12 @@ export const QUESTIONS = /** @type {const} */ ([
  * @param {Question} question
  * @param {PartialPicks} picks
  */
-const picksBeside = ({ planned }, question, picks) =>
-  QUESTIONS.filter((other) => other !== question).map(
+const picksBeside = ({ planned }, question, picks) => [
+  ...QUESTIONS.filter((other) => other !== question).map(
     (other) => picks[other] ?? planned[other],
-  );
+  ),
+  picks.loads ?? null,
+];
 
 /** The calls after which flights and choices are others. */
 const CHANGING = new Set([

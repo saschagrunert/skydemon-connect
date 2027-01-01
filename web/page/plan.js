@@ -56,6 +56,7 @@ import {
 } from "./handover.js";
 import { keepAircraft } from "./keep.js";
 import { fitNames, legAt, legsTable, markLeg, unnamed } from "./legs.js";
+import { loadLink } from "./loadsheet.js";
 import { MapPart } from "./map.js";
 import {
   away,
@@ -440,7 +441,8 @@ class PlanPage {
     const drawn = app.planner && this.#drawnFlight(app.planner);
     this.#inHours = drawn !== null && isInHours(drawn, this.picks);
     this.#money = drawn && moneyOf(drawn, this.picks);
-    const isPlan = plan.changed.length === 0;
+    // Loads change neither its time nor what it costs.
+    const isPlan = plan.changed.every((one) => one === "loads");
     refill(
       this.answers,
       (isCounted(plan) || big) &&
@@ -632,6 +634,7 @@ class PlanPage {
         unit: flight.fuelUnit,
         craft: craftName(app, flight, plan),
         change: isHeavy || isOut ? "" : change,
+        load: loadLink(app, plan, "fuel"),
         route: routeOf(flight, plan),
         inHours: this.#inHours,
         isWindy: this.did.air !== null,
@@ -642,6 +645,7 @@ class PlanPage {
           unit: flight.fuelUnit,
           picture: this.envelope,
           change,
+          load: loadLink(app, plan, "weight"),
           inHours: this.#inHours,
           goingOn: goesOn,
         }),
@@ -1059,10 +1063,10 @@ function craftLine(app, flight, plan) {
  * @param {Plan} plan
  */
 const fillingWords = ({ changed, fuel }) =>
-  changed.includes("aircraft") && fuel && fuel.from !== "route"
-    ? fuel.from === "usual"
-      ? ", usual fuel"
-      : ", full tanks"
+  changed.includes("aircraft") && fuel
+    ? { route: "", picked: "", usual: ", usual fuel", full: ", full tanks" }[
+        fuel.from
+      ]
     : "";
 
 /**
@@ -1427,8 +1431,8 @@ function uncheckedBalance(app, flight, plan) {
 }
 
 /**
- * What to do about too much weight or too little fuel: the page changes
- * neither.
+ * What to do about too much weight or too little fuel of a plan of SimBrief's:
+ * of any other the cards lead to it, see loadLink.
  *
  * @param {Flight} flight
  * @param {Plan} plan
@@ -1436,7 +1440,7 @@ function uncheckedBalance(app, flight, plan) {
 const changeWords = (flight, plan) =>
   isOfSimBrief(flight, plan)
     ? "Change people, cargo or fuel in SimBrief, then import the plan again."
-    : "Change people, baggage or fuel in SkyDemon, then open the route here again.";
+    : "";
 
 /**
  * What comes next once what is picked was saved beside the way to SimBrief,
@@ -1476,12 +1480,11 @@ function hint(app, flight, plan) {
     aircraft: "aircraft",
   });
   const some = flight.questions.flatMap((question) => names[question] ?? []);
-  if (some.length === 0) {
-    return "";
-  }
-  const last = some.pop();
-  const list = some.length > 0 ? `${some.join(", ")} or ${last}` : last;
-  return `Pick another ${list}, and it can be saved here as a new file for SkyDemon.`;
+  const picks =
+    some.length > 0
+      ? `Pick another ${listed(some).replace(" and ", " or ")}, or change`
+      : "Change";
+  return `${picks} the loading, and it can be saved here as a new file for SkyDemon.`;
 }
 
 // ---- What depends on the room

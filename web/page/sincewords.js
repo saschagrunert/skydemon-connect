@@ -12,6 +12,7 @@
 /** @import { FlightState, Looked } from "./types.d.ts" */
 
 import { alternateName } from "./alternate.js";
+import { loadsKey } from "./picks.js";
 import { runwayName } from "./runwaywords.js";
 import { distance, fuel, signed, tenth } from "./text.js";
 
@@ -41,6 +42,8 @@ export const keyOf = ({ picks, fields = {} }) =>
     ...[fields.from, fields.to, fields.alternate].map(
       (field) => field && [field.at, field.end, field.state],
     ),
+    // Last, and only with some: what was kept before there were any has none.
+    ...(picks.loads ? [loadsKey(picks)] : []),
   ]);
 
 /**

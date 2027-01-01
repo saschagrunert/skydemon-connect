@@ -118,7 +118,7 @@ export function carryOver({ state, planner }, now, versions) {
  *
  * @param {NonNullable<App["planner"]>} planner
  * @param {Flight} flight
- * @param {{ [question in keyof PartialPicks]: string | undefined }} picks
+ * @param {{ [one in keyof PartialPicks]: PartialPicks[one] | undefined }} picks
  * @returns {PartialPicks}
  */
 function levelElsewhere(planner, flight, { altitude, aircraft }) {
@@ -145,7 +145,7 @@ export const isInSteps = ({ flown }) => new Set(flown.levels).size > 1;
  *
  * @param {NonNullable<App["planner"]>} planner
  * @param {string} flight Flight.id
- * @param {{ [question in keyof PartialPicks]: string | undefined }} picks
+ * @param {{ [one in keyof PartialPicks]: PartialPicks[one] | undefined }} picks
  */
 export const planOf = (planner, flight, picks) =>
   planner.ask("plan", {

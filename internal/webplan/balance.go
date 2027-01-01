@@ -1,6 +1,7 @@
 package webplan
 
 import (
+	"fmt"
 	"slices"
 
 	"github.com/saschagrunert/skydemon-connect/internal/balance"
@@ -77,18 +78,25 @@ type seating struct{ Piloted, Placed bool }
 // seating is that of k. It takes far longer than all else of a balance, and
 // is the same for each altitude and power, so its route keeps it.
 func (k *pick) seating() seating {
-	out, ok := k.Route.Seatings[k.Craft]
+	who := sitting{Craft: k.Craft, Payload: ""}
+	if k.PayloadPicked {
+		who.Payload = fmt.Sprint(k.places())
+	}
+
+	out, ok := k.Route.Seatings[who]
 	if ok {
 		return out
 	}
 
 	out = seating{Piloted: k.piloted(), Placed: k.placed()}
 
-	if k.Route.Seatings == nil {
-		k.Route.Seatings = map[*craft]seating{}
+	// Each weight typed is another one.
+	const most = 100
+	if k.Route.Seatings == nil || len(k.Route.Seatings) >= most {
+		k.Route.Seatings = map[sitting]seating{}
 	}
 
-	k.Route.Seatings[k.Craft] = out
+	k.Route.Seatings[who] = out
 
 	return out
 }

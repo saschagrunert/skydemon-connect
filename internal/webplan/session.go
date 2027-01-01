@@ -66,7 +66,7 @@ type planned struct {
 	names []pointName
 	// Seatings are those of its loads in the aircraft it was counted with,
 	// see pick.seating.
-	Seatings map[*craft]seating
+	Seatings map[sitting]seating
 	// Way are the points it is flown by, made the first time they are asked
 	// for, see way.
 	Way []wayPoint
@@ -76,6 +76,13 @@ type planned struct {
 	// Diversion is the way from its end to its alternate, made the first time
 	// it is asked for, see diversion.
 	Diversion *planned
+}
+
+// sitting is who sits where in an aircraft: Payload is what of it is picked, ""
+// for the route's.
+type sitting struct {
+	Craft   *craft
+	Payload string
 }
 
 // told is a note of how a route was read and matched.
@@ -157,6 +164,8 @@ type pick struct {
 	Loads    []route.Load
 	FuelFrom FuelFrom
 	Crowd    crowd
+	// PayloadPicked is whether the people and the baggage are the pilot's pick.
+	PayloadPicked bool
 	// Burned is what flights before it have taken of that fuel, 0 but for
 	// one that goes on without refuelling, see goingOn.
 	Burned float64

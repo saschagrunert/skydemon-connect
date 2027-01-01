@@ -4910,6 +4910,69 @@ button.tile:active {
   margin-top: 18px;
 }
 
+/* What the loads typed make of the flight stays in sight above the fields,
+   right below the sheet's title. */
+.loads .sums {
+  position: sticky;
+  z-index: 1;
+  top: 3rem;
+  margin: 0 -16px 8px;
+  padding: 0 16px 4px;
+  background: var(--raised);
+}
+
+.loads .sums.old > * {
+  opacity: 0.5;
+}
+
+.loads .tiles {
+  margin-top: 0;
+}
+
+.loads .tile {
+  background: var(--seg);
+}
+
+.loads .tile.red {
+  background: var(--lack);
+}
+
+.loads .tile.amber {
+  background: var(--need);
+}
+
+.tiles.three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* Its line is kept free, so that no field moves as it comes. */
+.loads .sums .fine {
+  min-height: 1.5rem;
+  margin-top: 6px;
+}
+
+.loads .fillings .chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 14px;
+}
+
+.loads .chip {
+  flex: 1 1 auto;
+  min-height: 48px;
+  font-size: var(--t5);
+}
+
+.loads .chip b {
+  display: block;
+  white-space: nowrap;
+}
+
+.loads .grid + .two {
+  margin-top: 18px;
+}
+
 /* What an hour costs, with the fuel or without, and the price of that. */
 .rate .chips,
 .rate .chips + .grid,

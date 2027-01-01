@@ -224,7 +224,7 @@ export const lengthField = (field) =>
 /**
  * @param {string} name
  * @param {string} value
- * @param {string} words
+ * @param {Child} words
  * @param {boolean} isPicked
  * @param {() => void} act
  */

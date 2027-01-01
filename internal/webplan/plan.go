@@ -30,6 +30,7 @@ func (p *Planner) plan(arg FlightArg) (Plan, error) {
 		Procedures:   picked.Route.planProcedures(s.Way),
 		Weight:       s.Weight,
 		Balance:      s.Balance,
+		Loading:      s.loading(),
 		Fields:       s.Fields,
 		Asks:         asks,
 		Known:        figures.Known(),
@@ -44,8 +45,7 @@ func (p *Planner) plan(arg FlightArg) (Plan, error) {
 	nameRows(rows, []*sums{s}, QuestionAltitude)
 
 	out.Flown = rows[0]
-	out.Flown.ID = picked.Taken.Altitude
-	out.Flown.Planned = picked.Taken.Altitude == AltitudePlanned
+	out.Flown.ID, out.Flown.Planned = out.Picks.Altitude, out.Picks.Altitude == AltitudePlanned
 
 	if s.Flown == nil {
 		return out, nil

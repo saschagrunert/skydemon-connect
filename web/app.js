@@ -50,7 +50,7 @@ import {
 import { LoadError, notLoaded } from "./page/load.js";
 import { drawn } from "./page/pace.js";
 import { isBrief, nb, noticeBox } from "./page/parts.js";
-import { flightOf, pickFor } from "./page/picks.js";
+import { flightOf, pickFor, soundPicks } from "./page/picks.js";
 import { planView } from "./page/plan.js";
 import { pickPower } from "./page/powers.js";
 import { Session } from "./page/session.js";
@@ -969,7 +969,7 @@ function takeFlights(flights) {
     if (typeof picks === "object" && picks !== null) {
       state.flights[id] = {
         question: question ?? null,
-        picks,
+        picks: soundPicks(picks),
         power: power ?? null,
         fields: fields ?? {},
         air: isAir(air) ? air : null,

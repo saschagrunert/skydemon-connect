@@ -338,11 +338,13 @@ func usualNote(noFuel, noLoads bool, usual string, add adder) {
 // its own aircraft, and withoutLoads whether it has no people or baggage, but
 // the aircraft has usual ones.
 func (k *pick) withoutFuel() bool {
-	return !k.Route.has(true) && k.FuelFrom != FuelFromRoute && k.ownCraft()
+	return !k.Route.has(true) && k.FuelFrom != FuelFromRoute &&
+		k.FuelFrom != FuelFromPicked && k.ownCraft()
 }
 
 func (k *pick) withoutLoads() bool {
-	return !k.Route.has(false) && slices.ContainsFunc(k.Craft.Plane.Defaults, isPayload)
+	return !k.Route.has(false) && !k.PayloadPicked &&
+		slices.ContainsFunc(k.Craft.Plane.Defaults, isPayload)
 }
 
 // elevationNotes tell of a field whose elevation isn't known.

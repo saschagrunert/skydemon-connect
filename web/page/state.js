@@ -31,7 +31,8 @@ export function fuelState({ flown, fuel }) {
   if (isLittle(flown)) {
     return "amber";
   }
-  const isKnown = left !== null && needed?.reserve && fuel?.from === "route";
+  const isSaid = fuel?.from === "route" || fuel?.from === "picked";
+  const isKnown = left !== null && needed?.reserve && isSaid;
   return isKnown && uncounted.length === 0 ? "ok" : "open";
 }
 

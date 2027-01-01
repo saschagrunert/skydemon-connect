@@ -93,7 +93,7 @@ func changesOnly(before, after string, picked *pick) (string, string) {
 		names = append(names, "Level", "LevelChange")
 	}
 
-	if picked.otherCraft() {
+	if picked.otherCraft() || picked.Taken.Loads != nil {
 		loads := regexp.MustCompile(`(?s)\s*<LoadingPoint [^>]*>`)
 		before = loads.ReplaceAllString(before, "")
 		after = loads.ReplaceAllString(after, "")
@@ -159,8 +159,8 @@ func testKeepsTheRest(t *testing.T, p *Planner, id, encoding string, data []byte
 
 	picks := testPicks(f)
 	if encoding != "UTF-8" {
-		// An altitude, another aircraft, and that with another altitude.
-		picks = append(picks[:1:1], picks[len(picks)-2:]...)
+		// An altitude, another aircraft, that with another altitude, and loads.
+		picks = append(picks[:1:1], picks[len(picks)-3:]...)
 	}
 
 	for _, want := range picks {
@@ -197,7 +197,7 @@ func testKeepsTheRest(t *testing.T, p *Planner, id, encoding string, data []byte
 }
 
 // testPicks are picks of f: each altitude it offers, each power and each
-// aircraft by itself, and all three together.
+// aircraft by itself, and all three together, and last other loads.
 func testPicks(f *flight) []Picks {
 	var out []Picks
 
@@ -218,7 +218,7 @@ func testPicks(f *flight) []Picks {
 		})
 	}
 
-	return out
+	return append(out, Picks{Loads: testLoads(f, new(41.5), 65)})
 }
 
 // testLevel is an altitude f can be picked at, other than its own.
@@ -276,11 +276,11 @@ func testAsPicked(t *testing.T, picked *pick, got SkyDemonFile, out []byte) {
 	}
 
 	want := picked.Route.Route.Loads
-	if picked.otherCraft() {
+	if picked.otherCraft() || picked.Taken.Loads != nil {
 		want = picked.Loads
 	}
 
-	if !slices.Equal(r.Loads, want) {
+	if !sameLoads(r.Loads, want) {
 		t.Errorf("%v: loads %v, want %v", picked.Changed, r.Loads, want)
 	}
 }

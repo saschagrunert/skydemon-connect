@@ -60,6 +60,22 @@ export const tilesPart = (app, flight, plan) =>
     ].map(tile),
   );
 
+/**
+ * Those of what is loaded, for the sheet that changes it: the fuel, the weight
+ * and the balance, which lead nowhere.
+ *
+ * @param {Flight} flight
+ * @param {Plan} plan
+ */
+export const loadTiles = (flight, plan) =>
+  h(
+    "div",
+    { class: "tiles three" },
+    [fuelTile(flight, plan), weightTile(plan), balanceTile(plan)].map((one) =>
+      tile({ ...one, act: null }),
+    ),
+  );
+
 /** @param {Tile} tile */
 const tile = ({ name, state, figure, unit, said, picture, act }) =>
   h(
@@ -142,6 +158,39 @@ function fuelTile({ fuelUnit: unit }, plan) {
     unit: shown,
     said: first,
     picture: bar((usable ?? 0) / whole, needed.total / whole),
+  };
+}
+
+/**
+ * How far the weight is below the maximum, or above: the bar is what it
+ * weighs, its mark the maximum.
+ *
+ * @param {Plan} plan
+ * @returns {Tile}
+ */
+function weightTile({ weight: mass }) {
+  const rest = { name: "Weight", unit: "kg", act: null };
+  if (!mass || mass.maxKg === null) {
+    return {
+      ...rest,
+      state: "open",
+      figure: mass ? number(mass.takeoffKg) : UNKNOWN,
+      unit: mass ? "kg" : "",
+      said: mass ? weight(mass.takeoffKg) : "not checked",
+      picture: bar(0, 0),
+    };
+  }
+  const { takeoffKg, maxKg } = mass;
+  const spare = maxKg - takeoffKg;
+  const whole = Math.max(takeoffKg, maxKg);
+  return {
+    ...rest,
+    state: spare < 0 ? "red" : "ok",
+    figure: number(takeoffKg),
+    said:
+      `${weight(takeoffKg)}, ${weight(Math.abs(spare))} ` +
+      (spare < 0 ? "over the maximum" : "below the maximum"),
+    picture: bar(takeoffKg / whole, maxKg / whole),
   };
 }
 

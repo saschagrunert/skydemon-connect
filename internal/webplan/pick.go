@@ -70,6 +70,8 @@ func (f *flight) pick(want Picks) *pick {
 
 	picked.Loads, picked.FuelFrom, picked.Crowd = loadsOf(picked.Route, picked.Craft)
 
+	picked.load(want.Loads)
+
 	for _, one := range []struct {
 		question       Question
 		taken, planned string
@@ -84,7 +86,17 @@ func (f *flight) pick(want Picks) *pick {
 		}
 	}
 
+	if picked.Taken.Loads != nil {
+		picked.Changed = append(picked.Changed, changedLoads)
+	}
+
 	return picked
+}
+
+// asPlanned reports whether k is flown as planned: other loads change neither
+// its time nor what it burns, which its choices are compared by.
+func (k *pick) asPlanned() bool {
+	return !slices.ContainsFunc(k.Changed, func(one Question) bool { return one != changedLoads })
 }
 
 // climb takes the altitude want, one of comparedLevels as text: for a route of
@@ -208,7 +220,7 @@ func (k *pick) moved(was int, unit LevelUnit) (int, LevelUnit) {
 func (k *pick) asRoute() *flightplan.Route {
 	out := *k.Route.Route
 	out.Points = slices.Clone(out.Points)
-	out.Loads = slices.Clone(out.Loads)
+	out.Loads = k.fileLoads()
 
 	if !k.ownLevels() {
 		k.atLevels(&out)
