@@ -140,7 +140,7 @@ function openLoads(app, from) {
  * @returns {{ loads: LoadPicks | null, wrong: string[] }}
  */
 function loadsOf({ app, flight, plan, loading, typed }) {
-  const { places, hasTanks, tanks, full } = loading;
+  const { places, hasTanks, tanks, full, kgPerUnit } = loading;
   const { name, registration } = craftOf(app, flight, plan);
   const wrong = [];
   // One nobody has touched stays: a file may have more than the tanks hold, or
@@ -148,13 +148,19 @@ function loadsOf({ app, flight, plan, loading, typed }) {
   const fuel =
     typed.fuel === typedOf(tanks)
       ? tanks
-      : figureOf(typed.fuel, full ?? Number.MAX_VALUE);
+      : figureOf(
+          typed.fuel,
+          full ?? Number.MAX_VALUE,
+          flight.fuelUnit,
+          kgPerUnit,
+        );
   if (hasTanks && fuel === null && typed.fuel !== typedOf(tanks)) {
     wrong.push(FUEL);
   }
   const payload = places.map(({ name }, i) => {
     // An empty field is an empty seat.
-    const kg = figureOf(typed.kg[i].trim() || "0", MOST_KG);
+    const text = typed.kg[i].trim() || "0";
+    const kg = figureOf(text, MOST_KG, "kg", 1, Math.round);
     if (kg === null) {
       wrong.push(placeId(i));
     }

@@ -381,6 +381,9 @@ follow as you type, and the flight changes once you tap **Apply**.
 - **Minimum needed** fills in what the flight needs with its reserves, and
   **Full tanks** all they hold. **Up to max. weight** is the most fuel these
   people and this baggage leave room for. Too heavy, it says what helps.
+- An amount can have a unit of its own, e.g. `40 L` or `180 lb`: it is
+  converted to the one beside the field. One the page can't convert is
+  refused.
 - The main tanks are filled first, then the others, left as right. Fill them
   the same way in the simulator.
 - **Save for SkyDemon**, **Plan in SimBrief**, a link you send and the way
