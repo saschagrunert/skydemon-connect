@@ -6,11 +6,21 @@
  * nothing.
  */
 
-/** @import { Flight, NotamPoint, Plan } from "../planner.d.ts" */
+/**
+ * @import {
+ *   Air,
+ *   Flight,
+ *   NotamArea,
+ *   NotamPoint,
+ *   PartialPicks,
+ *   Plan,
+ * } from "../planner.d.ts"
+ */
+/** @import { DrawnSpace } from "../draw/types.d.ts" */
 /** @import { App } from "./types.d.ts" */
 /** @import { Child } from "./dom.js" */
 /** @import { Area, NotamCode, NotamFailure } from "./easyvfr.js" */
-/** @import { Group, Item, Notams } from "./notamwords.js" */
+/** @import { Group, Item, Notam, Notams } from "./notamwords.js" */
 
 import { OLD } from "./air.js";
 import { h } from "./dom.js";
@@ -24,7 +34,16 @@ import {
   signOut,
 } from "./easyvfr.js";
 import { STOPPED } from "./fetch.js";
-import { daysOf, groupsOf, notamsOf, timeWords } from "./notamwords.js";
+import { areasOf, isDrawn } from "./notamareas.js";
+import {
+  daysOf,
+  groupsOf,
+  isApart,
+  limitWords,
+  notamsOf,
+  onWay,
+  timeWords,
+} from "./notamwords.js";
 import { away, button, dot, link, nb } from "./parts.js";
 import { departureOf, landingOf, routeOf } from "./picks.js";
 import { counted, inBrackets, zulu, zuluOfDay } from "./text.js";
@@ -37,8 +56,18 @@ const NEAR = 5;
 const PASSED = 1000;
 const HOUR = 60 * 60_000;
 
-/** The NOTAMs got, by keyOf, for as long as the page is open. */
-const got = /** @type {Map<string, Notams>} */ (new Map());
+/**
+ * The NOTAMs got for a flight.
+ *
+ * @typedef {object} Got
+ * @property {Notams} notams
+ * @property {Notam[]} drawn those whose areas are drawn
+ * @property {{ notam: Notam, area: NotamArea }[]} areas
+ * @property {NotamArea[]} outlines the same as the Go part takes them
+ */
+
+/** By keyOf, for as long as the page is open. */
+const got = /** @type {Map<string, Got>} */ (new Map());
 /** When each was asked for last, by keyOf, in ms. */
 const tried = /** @type {Map<string, number>} */ (new Map());
 /** Why there are none, by keyOf. */
@@ -73,13 +102,10 @@ const daysFor = (app, flight, plan) =>
  *
  * @param {App} app
  * @param {Flight} flight
- * @param {Plan} plan
+ * @param {string} [route]
  */
-const wayOf = ({ planner }, flight, plan) =>
-  planner?.ask("notamWay", {
-    flight: flight.id,
-    picks: { route: plan.picks.route },
-  }) ?? null;
+const wayOf = ({ planner }, flight, route) =>
+  planner?.ask("notamWay", { flight: flight.id, picks: { route } }) ?? null;
 
 /**
  * What the NOTAMs of a flight are for: where it goes and its days, and the day they
@@ -88,13 +114,21 @@ const wayOf = ({ planner }, flight, plan) =>
  * @param {App} app
  * @param {Flight} flight
  * @param {Plan} plan
+ * @param {string} [route] another one than that picked
  */
-const keyOf = (app, flight, plan) =>
+const keyOf = (app, flight, plan, route = plan.picks.route) =>
   JSON.stringify([
-    wayOf(app, flight, plan),
+    wayOf(app, flight, route),
     (!isTodayAlone && daysFor(app, flight, plan)?.to) || null,
     new Date().toISOString().slice(0, 10),
   ]);
+
+/**
+ * What was got for a flight, undefined for nothing.
+ *
+ * @param {Parameters<typeof keyOf>} of
+ */
+const gotFor = (...of) => (got.size > 0 ? got.get(keyOf(...of)) : undefined);
 
 /**
  * The part of the page with them.
@@ -118,7 +152,7 @@ export function notamsPart(app, flight, plan) {
     asking?.key === key || next?.key === key || isComingBack(flight.id);
   const shown = got.get(key);
   const failure = failures.get(key);
-  const isToday = isTodayAlone && daysFor(app, flight, plan) !== null;
+  const isToday = areTodays(app, flight, plan);
   const ask = () => void tapped(app, flight, plan);
   return [
     h(
@@ -131,7 +165,7 @@ export function notamsPart(app, flight, plan) {
       ? h("p", { class: "getting", role: "status" }, "Getting NOTAMs")
       : failure && failurePart(failure),
     shown
-      ? listPart(app, flight, plan, { notams: shown, isToday })
+      ? listPart(app, flight, plan, { ...shown, isToday })
       : !isBusy && [
           button("notams", "Get NOTAMs", ask, {
             small: isSignedIn() ? null : "with a free EasyVFR account",
@@ -193,7 +227,7 @@ function getByItself(app, flight, plan, key) {
   }
   clearTimeout(next?.timer);
   next = null;
-  if (isDueNow && wayOf(app, flight, plan)) {
+  if (isDueNow && wayOf(app, flight, plan.picks.route)) {
     const timer = setTimeout(() => {
       next = null;
       if (isWanted()) {
@@ -233,7 +267,7 @@ function isDue(key) {
  * @param {Plan} plan
  */
 async function get(app, flight, plan) {
-  const way = wayOf(app, flight, plan);
+  const way = wayOf(app, flight, plan.picks.route);
   const key = keyOf(app, flight, plan);
   if (!way || asking?.key === key) {
     return;
@@ -266,7 +300,11 @@ async function get(app, flight, plan) {
       return all({});
     });
     mine.stop.signal.throwIfAborted();
-    got.set(mine.key, notamsOf(briefings));
+    const notams = notamsOf(briefings);
+    const drawn = notams.all.filter(isDrawn);
+    const areas = areasOf(drawn);
+    const outlines = areas.map(({ area }) => area);
+    got.set(mine.key, { notams, drawn, areas, outlines });
   } catch (error) {
     if (asking === mine) {
       failures.set(mine.key, failureOf(error));
@@ -294,6 +332,90 @@ const areaOf = (way) =>
   way.length > 1
     ? { type: "route", waypoints: way, corridorNm: NEAR }
     : { type: "circle", center: way[0], radiusNm: NEAR };
+
+// ---- On the map and in the drawing
+
+/**
+ * The NOTAMs whose areas are on the map: not those that don't concern the
+ * flight, see groupsOf.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
+ * @returns {Item[]}
+ */
+export function notamsOnMap(app, flight, plan) {
+  const { drawn } = gotFor(app, flight, plan) ?? { drawn: [] };
+  const isVFR = routeOf(flight, plan).rules === "VFR";
+  const times = timesOf(app, flight, plan);
+  return drawn
+    .filter((notam) => !isApart(notam, plan, isVFR))
+    .map((notam) => onWay(notam, times));
+}
+
+/**
+ * The areas of the NOTAMs on the way of a flight, as high as they are: what it
+ * is above or below is there, too, as another altitude may be picked.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
+ * @param {PartialPicks} picks
+ * @param {Air | null} air
+ * @returns {DrawnSpace[]}
+ */
+export function notamSpaces(app, flight, plan, picks, air) {
+  const picked = picks.route ?? flight.planned.route;
+  const has = gotFor(app, flight, plan, picked);
+  if (!has || has.areas.length === 0 || !app.planner) {
+    return [];
+  }
+  const route = flight.routes.find(({ id }) => id === picked);
+  const isVFR = route?.rules === "VFR";
+  const spaces = app.planner.notamSpaces(flight, picks, air, has.outlines);
+  const times = timesOf(app, flight, plan);
+  return spaces.flatMap(({ area, ...space }) => {
+    const { notam } = has.areas[area];
+    const { number, limits, outlines } = notam;
+    const { look, isThen } = onWay(notam, times);
+    const isLook = look !== "" && isThen;
+    if (isVFR && notam.isForIFR) {
+      return [];
+    }
+    return {
+      ...space,
+      kind: "NOTAM",
+      name: number,
+      floor: limits[0],
+      ceiling: limits[1],
+      asks: isLook && space.in.length > 0,
+      isQuiet: !isLook,
+      isAbout: outlines?.isAbout === true,
+    };
+  });
+}
+
+/**
+ * Some NOTAMs in full, for the large map.
+ *
+ * @param {Item[]} items
+ * @param {string[]} ids which of them
+ * @returns {Child}
+ */
+export const notamsRead = (items, ids) =>
+  h(
+    "ul",
+    { class: "notams-here" },
+    ids.flatMap((id) =>
+      items.filter(({ notam }) => notam.id === id).map((one) => notamPart(one)),
+    ),
+  );
+
+/** Whose they are, where they are drawn. */
+export const notamsCredit = () => [
+  "NOTAMs © ",
+  away("https://notambriefing.com", "EasyVFR · NOTAMbriefing.com"),
+];
 
 // ---- What is shown
 
@@ -338,7 +460,19 @@ function leave(app) {
   app.draw();
 }
 
-/** When a flight is, undefined for one that is over: it has today's. */
+/**
+ * Whether those got are today's for a flight of another day, as the pilot's
+ * licence has no others.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
+ */
+const areTodays = (app, flight, plan) =>
+  isTodayAlone && daysFor(app, flight, plan) !== null;
+
+/** When a flight is, undefined where that says nothing: with today's, as one
+ * that is over has, too. */
 const timesOf = (
   /** @type {App} */ app,
   /** @type {Flight} */ flight,
@@ -347,7 +481,7 @@ const timesOf = (
   const leaves = departureOf(app, flight, plan);
   const lands = landingOf(app, flight, plan);
   const isOver = (lands ?? leaves ?? 0) < Date.now() - HOUR;
-  return isOver ? undefined : { leaves, lands };
+  return isOver || areTodays(app, flight, plan) ? undefined : { leaves, lands };
 };
 
 /**
@@ -363,7 +497,7 @@ function listPart(app, flight, plan, { notams, isToday }) {
     all,
     plan,
     routeOf(flight, plan).rules === "VFR",
-    isToday ? undefined : timesOf(app, flight, plan),
+    timesOf(app, flight, plan),
   );
   return [
     (isToday || !isWhole) &&
@@ -434,13 +568,15 @@ function groupPart({ id, name, items, looks }) {
 
 /**
  * @param {Item} item
- * @param {string} group its airfield is told already by that of the group
+ * @param {string} [group] its airfield is told already by that of the group
  */
-function notamPart({ notam, look, isThen }, group) {
+function notamPart({ notam, look, isThen }, group = "") {
   const { number, places, text, schedule, limits, link: page } = notam;
-  const facts = [timeWords(notam, Date.now()), schedule, limits].filter(
-    Boolean,
-  );
+  const facts = [
+    timeWords(notam, Date.now()),
+    schedule,
+    limitWords(limits),
+  ].filter(Boolean);
   return h(
     "li",
     null,

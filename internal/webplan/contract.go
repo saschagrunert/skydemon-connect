@@ -95,6 +95,52 @@ type NotamPoint struct {
 	Lon float64 `json:"lon"`
 }
 
+// NotamSpacesArg names a flight as picked, and areas of NOTAMs.
+type NotamSpacesArg struct {
+	Flight string      `json:"flight"`
+	Picks  Picks       `json:"picks"`
+	Air    *Air        `json:"air"`
+	Areas  []NotamArea `json:"areas"`
+}
+
+// NotamArea is an area of a NOTAM: its outline's corners in degrees, latitude
+// and longitude, and between which limits it is.
+type NotamArea struct {
+	Corners [][2]float64 `json:"corners"`
+	Low     *NotamLimit  `json:"low"`
+	High    *NotamLimit  `json:"high"`
+}
+
+// NotamLimit is how high an area begins or ends.
+type NotamLimit struct {
+	Of LimitOf `json:"of"`
+	Ft float64 `json:"ft"`
+}
+
+// LimitOf is what a limit is above.
+type LimitOf string
+
+// What there is for it: the last is the pressure of the standard atmosphere.
+const (
+	LimitSea    LimitOf = "sea"
+	LimitGround LimitOf = "ground"
+	LimitLevel  LimitOf = "level"
+)
+
+// NotamSpaces is where the way of a flight goes through areas of NOTAMs.
+type NotamSpaces struct {
+	Spaces []NotamSpace `json:"spaces"`
+}
+
+// NotamSpace is where the way goes through the area of the number Area.
+type NotamSpace struct {
+	Area int          `json:"area"`
+	NM   []float64    `json:"nm"`
+	Low  []int        `json:"low"`
+	High []int        `json:"high"`
+	In   [][2]float64 `json:"in"`
+}
+
 // MapArg names a flight, and how wide its map is by its height.
 type MapArg struct {
 	Flight string  `json:"flight"`

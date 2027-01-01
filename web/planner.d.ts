@@ -279,6 +279,11 @@ export interface Calls {
   /** Where to ask for NOTAMs for a flight. Problem: gone. */
   notamWay: { arg: GroundArg; answer: NotamWay };
   /**
+   * Where the way of a flight goes through areas of NOTAMs. Problems: gone,
+   * wind-gone.
+   */
+  notamSpaces: { arg: NotamSpacesArg; answer: NotamSpaces };
+  /**
    * Reads a file of the folder airspace beside the page, bytes in, gzipped or
    * not: one of Spaces.files. It is kept beside those read before. Problem:
    * damaged.
@@ -1715,6 +1720,49 @@ export interface NotamWay {
 export interface NotamPoint {
   lat: number;
   lon: number;
+}
+
+/** A flight as picked, and areas of NOTAMs. */
+export interface NotamSpacesArg {
+  flight: string;
+  picks: PartialPicks;
+  air: Air | null;
+  areas: NotamArea[];
+}
+
+/** An area of a NOTAM: one without a limit goes as far as there is any sky. */
+export interface NotamArea {
+  /**
+   * Latitude and longitude of its outline's corners, in degrees: across 180°
+   * the longitude goes on beyond that.
+   */
+  corners: [number, number][];
+  low: NotamLimit | null;
+  high: NotamLimit | null;
+}
+
+/** How high an area begins or ends, above the sea, the ground, or at 1013 hPa. */
+export interface NotamLimit {
+  of: "sea" | "ground" | "level";
+  ft: number;
+}
+
+/**
+ * Where the way goes through areas of NOTAMs. One with a limit above a ground
+ * that isn't read is missing as long.
+ */
+export interface NotamSpaces {
+  spaces: NotamSpace[];
+}
+
+/** Where the way goes through an area, as Space has it. */
+export interface NotamSpace {
+  /** Its number in NotamSpacesArg.areas, from 0 on. */
+  area: number;
+  nm: number[];
+  low: number[];
+  high: number[];
+  in: [number, number][];
 }
 
 /** A flight as picked. */

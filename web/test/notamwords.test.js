@@ -4,12 +4,13 @@ import { test } from "node:test";
 import {
   daysOf,
   groupsOf,
+  limitWords,
   lookWords,
   mayHold,
   notamsOf,
   timeWords,
 } from "../page/notamwords.js";
-import { SOME, briefing, notam } from "./notams.js";
+import { AREAS, SOME, briefing, notam } from "./notams.js";
 
 const said = (...given) => JSON.parse(briefing(...given).body);
 const NOW = Date.parse("2026-06-20T13:42:00Z");
@@ -35,6 +36,14 @@ test("the NOTAMs of several briefings are there once", () => {
   assert.equal(checked, Date.parse("2026-06-20T13:40:00Z"));
   // Each has only a part of them.
   assert.equal(link, "");
+});
+
+test("one that came with its area and without it has that", () => {
+  const { all } = notamsOf([
+    said(AREAS),
+    said(AREAS.map((one) => ({ ...one, geometry: null }))),
+  ]);
+  assert.ok(all.every(({ outlines }) => outlines));
 });
 
 test("whatever may be missing is told", () => {
@@ -270,4 +279,11 @@ test("a flight of another day is asked for by whole days", () => {
     NOW,
     day("22T00:00"),
   ]);
+});
+
+test("a limit that isn't given is missing in the words, too", () => {
+  assert.equal(limitWords(["GND", "FL80"]), "GND to FL80");
+  assert.equal(limitWords(["FL245", ""]), "From FL245");
+  assert.equal(limitWords(["", "FL80"]), "Up to FL80");
+  assert.equal(limitWords(["", ""]), "");
 });

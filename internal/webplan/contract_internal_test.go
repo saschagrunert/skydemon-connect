@@ -58,6 +58,8 @@ func contractTypes() map[string]reflect.Type {
 		reflect.TypeFor[FlightArg](), reflect.TypeFor[ChoicesArg](), reflect.TypeFor[TripArg](),
 		reflect.TypeFor[GroundArg](), reflect.TypeFor[Ground](),
 		reflect.TypeFor[NotamWay](), reflect.TypeFor[NotamPoint](),
+		reflect.TypeFor[NotamSpacesArg](), reflect.TypeFor[NotamArea](),
+		reflect.TypeFor[NotamLimit](), reflect.TypeFor[NotamSpaces](), reflect.TypeFor[NotamSpace](),
 		reflect.TypeFor[SpacesArg](), reflect.TypeFor[Spaces](), reflect.TypeFor[Space](),
 		reflect.TypeFor[MapArg](), reflect.TypeFor[RouteMap](), reflect.TypeFor[MapRoute](),
 		reflect.TypeFor[MapPoint](), reflect.TypeFor[MapField](), reflect.TypeFor[MapGround](),

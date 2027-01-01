@@ -26,6 +26,8 @@ import {
   sign,
   unlessGone,
 } from "./mapwords.js";
+import { areasOn } from "./notamareas.js";
+import { notamsOnMap } from "./notams.js";
 import { wayLine } from "./onway.js";
 import { routeOf } from "./picks.js";
 import { marksOn } from "./waymarks.js";
@@ -141,8 +143,10 @@ export class MapPart {
     const scale = textScale(width);
     const charted = isCharted();
     const marks = marksOn(map, plan);
+    const areas = areasOn(map, notamsOnMap(this.app, flight, plan));
     const key = JSON.stringify([
       ...[width, height, scale, picked, charted, marks],
+      areas,
       ...names,
     ]);
     if (map === this.#map && key === this.#drawn) {
@@ -158,6 +162,7 @@ export class MapPart {
       WHOLE,
       {
         ...{ width, height, scale, charted, picked, marks },
+        areas,
         nameOf: (route) => names.get(route) ?? "",
         pick: (route) => {
           this.app.pick("route", route);

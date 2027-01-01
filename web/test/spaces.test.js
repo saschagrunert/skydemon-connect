@@ -2,7 +2,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { leastOf, skyOf } from "../draw/profile.js";
-import { KINDS, outlineOf, spaceClass, spaceWords } from "../draw/spaces.js";
+import {
+  KINDS,
+  outlineOf,
+  shapeClass,
+  spaceClass,
+  spaceWords,
+} from "../draw/spaces.js";
 
 /** A sky of a px for 10 ft, from 10,000 ft down to the sea. */
 const frame = { y: (ft) => (10_000 - ft) / 10, sky: 0, axis: 1000 };
@@ -32,6 +38,17 @@ test("only what a flight is in and asks for stands out", () => {
   // Nobody may be in these by VFR.
   assert.equal(of("A"), "fd-closed");
   assert.equal(of("P"), "fd-closed");
+});
+
+test("a circle of a NOTAM is dashed, as what is there but at times", () => {
+  const of = (space) => shapeClass({ asks: false, ...space });
+  assert.equal(of({ kind: "C" }), "fd-space");
+  assert.equal(of({ kind: "TRA" }), "fd-space fd-at-times");
+  assert.equal(of({ kind: "NOTAM" }), "fd-space fd-notam");
+  assert.equal(
+    of({ kind: "NOTAM", isAbout: true, asks: true }),
+    "fd-space fd-at-times fd-notam fd-asks",
+  );
 });
 
 test("a place of the flight says what airspace it is in", () => {

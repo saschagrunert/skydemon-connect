@@ -5,8 +5,10 @@
  * can't read one, or there are more than came, it says so.
  */
 
-/** @import { Plan } from "../planner.d.ts" */
+/** @import { NotamLimit, Plan } from "../planner.d.ts" */
+/** @import { Outlines } from "./notamareas.js" */
 
+import { limitOf, outlinesOf } from "./notamareas.js";
 import { zuluOfDay } from "./text.js";
 
 /**
@@ -32,8 +34,12 @@ import { zuluOfDay } from "./text.js";
  * @property {number} until NaN for no end, or none known
  * @property {boolean} isPermanent
  * @property {boolean} isEstimated whether until is about
- * @property {string} limits e.g. "GND to 4500 FT AMSL"
- * @property {number} lowFt where it begins, at least, 0 for not known
+ * @property {[string, string]} limits e.g. "GND" and "4500 FT AMSL", as
+ *   published
+ * @property {NotamLimit | null} low where it begins, null for not known
+ * @property {NotamLimit | null} high where it ends
+ * @property {string} format what EasyVFR draws it as, e.g. "area"
+ * @property {Outlines | null} outlines where it is, as far as that is an area
  * @property {boolean} isForIFR whether it is for IFR flights alone
  * @property {string} link its page, "" for none
  */
@@ -85,7 +91,10 @@ export function notamsOf(briefings) {
       const notam = notamOf(item?.record);
       if (notam) {
         ids.add(notam.id);
-        all.set(notam.id, notam);
+        // One of the briefings may have come without the areas.
+        if (!all.get(notam.id)?.outlines) {
+          all.set(notam.id, notam);
+        }
       }
     }
     isWhole &&=
@@ -114,7 +123,7 @@ export function notamsOf(briefings) {
  * @returns {Notam | null} null for one that says nothing
  */
 function notamOf(record) {
-  const { easyvfr, lowerLimit } = record ?? {};
+  const { easyvfr, geometry, geometrySource } = record ?? {};
   const { notam } = easyvfr ?? {};
   const id = textOf(record?._id);
   const code = textOf(notam?.qCode);
@@ -123,9 +132,6 @@ function notamOf(record) {
   if (!id || !text) {
     return null;
   }
-  const [low, high] = [easyvfr.lowerLimitText, easyvfr.upperLimitText].map(
-    textOf,
-  );
   return {
     id,
     number: textOf(notam.number) || id,
@@ -143,8 +149,11 @@ function notamOf(record) {
     until: timeOf(easyvfr.validUntil),
     isPermanent: easyvfr.permanent === true,
     isEstimated: easyvfr.estimated === true,
-    limits: [low, high].filter(Boolean).join(" to "),
-    lowFt: feetOf(lowerLimit),
+    limits: [textOf(easyvfr.lowerLimitText), textOf(easyvfr.upperLimitText)],
+    low: limitOf(record.lowerLimit),
+    high: limitOf(record.upperLimit),
+    format: textOf(easyvfr.format),
+    outlines: outlinesOf(geometry, geometrySource),
     isForIFR:
       Array.isArray(easyvfr.topics) && easyvfr.topics.includes("ifr-only"),
     link: linkOf(easyvfr.links?.map),
@@ -167,24 +176,6 @@ const plain = (text) =>
   text
     .replace(/\b(close)\(d\/ing\)/gi, "$1d")
     .replace(/\b(hour)\(s\) of service\/servicing\b/gi, "$1s of service");
-
-/** What each of EasyVFR's units is in feet: metres, feet and flight levels. */
-const FEET = new Map([
-  [0, 1 / 0.3048],
-  [1, 1],
-  [6, 100],
-]);
-
-/**
- * A limit in feet, 0 for one that isn't known. One above the ground is higher
- * than that.
- *
- * @param {any} limit
- */
-function feetOf(limit) {
-  const feet = Number(limit?.value) * (FEET.get(limit?.unit) ?? NaN);
-  return Number.isFinite(feet) ? feet : 0;
-}
 
 // ---- Which to look at first
 
@@ -243,7 +234,18 @@ export const lookWords = ({ code, isClosing }, isOwn) =>
 const CLEAR_OF = 1000;
 
 /**
- * A NOTAM in a group.
+ * Whether a NOTAM doesn't concern a flight: one above it, or for IFR only.
+ *
+ * @param {Pick<Notam, "isForIFR" | "low">} notam
+ * @param {{ flown: Pick<Plan["flown"], "levels"> }} plan
+ * @param {boolean} isVFR whether no part of the flight is by IFR
+ */
+export const isApart = ({ isForIFR, low }, { flown }, isVFR) =>
+  (isVFR && isForIFR) ||
+  (low?.ft ?? 0) >= Math.max(0, ...flown.levels) + CLEAR_OF;
+
+/**
+ * A NOTAM as it is of a flight, or of a part of it.
  *
  * @typedef {object} Item
  * @property {Notam} notam
@@ -263,6 +265,29 @@ const CLEAR_OF = 1000;
 
 /** When a flight is somewhere, in ms. @typedef {{ from: number, to: number }} Stay */
 
+/** When one begins and ends, null for not known. */
+/** @typedef {{ leaves: number | null, lands: number | null }} Times */
+
+const UNKNOWN = { leaves: null, lands: null };
+
+/**
+ * A NOTAM as it is on the way, wherever that is.
+ *
+ * @param {Notam} notam
+ * @param {Times} [times]
+ * @param {boolean} [isOwn] as for lookWords
+ * @returns {Item}
+ */
+export const onWay = (notam, { leaves, lands } = UNKNOWN, isOwn = false) => ({
+  notam,
+  look: lookWords(notam, isOwn),
+  isThen: isIn(notam, leaves, lands),
+});
+
+/** @type {(notam: Notam, from: number | null, to: number | null) => boolean} */
+const isIn = (notam, from, to) =>
+  from === null || to === null || mayHold(notam, { from, to });
+
 /**
  * The NOTAMs of a flight by its airfields, which are there without any, too,
  * then those on the way, and last those that hardly concern it: of airfields it
@@ -271,50 +296,35 @@ const CLEAR_OF = 1000;
  * @param {Notam[]} all
  * @param {Pick<Plan, "fields"> & { flown: Pick<Plan["flown"], "levels"> }} plan
  * @param {boolean} isVFR whether no part of it is by IFR
- * @param {{ leaves: number | null, lands: number | null }} [times] when it does,
- *   null for not known
+ * @param {Times} [times]
  * @returns {Group[]}
  */
-export function groupsOf(
-  all,
-  { fields, flown },
-  isVFR,
-  { leaves, lands } = { leaves: null, lands: null },
-) {
+export function groupsOf(all, plan, isVFR, times = UNKNOWN) {
+  const { fields } = plan;
   const coded = fields.filter(({ airfield }) => airfield.coded);
   const codes = [...new Set(coded.map(({ airfield }) => airfield.id))];
   // One of an airfield of the flight without a code can't be told by it.
   const areCoded = coded.length === fields.length;
-  const top = Math.max(0, ...flown.levels) + CLEAR_OF;
   /** @type {Map<string, Item[]>} */
   const groups = new Map([...codes, WAY, PASSED, APART].map((id) => [id, []]));
-  const ends = { from: leaves, to: lands, alternate: null };
-  /** @type {(id: string) => (number | null)[][]} */
-  const staysAt = (id) =>
-    id === WAY
-      ? [[leaves, lands]]
-      : coded
-          .filter(({ airfield }) => airfield.id === id)
-          .map(({ role }) => [ends[role], ends[role]]);
+  const ends = { from: times.leaves, to: times.lands, alternate: null };
   for (const notam of all) {
     const at = codes.filter((code) => notam.places.includes(code));
-    const isApart = (isVFR && notam.isForIFR) || notam.lowFt >= top;
-    const isPassed = areCoded && isOfField(notam);
-    for (const id of isApart
-      ? [APART]
-      : at.length > 0
-        ? at
-        : [isPassed ? PASSED : WAY]) {
-      const look = UNLOOKED.has(id)
-        ? ""
-        : lookWords(notam, at.length > 0 || !areCoded);
-      groups.get(id)?.push({
-        ...{ notam, look },
-        isThen: staysAt(id).some(
-          ([from, to]) =>
-            from === null || to === null || mayHold(notam, { from, to }),
-        ),
-      });
+    if (isApart(notam, plan, isVFR)) {
+      groups.get(APART)?.push({ notam, look: "", isThen: true });
+    } else if (at.length > 0) {
+      const look = lookWords(notam, true);
+      for (const code of at) {
+        const isThen = coded.some(
+          ({ airfield, role }) =>
+            airfield.id === code && isIn(notam, ends[role], ends[role]),
+        );
+        groups.get(code)?.push({ notam, look, isThen });
+      }
+    } else if (areCoded && isOfField(notam)) {
+      groups.get(PASSED)?.push({ notam, look: "", isThen: true });
+    } else {
+      groups.get(WAY)?.push(onWay(notam, times, !areCoded));
     }
   }
   return [...groups]
@@ -424,6 +434,18 @@ export function timeWords({ from, until, isPermanent, isEstimated }, now) {
   const end = `${isEstimated ? "about " : ""}${zuluOfDay(until, now)}`;
   return starts ? `From ${starts} to ${end}` : `Until ${end}`;
 }
+
+/**
+ * Between which limits a NOTAM holds, "" where it says none.
+ *
+ * @param {[string, string]} limits
+ */
+export const limitWords = ([low, high]) =>
+  low && high
+    ? `${low} to ${high}`
+    : low
+      ? `From ${low}`
+      : high && `Up to ${high}`;
 
 /** @param {string} words */
 const capital = (words) => words.slice(0, 1).toUpperCase() + words.slice(1);

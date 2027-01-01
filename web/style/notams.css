@@ -1,12 +1,16 @@
 /* The NOTAMs of a flight, by the airfield or the way they are of. */
 
 /* What it says is as long as EasyVFR has it, and no wider than a phone. */
-.notams {
-  margin-top: 32px;
+.notams,
+.notams-here {
   overflow-wrap: anywhere;
 }
 
-.notams :is(a, .nb) {
+.notams {
+  margin-top: 32px;
+}
+
+:is(.notams, .notams-here) :is(a, .nb) {
   white-space: normal;
 }
 
@@ -114,25 +118,40 @@
   border-top: 1px solid var(--rule);
 }
 
-.group .which {
+:is(.group, .notams-here) .which {
   color: var(--pale);
   font-size: var(--t6);
 }
 
-.group .which b {
+:is(.group, .notams-here) .which b {
   color: var(--ink);
 }
 
-.group .text {
+:is(.group, .notams-here) .text {
   margin-top: 2px;
   font-size: var(--t5);
   white-space: pre-line;
 }
 
-.group .when {
+:is(.group, .notams-here) .when {
   margin-top: 3px;
   color: var(--dim);
   font-size: var(--t6);
+}
+
+/* Those of a place on the large map. */
+.notams-here {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.notams-here li + li {
+  margin-top: 12px;
+}
+
+.notams-here .text {
+  color: var(--ink);
 }
 
 @media (hover: hover) {

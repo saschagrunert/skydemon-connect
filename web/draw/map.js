@@ -1,10 +1,10 @@
 // A small map of a flight's routes, north up: the route picked in the
 // drawing's blue, the others as hairlines, over the ground, with the airfields
-// around. Its coasts are as coarse as the cells of the ground, and it has no
-// airspace.
+// around. Its coasts are as coarse as the cells of the ground, and of airspace it
+// has only the areas of NOTAMs.
 
 /** @import { MapField, MapGround, MapPoint, RouteMap } from "../planner.d.ts" */
-/** @import { Box, Line, WayMark } from "./types.d.ts" */
+/** @import { Box, Line, WayArea, WayMark } from "./types.d.ts" */
 
 import { clamp, crosses, grown, lerp, meets } from "./geometry.js";
 import { symbolParts } from "./sky.js";
@@ -95,15 +95,16 @@ export function shades(ft) {
  *   nameOf: (route: string) => string,
  *   pick: (route: string) => void,
  *   marks?: WayMark[],
+ *   areas?: WayArea[],
  *   read?: (station: string) => void,
  *   taken?: Box[],
  * }} how its size, the route picked, what a tap on another one does, the
- *   weather, what a tap on an airport with any does, and where something else
- *   is on it, so that no name is
+ *   weather, the areas of NOTAMs, what a tap on an airport with weather does,
+ *   and where something else is on it, so that no name is
  */
 export function mapElement(map, how) {
   const { width, height, picked, nameOf, pick, taken = [] } = how;
-  const { marks = [], read } = how;
+  const { marks = [], areas = [], read } = how;
   /** @type {(place: { x: number, y: number }) => [number, number]} */
   const at = ({ x, y }) => [x * width, y * height];
   const own = map.routes.find(({ id }) => id === picked) ?? map.routes[0];
@@ -176,6 +177,7 @@ export function mapElement(map, how) {
   return svg(
     "svg",
     { width, height, viewBox: `0 0 ${round(width)} ${round(height)}` },
+    ...areas.map((area) => areaElement(area, at)),
     ...rings.map((field) => fieldElement(field, at(field), OTHER)),
     ...others.map(({ points }) =>
       svg("path", { class: "fd-hair fd-few", d: through(points.map(at)) }),
@@ -194,6 +196,28 @@ export function mapElement(map, how) {
     ...(read ? weather.hits(read) : []),
   );
 }
+
+/**
+ * The area of a NOTAM.
+ *
+ * @param {WayArea} area
+ * @param {(place: { x: number, y: number }) => [number, number]} at
+ */
+const areaElement = ({ polygons, isLook, isAbout }, at) =>
+  svg(
+    "g",
+    {
+      class: ["fd-notam", isLook && "fd-asks", isAbout && "fd-about"]
+        .filter(Boolean)
+        .join(" "),
+    },
+    ...polygons.map((rings) =>
+      svg("path", {
+        class: "fd-area",
+        d: rings.map((ring) => through(ring.map(at)) + "Z").join(""),
+      }),
+    ),
+  );
 
 /**
  * A point of the route, by its kind.

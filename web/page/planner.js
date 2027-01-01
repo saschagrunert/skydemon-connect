@@ -11,6 +11,8 @@
  *   Ground,
  *   Hours,
  *   HoursArg,
+ *   NotamArea,
+ *   NotamSpace,
  *   PartialPicks,
  *   Planner as Calling,
  *   Problem,
@@ -143,6 +145,11 @@ export class Planner {
   hoursAnew = 0;
   /** The airspace by flight and picks, see spaces. */
   #spaces = /** @type {Map<string, Spaces>} */ (new Map());
+  /** Those of areas of NOTAMs, each with the areas they are of. */
+  #notams =
+    /** @type {Map<string, { areas: NotamArea[], spaces: NotamSpace[] }>} */ (
+      new Map()
+    );
   /** The pilot's own as Go has them, but for the powers, as JSON. */
   #mine = "";
 
@@ -186,10 +193,12 @@ export class Planner {
       this.#maps.clear();
       this.#airs.clear();
       this.#spaces.clear();
+      this.#notams.clear();
     } else if (name === "terrain") {
       this.#ground.clear();
       this.#maps.clear();
       this.#spaces.clear();
+      this.#notams.clear();
     } else if (name === "airspace") {
       this.#spaces.clear();
     }
@@ -344,12 +353,7 @@ export class Planner {
    * @param {Air | null} air
    */
   spaces(flight, picks, air) {
-    const key = JSON.stringify([
-      flight.id,
-      ...QUESTIONS.map((one) => picks[one] ?? flight.planned[one]),
-      air?.winds,
-      air?.departure,
-    ]);
+    const key = spacesKey(flight, picks, air);
     let spaces = this.#spaces.get(key);
     if (!spaces) {
       spaces = this.ask("spaces", { flight: flight.id, picks, air });
@@ -359,9 +363,30 @@ export class Planner {
   }
 
   /**
+   * Where the way picked goes through areas of NOTAMs, kept as long as these
+   * are the same.
+   *
+   * @param {Flight} flight
+   * @param {PartialPicks} picks
+   * @param {Air | null} air
+   * @param {NotamArea[]} areas
+   */
+  notamSpaces(flight, picks, air, areas) {
+    const key = spacesKey(flight, picks, air);
+    const kept = this.#notams.get(key);
+    if (kept?.areas === areas) {
+      return kept.spaces;
+    }
+    const arg = { flight: flight.id, picks, air, areas };
+    const { spaces } = this.ask("notamSpaces", arg);
+    this.#notams.set(key, { areas, spaces });
+    return spaces;
+  }
+
+  /**
    * A flight as the drawing takes it: with its choices, its ground and its air,
-   * but for the ceilings, which the page knows, and the departures to compare,
-   * see hours.js.
+   * but for the ceilings and the NOTAMs, which the page knows, and the
+   * departures to compare, see hours.js.
    *
    * @param {Flight} flight
    * @param {Air | null} air
@@ -382,6 +407,7 @@ export class Planner {
         this.air(flight, ownPicks(picks), minutes, airAt(air, picks)),
       spaces: (picks) =>
         this.spaces(flight, ownPicks(picks), airAt(air, picks)),
+      notams: () => [],
       ceilings: () => [null, null],
     };
   }
@@ -406,10 +432,25 @@ export function ownPicks(picks) {
  * @param {DrawnPicks} picks
  * @returns {Air | null}
  */
-const airAt = (air, { departure }) =>
+export const airAt = (air, { departure }) =>
   air && departure !== undefined
     ? { winds: air.winds, departure: Number(departure) }
     : air;
+
+/**
+ * What the airspace on the way depends on.
+ *
+ * @param {Flight} flight
+ * @param {PartialPicks} picks
+ * @param {Air | null} air
+ */
+const spacesKey = (flight, picks, air) =>
+  JSON.stringify([
+    flight.id,
+    ...QUESTIONS.map((one) => picks[one] ?? flight.planned[one]),
+    air?.winds,
+    air?.departure,
+  ]);
 
 /** The questions, in the order of the drawing. */
 export const QUESTIONS = /** @type {const} */ ([

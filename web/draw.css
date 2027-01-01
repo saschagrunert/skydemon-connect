@@ -598,6 +598,28 @@ path.fd-was {
   stroke: var(--fd-dim);
   stroke-width: 1;
 }
+/* The areas of NOTAMs: those to look at stand out, and where one is but a circle
+   around what it is of, it is dashed. */
+.fd-area {
+  fill: var(--fd-space);
+  fill-rule: evenodd;
+  stroke: var(--fd-dim);
+  stroke-linejoin: round;
+}
+.fd-asks .fd-area {
+  fill: var(--fd-inside);
+  stroke: var(--fd-warning);
+  stroke-width: 2;
+}
+.fd-about .fd-area {
+  stroke-dasharray: 5 4;
+}
+/* They are got again before the flight. */
+@media print {
+  .fd .fd-notam {
+    display: none;
+  }
+}
 /* The weather at an airport: a shape for each, clear of what is behind it. */
 .fd-weather circle,
 .fd-weather path {

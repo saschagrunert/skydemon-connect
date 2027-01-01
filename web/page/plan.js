@@ -68,7 +68,7 @@ import {
 } from "./legs.js";
 import { loadLink } from "./loadsheet.js";
 import { MapPart } from "./map.js";
-import { notamsPart } from "./notams.js";
+import { notamSpaces, notamsPart } from "./notams.js";
 import {
   away,
   classes,
@@ -100,7 +100,7 @@ import {
   picksOf,
   unpick,
 } from "./picks.js";
-import { CallError, QUESTIONS, ownPicks } from "./planner.js";
+import { CallError, QUESTIONS, airAt, ownPicks } from "./planner.js";
 import { unpickPower } from "./powers.js";
 import { changeLink } from "./routesheet.js";
 import { fitRunways, runwaysLine, runwaysPart } from "./runways.js";
@@ -187,8 +187,9 @@ class PlanPage {
   #costs = "";
   /** The profile opened large, while it is. */
   #large = /** @type {BigProfile | null} */ (null);
-  /** The ceilings the drawing has. */
+  /** The ceilings the drawing has, and the areas of NOTAMs. */
   #capped = "";
+  #warned = "";
 
   /** @param {App} app */
   constructor(app) {
@@ -400,6 +401,11 @@ class PlanPage {
         this.#capped = JSON.stringify(ceilings);
         return ceilings;
       },
+      notams: (/** @type {DrawnPicks} */ picks) => {
+        const notams = this.#notamsOn(picks);
+        this.#warned = JSON.stringify(notams);
+        return notams;
+      },
     };
     if (flight.known) {
       return drawn;
@@ -471,7 +477,10 @@ class PlanPage {
         question: this.did.question ?? undefined,
         picks: this.picks,
       });
-    } else if (JSON.stringify(this.#ceilings()) !== this.#capped) {
+    } else if (
+      JSON.stringify(this.#ceilings()) !== this.#capped ||
+      JSON.stringify(this.#notamsOn(this.picks)) !== this.#warned
+    ) {
       // Without a stop to the line on its way, or to what is read out.
       this.#drawing?.updateGround();
     }
@@ -479,6 +488,17 @@ class PlanPage {
     this.#showBalance();
     this.#fit();
     return true;
+  }
+
+  /**
+   * The areas of the NOTAMs on the way with these picks.
+   *
+   * @param {DrawnPicks} picks
+   */
+  #notamsOn(picks) {
+    const { app, flight, plan, did } = this;
+    const air = airAt(did.air, picks);
+    return notamSpaces(app, flight, plan, ownPicks(picks), air);
   }
 
   /** What the costs are counted by. */
@@ -628,11 +648,15 @@ class PlanPage {
     const drawn = this.#drawnFlight(planner);
     const { picks } = this;
     const pick = pickOf(drawn.choices("altitude", picks), picks.altitude);
+    const spaces = drawn.spaces(picks);
     return {
       pick,
       ground: drawn.ground(picks),
       air: drawn.air(picks, Math.ceil(pick.minutes ?? 0)),
-      spaces: drawn.spaces(picks),
+      spaces: {
+        ...spaces,
+        spaces: [...spaces.spaces, ...this.#notamsOn(picks)],
+      },
     };
   }
 

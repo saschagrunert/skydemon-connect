@@ -722,6 +722,7 @@ export function flightOf({
       const pick = all.find(({ id }) => id === (picks.altitude ?? "planned"));
       return spacesOn(pick ?? all[0], airspace);
     },
+    notams: () => [],
     ceilings: () => ceilings,
     routes: Object.keys(routes).map(() => ({ simbrief: null })),
   };

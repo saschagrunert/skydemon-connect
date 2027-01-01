@@ -206,6 +206,10 @@
   margin: 8px 16px 0;
 }
 
+.big-map .whose-areas {
+  margin: 0 16px;
+}
+
 @media (min-width: 45em) {
   .map .fd-map {
     height: 17.5rem;

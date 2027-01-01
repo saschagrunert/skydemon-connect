@@ -399,7 +399,8 @@ There are also danger areas and areas reserved at times, dashed.
 **It is a hint, not a check**: that an altitude has no letter doesn't make it
 free. Look at the chart and the [NOTAMs](#notams).
 
-- **When an airspace is active** isn't told, nor what a NOTAM changes.
+- **When an airspace is active** isn't told, nor what a NOTAM changes: get the
+  [NOTAMs](#notams), whose areas are drawn, too.
 - **Flight levels** are taken as altitudes, as for the
   [ground](#the-highest-ground).
 - **The data is openAIP's**, made by its community, and up to a week old. The
@@ -636,6 +637,11 @@ after 6 hours or more, until you **sign out** below them.
   is or may be closed, no fuel, or an active restricted or danger area. With an
   **open ring** it doesn't hold while you are there. A NOTAM without either may
   matter as much.
+- The **areas** of those about airspace are on the map, and in the drawing from
+  their lower to their upper limit: amber where there is a triangle in the list,
+  in the drawing only if you fly through. A dashed circle is only about where
+  one is, often larger than that. Tap an area on the large map to read its
+  NOTAM.
 - They are those within 5 NM of the route and of the alternate, for the day of
   the flight. A free account has **today's** alone, as UTC has it: for another
   day the page shows these and says so.
