@@ -203,12 +203,17 @@
   }
 
   /* Before the altitude, for the same. */
-  .legs .at-field .alt > .field {
+  .legs .alt > .least,
+  .legs tbody tr:not(:first-child) .alt > .field {
     position: absolute;
     top: 2px;
-    right: 5.5em;
+    right: 5em;
     margin: 0;
     line-height: calc(var(--fig) * 1.25);
+  }
+
+  .legs tbody tr:not(:first-child) .alt > .least + .field {
+    right: 10em;
   }
 
   /* Nothing of it is cut here. */

@@ -115,15 +115,16 @@ func drawnGround(all []below, most int) Ground {
 	return out
 }
 
-// terrainOf is the highest ground below s, and where s is the least above it.
-func (p *Planner) terrainOf(s *sums) PlanTerrain {
+// terrainOf is the highest ground below s, and where s is the least above it, and
+// that of each leg, see legGround.
+func (p *Planner) terrainOf(s *sums) (PlanTerrain, []int) {
 	out := PlanTerrain{Files: nil, Highest: nil, Tightest: nil}
 
 	ground, files := p.groundBelow(s.Pick)
 	if len(files) > 0 {
 		out.Files = files
 
-		return out
+		return out, nil
 	}
 
 	top := math.MaxInt
@@ -132,22 +133,47 @@ func (p *Planner) terrainOf(s *sums) PlanTerrain {
 		top = int(s.Flown.TopFt) / terrain.UnitFt * terrain.UnitFt
 	}
 
-	for i, one := range ground {
-		if out.Highest == nil || one.Ft > *out.Highest {
-			out.Highest = &one.Ft
+	legs := legGround(ground)
+	for leg, ft := range legs {
+		if out.Highest == nil || ft > *out.Highest {
+			out.Highest = &ft
 		}
 
-		// A point between two legs is flown over at the altitudes of both:
-		// the place after it is the next leg's.
+		above := min(s.Levels[leg], top) - ft
+		if out.Tightest == nil || above < out.Tightest.Above {
+			out.Tightest = &TerrainLeg{To: leg + 1, Above: above}
+		}
+	}
+
+	return out, legs
+}
+
+// legGround is the highest ground of each leg, nil without any. A point between
+// two legs is flown over at the altitudes of both, so what is around it counts
+// for both.
+func legGround(ground []below) []int {
+	if len(ground) == 0 {
+		return nil
+	}
+
+	out := make([]int, ground[len(ground)-1].Leg+1)
+	for i := range out {
+		out[i] = math.MinInt
+	}
+
+	for i, one := range ground {
+		// The place after a leg's last one is the next leg's.
 		for _, leg := range []int{one.Leg, ground[min(i+1, len(ground)-1)].Leg} {
-			above := min(s.Levels[leg], top) - one.Ft
-			if out.Tightest == nil || above < out.Tightest.Above {
-				out.Tightest = &TerrainLeg{To: leg + 1, Above: above}
-			}
+			out[leg] = max(out[leg], one.Ft)
 		}
 	}
 
 	return out
+}
+
+// leastAbove is clearFt above the ground, rounded up as that is.
+func leastAbove(groundFt int) int {
+	return (groundFt + clearFt + terrain.UnitFt - 1) / terrain.UnitFt * terrain.UnitFt
 }
 
 // groundBelow is the ground along the way of picked, from its start to its

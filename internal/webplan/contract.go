@@ -1215,6 +1215,7 @@ type Leg struct {
 	LevelFt     int      `json:"levelFt"`
 	FlightLevel bool     `json:"flightLevel"`
 	LevelAtEnd  bool     `json:"levelAtEnd"`
+	LeastFt     *int     `json:"leastFt"`
 	Minutes     *int     `json:"minutes"`
 	Wind        *LegWind `json:"wind"`
 }

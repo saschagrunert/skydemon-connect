@@ -96,14 +96,15 @@ browserTest(
       await textOf(page.locator(".legs thead")),
       "Point ft NM Over L left",
     );
+    await legs.nth(2).locator(".least").waitFor();
     // The time is since the takeoff.
     assert.equal(
       await textOf(legs.nth(1)),
-      "1 Reporting point 4,500 7 +6 min 57.3",
+      "1 Reporting point 4,500 1,000 ft above the ground is ≥ 2,500 7 +6 min 57.3",
     );
     assert.equal(
       await textOf(legs.nth(2)),
-      "2 Radio aid 4,500 24 +19 min 52.9",
+      "2 Radio aid 4,500 1,000 ft above the ground is ≥ 2,900 24 +19 min 52.9",
     );
     assert.match(
       await textOf(page.locator(".card.oil")),
@@ -191,10 +192,17 @@ browserTest(
   },
 );
 
-/** The cells of the legs' altitudes, as they are read. */
-const altitudes = async (page) =>
-  (await page.locator(".legs tbody .alt").allTextContents()).map((text) =>
-    text.replace(/\s/g, " "),
+/**
+ * The cells of the legs' altitudes, as they are read, but for the least ones by
+ * the ground, which come with that.
+ */
+const altitudes = (page) =>
+  page.locator(".legs tbody .alt").evaluateAll((cells) =>
+    cells.map((cell) => {
+      const own = cell.cloneNode(true);
+      own.querySelector(".least")?.remove();
+      return own.textContent.replace(/\s/g, " ");
+    }),
   );
 
 browserTest(
@@ -202,6 +210,7 @@ browserTest(
   { ...PHONE, answer: windOf() },
   async ({ page, url }) => {
     await fly(page, url, THERE);
+    await page.locator(".legs .least").first().waitFor();
     assert.deepEqual(await altitudes(page), [
       "Elevation 197 ft",
       ...Array(3).fill("4,500 ft"),
@@ -228,7 +237,7 @@ browserTest(
           }
           return [...text.getClientRects()];
         };
-        return [...legs.querySelectorAll(".field")].map((field) => {
+        return [...legs.querySelectorAll(".field, .least")].map((field) => {
           const row = field.closest("tr");
           const others = row.querySelectorAll(
             "td:first-child > :not(svg), .blows > span:not(.sr)",
@@ -253,6 +262,8 @@ browserTest(
           );
         });
       });
+    // The two elevations, and the least altitudes of the four legs.
+    const allClear = Array(6).fill(true);
     for (const isWindy of [false, true]) {
       if (isWindy) {
         await addWind(page);
@@ -262,13 +273,13 @@ browserTest(
         await settled(page);
         const at = `${width} px, ${isWindy ? "wind" : "no wind"}`;
         assert.deepEqual(await faults(page), [], at);
-        assert.deepEqual(await areClear(), [true, true], at);
+        assert.deepEqual(await areClear(), allClear, at);
       }
       // As wide as a sheet.
       await page.setViewportSize({ width: 1196, height: 844 });
       await page.emulateMedia({ media: "print" });
       await settled(page);
-      assert.deepEqual(await areClear(), [true, true], "on paper");
+      assert.deepEqual(await areClear(), allClear, "on paper");
       await page.emulateMedia({ media: "screen" });
     }
   },
@@ -302,11 +313,13 @@ browserTest(
     );
     await fly(page, url, route);
     const alt = page.locator(".legs tbody tr .alt").nth(2);
-    assert.equal(await textOf(alt), "10,500 from its start");
+    await alt.locator(".least").waitFor();
+    const least = " 1,000 ft above the ground is ≥ 2,900";
+    assert.equal(await textOf(alt), `10,500 from its start${least}`);
     for (const width of [195, 300]) {
       await page.setViewportSize({ width, height: 844 });
       await settled(page);
-      assert.equal(await textOf(alt), "10,500 ft from its start");
+      assert.equal(await textOf(alt), `10,500 ft from its start${least} ft`);
       // Nothing is said behind that.
       const behind = await alt.evaluate(
         (cell) => getComputedStyle(cell, "::after").content,
@@ -1346,8 +1359,8 @@ for (const ft of [4500, 10_500]) {
               const boxOf = (node) => {
                 const text = document.createRange();
                 text.selectNodeContents(node);
-                // Below the last altitude, see the test of the elevations.
-                const field = node.querySelector(".field");
+                // Below an altitude, see the test of the elevations.
+                const field = node.querySelector(".least, .field");
                 if (field) {
                   text.setEndBefore(field);
                 }
@@ -1438,11 +1451,13 @@ for (const [device, settings] of [
 
       // Only a new altitude says where it begins.
       const legs = page.locator(".legs tr[data-leg]");
-      const levels = await legs
-        .locator(".alt")
-        .evaluateAll((cells) =>
-          cells.slice(1).map((cell) => cell.innerText.replace(/\s+/g, " ")),
-        );
+      const levels = await legs.locator(".alt").evaluateAll((cells) =>
+        cells.slice(1).map((cell) => {
+          const own = cell.cloneNode(true);
+          own.querySelector(".least")?.remove();
+          return own.textContent.replace(/\s+/g, " ");
+        }),
+      );
       assert.deepEqual(levels, [
         "FL60",
         "FL60",

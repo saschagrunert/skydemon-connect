@@ -33,6 +33,10 @@ const low = (page) =>
     .filter({ hasText: / the highest ground within 5 NM/ });
 const limits = (page) => limitsOf(page);
 
+/** The least altitudes of the legs, and those of them that are higher. */
+const leasts = (page) => page.locator(".legs .least");
+const tooLow = (page) => page.locator(".legs .least.low");
+
 /** The names of the files asked for, each answered by answer, else as it is. */
 async function filesBy(page, answer = (route) => route.continue()) {
   const asked = [];
@@ -58,6 +62,8 @@ browserTest(
     await page.locator(".draw svg text").first().waitFor();
     await settled(page);
     assert.equal(await hills(page).count(), 0);
+    assert.equal(await leasts(page).count(), 0);
+    await page.locator('[data-leg="2"]').click();
     const drawing = await page.locator(".draw").boundingBox();
 
     come();
@@ -72,6 +78,14 @@ browserTest(
       await textOf(page.locator(".over-ground")),
       /^Highest ground within 5 NM: 2,\d00 ft\. [12],\d00 ft above the /,
     );
+    // Each leg has its own, and the one that was tapped stays so.
+    assert.equal(await leasts(page).count(), 4);
+    assert.match(
+      await textOf(leasts(page).nth(2)),
+      /^1,000 ft above the ground is ≥ 3,\d00( ft)?$/,
+    );
+    assert.equal(await tooLow(page).count(), 0);
+    assert.equal(await page.locator('[data-leg="2"].on').count(), 1);
     // It is no check.
     assert.match(await limits(page), /Not checked: .*obstacles, airspace\./);
 
@@ -86,6 +100,7 @@ browserTest(
     );
     assert.equal(await page.locator(".terrain").count(), 0);
     await steep(page).waitFor();
+    assert.ok((await tooLow(page).count()) > 0);
     assert.deepEqual(asked, [CENTRAL_EUROPE]);
   },
 );

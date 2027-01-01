@@ -2311,6 +2311,12 @@ export interface Leg {
    * The first leg's is from its start either way.
    */
   levelAtEnd: boolean;
+  /**
+   * 1,000 ft above the highest ground within 5 NM of it, rounded up to 100 ft,
+   * null as long as that isn't loaded, see PlanTerrain. A hint, as it knows of
+   * no obstacles.
+   */
+  leastFt: number | null;
   /** Its own time; the legs' add up to the flight's. */
   minutes: number | null;
   /**

@@ -55,7 +55,14 @@ import {
 } from "./handover.js";
 import { hoursOf, leaveAt } from "./hours.js";
 import { keepAircraft } from "./keep.js";
-import { fitNames, legAt, legsTable, markLeg, unnamed } from "./legs.js";
+import {
+  fitNames,
+  legAt,
+  legsTable,
+  markLeg,
+  unnamed,
+  writeLeasts,
+} from "./legs.js";
 import { loadLink } from "./loadsheet.js";
 import { MapPart } from "./map.js";
 import { notamsPart } from "./notams.js";
@@ -569,6 +576,7 @@ class PlanPage {
       throw error;
     }
     this.#writeTerrain();
+    writeLeasts(this.legs, this.plan.points);
     this.#fit();
   }
 

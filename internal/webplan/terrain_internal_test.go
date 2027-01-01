@@ -145,6 +145,42 @@ func TestTerrainNotReached(t *testing.T) {
 	}
 }
 
+// Each leg tells the altitude that its own ground asks for, and a hill beside a
+// point counts for both of its legs.
+func TestTerrainLegs(t *testing.T) {
+	t.Parallel()
+
+	p := steppedPlanner(t, "4500/4500/4500/4500/4500")
+
+	leasts := func() []int {
+		t.Helper()
+
+		var out []int
+
+		for _, point := range planOf(t, p, 0, Picks{}).Points[1:] {
+			if point.Leg.LeastFt != nil {
+				out = append(out, *point.Leg.LeastFt)
+			}
+		}
+
+		return out
+	}
+
+	if got := leasts(); len(got) > 0 {
+		t.Errorf("before: %v", got)
+	}
+
+	_, err := p.readTerrain(None{}, testTerrain(t, atTurn(3000)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// At the ends it is the airfields', of 197 and 384 ft.
+	if got := leasts(); !slices.Equal(got, []int{1200, 4000, 4000, 1400}) {
+		t.Errorf("%v", got)
+	}
+}
+
 // Ground that isn't there to read is no ground at the sea's level.
 func TestTerrainDamaged(t *testing.T) {
 	t.Parallel()

@@ -188,8 +188,9 @@ func TestPaste(t *testing.T) {
 			"Direct line: airspace isn't checked.",
 		},
 		{
+			// Each leg by its direction.
 			"EDFE SGB EDFE", "EDFE-EDFE pasted.flightplan",
-			[]int{2500, 2500},
+			[]int{2500, 3500},
 			"Pasted here: airspace isn't checked.",
 		},
 	} {
@@ -244,5 +245,69 @@ func TestPasteOn(t *testing.T) {
 	if r := back.Head.Routes[0]; !r.Pasted || !r.WayBack ||
 		back.Routes[0].File.Head.Name != "EDFE-EDKB pasted.flightplan" {
 		t.Errorf("%+v", back.Head)
+	}
+}
+
+// Each leg of a pasted route without altitudes is at the one that the ground
+// near it asks for: up before it and down behind it.
+func TestPasteLevels(t *testing.T) {
+	t.Parallel()
+
+	const (
+		text  = "EDKB 5043N00718E 5030N00748E 5010N00818E EDFE"
+		hills = 4600
+	)
+
+	p := pastePlanner(t)
+	craft := p.listing().Aircraft[0].ID
+
+	levelsOf := func(text string) ([]int, []bool) {
+		t.Helper()
+
+		made, data, err := p.paste(PasteArg{Text: text, Aircraft: craft})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		points := testOpen(t, p, made.Name, data).Parsed[0].Points[1:]
+		levels, atEnd := make([]int, len(points)), make([]bool, len(points))
+
+		for i := range points {
+			levels[i], atEnd[i] = points[i].LevelFt, points[i].LevelAtEnd
+		}
+
+		return levels, atEnd
+	}
+
+	if got, _ := levelsOf(text); !slices.Equal(got, []int{3500, 3500, 3500, 3500}) {
+		t.Errorf("without the ground %v", got)
+	}
+
+	_, err := p.readTerrain(None{}, testTerrain(t, onSecond(hills)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, atEnd := levelsOf(text)
+	if !slices.Equal(got, []int{3500, 7500, 3500, 3500}) ||
+		!slices.Equal(atEnd, []bool{false, false, true, false}) {
+		t.Errorf("%v, %v", got, atEnd)
+	}
+
+	// Nowhere lower than what the plan says of each leg.
+	plan := planOf(t, p, 0, Picks{})
+	for i := range plan.Points[1:] {
+		if leg := plan.Points[i+1].Leg; leg.LeastFt == nil || leg.LevelFt < *leg.LeastFt {
+			t.Errorf("leg %d: %+v", i+1, leg)
+		}
+	}
+
+	if plan.Terrain.Tightest.Above < clearFt {
+		t.Errorf("%+v", plan.Terrain.Tightest)
+	}
+
+	// Its own altitude stays, whatever the ground is.
+	if got, _ := levelsOf("N0110A045 " + text); !slices.Equal(got, []int{4500, 4500, 4500, 4500}) {
+		t.Errorf("its own %v", got)
 	}
 }

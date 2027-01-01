@@ -23,7 +23,8 @@ import {
 
 /**
  * The table: each leg's altitude, quieter where it is that of the leg before,
- * the elevations of the airfields, that of the first where it has no leg, and
+ * and below it the least one by the ground, amber where the leg is lower, the
+ * elevations of the airfields, that of the first where it has no leg, and
  * the time since the takeoff, as in the EFB app's pilot log.
  *
  * @param {App} app
@@ -94,7 +95,6 @@ export function legsTable(app, flight, plan, inHours, probe) {
               class: classes(
                 i === points.length - 1 && "end",
                 point.extra && "extra",
-                point.leg && point.fieldFt !== null && "at-field",
                 isLeft(points, i + 1) && "dashed",
               ),
             },
@@ -104,8 +104,36 @@ export function legsTable(app, flight, plan, inHours, probe) {
       }),
     ),
   );
+  writeLeasts(table, points);
   pointAt(app, table, plan, probe);
   return table;
+}
+
+/**
+ * Writes the least altitude of each leg by the ground into the table, once that
+ * is loaded: amber where the leg is lower.
+ *
+ * @param {ParentNode} table
+ * @param {PlanPoint[]} points
+ */
+export function writeLeasts(table, points) {
+  const levels = points.some(({ leg }) => leg?.flightLevel);
+  table.querySelectorAll("tr[data-leg] .alt").forEach((cell, i) => {
+    const { leg } = points[i];
+    cell.querySelector(".least")?.remove();
+    if (leg && leg.leastFt !== null) {
+      cell.insertBefore(
+        h(
+          "span",
+          { class: classes("least", leg.levelFt < leg.leastFt && "low") },
+          h("span", { class: "sr" }, "1,000\u00a0ft above the ground is\u00a0"),
+          h("span", { "aria-hidden": "true" }, "≥\u2009"),
+          inFeet(leg.leastFt, levels),
+        ),
+        cell.querySelector(".field"),
+      );
+    }
+  });
 }
 
 /**

@@ -60,7 +60,7 @@
 }
 
 .legs th.point {
-  width: 35%;
+  width: 37%;
   padding-left: 28px;
   text-align: left;
 }
@@ -70,7 +70,7 @@
 }
 
 .legs th.since {
-  width: 24%;
+  width: 22%;
 }
 
 /* Below each other only where the unit is two words. */
@@ -126,9 +126,14 @@
   color: var(--dim);
 }
 
-/* Clear of what stands below the point: it goes on to the right. */
+/* To the left as far as it takes. */
 .legs .alt > span {
-  margin-left: 8px;
+  margin-left: -32px;
+}
+
+/* Of a leg lower than that: amber, but as dark as so small a text has to be. */
+.legs .alt > .low {
+  color: color-mix(in srgb, var(--amber) 80%, var(--ink));
 }
 
 /* To the left of the altitude, which stays below the others. */
@@ -161,10 +166,10 @@
   line-height: inherit;
 }
 
-/* That of the destination is where a long name would go on to: that has only
-   what four digits leave of it. */
-.legs .at-field td:first-child > span:not(.sr) {
-  max-width: calc(100% + var(--fig) * 0.65);
+/* Below an altitude stands the least one, where a long name would go on to, and
+   which may begin left of its column. */
+.legs tbody tr:not(:first-child) td:first-child > span:not(.sr) {
+  max-width: calc(100% - 6px);
   overflow-wrap: break-word;
   white-space: normal;
 }
@@ -373,24 +378,19 @@
   }
 }
 
-/* What is below the wind goes on to its left. */
+/* What is below the wind goes on to its right, where there is nothing. */
 .legs .blows > span:not(.sr) {
-  margin-left: -1.5em;
+  margin-right: -1.5em;
 }
 
-/* A long name goes on up to the wind alone, then below itself. */
-.legs.windy td:first-child > span {
-  max-width: calc(100% + var(--fig) * 1.8);
-  white-space: normal;
+/* The least altitude fills its column there. */
+.legs.windy tbody tr:not(:first-child) td:first-child > span:not(.sr) {
+  max-width: calc(100% - 6px);
 }
 
 /* There is no wind at the first point. */
 .legs.windy tbody tr:first-child td:first-child > span {
   max-width: calc(100% + var(--fig) * 9);
-}
-
-.legs.windy .alt > span {
-  margin: 1.35em 0 0 -32px;
 }
 
 .legs .blows svg {
@@ -426,13 +426,8 @@
 }
 
 @media (min-width: 45em) {
-  /* Beside the name. */
-  .legs.windy tbody td:first-child > span {
-    max-width: 150%;
-  }
-
-  .legs.windy .alt > span {
-    margin: 0 0 0 -32px;
+  .legs .blows > span:not(.sr) {
+    margin-right: 0;
   }
 }
 
@@ -456,11 +451,21 @@
     font-size: var(--t5);
   }
 
+  /* The time stays clear of the miles beside it. */
+  .legs th.point {
+    width: 35%;
+  }
+
+  .legs th.since {
+    width: 24%;
+  }
+
   .legs.windy {
     --fig: var(--t5);
   }
 
-  .legs.windy th {
+  .legs.windy th,
+  .legs.windy .least {
     font-size: 0.75rem;
   }
 
@@ -546,11 +551,10 @@
 
   .legs .blows > span:not(.sr) {
     display: inline;
-    margin-left: 6px;
+    margin: 0 0 0 6px;
   }
 
-  .legs .alt > span,
-  .legs.windy .alt > span {
+  .legs .alt > span {
     margin: 0;
   }
 
