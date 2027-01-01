@@ -590,11 +590,16 @@ nowhere. CI keeps them for a week, on the run's page: what failed in
 
 CI runs it when an input of the page changed, and on `main`, also once a
 week, but not again for a pull request merged with just the files its own
-run passed with (`tools/ci/tested.sh`), as for the screenshots. It takes
-ten jobs beside each other, `web-part (1)` to `web-part (10)`, each with a
-part of the tests: `make test-web WEB_PART=2/10` runs the second of ten,
-a tenth of each file's tests, where a test counts once for each browser,
-and about as many of each browser.
+run passed with (`tools/ci/tested.sh`), as for the screenshots. It splits
+the tests among jobs beside each other, `web-part (1)` and so on, by how
+long each test took in the last five runs (`tools/ci/times.sh`,
+`web/test/parts.js`): as many jobs as it takes for five minutes of tests
+each, but twelve at most, as GitHub runs 20 of an account at once. A test
+counts once for each browser, and one that wasn't timed yet goes to the parts
+in turn. `make test-web WEB_PART=2/12` runs the
+second of twelve parts of about as many tests each, and with `WEB_SPLIT` too,
+the path in the checkout of a run's artifact `web-split`, just what that
+run's job did.
 The check to require is `web`: it is there in every run, and passes when
 all parts did or weren't needed.
 

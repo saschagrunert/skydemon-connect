@@ -6,13 +6,14 @@
  */
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { env } from "node:process";
+import { argv, env } from "node:process";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { count, keep } from "./coverage.js";
 import { TODAY, dateFrom } from "./date.js";
 import { CLEAR, asksForTile } from "./charts.js";
 import { keepFailed, watch } from "./failed.js";
+import { leave, nameOf, partToRun, split, timesToSplitBy } from "./parts.js";
 import { answered } from "./pilot.js";
 import { serve } from "./serve.js";
 import { asksForReport } from "./weather.js";
@@ -30,22 +31,33 @@ export const DIR = fileURLToPath(new URL("../../build/web", import.meta.url));
  */
 const NOWHERE = { server: "http://127.0.0.1:9", bypass: "127.0.0.1" };
 
-/**
- * WEB_PART=2/4 has each file run one of every four of its tests here, a
- * browser's each: the four parts together run each once. The first four go
- * to the parts from the first on, the next four from the second on, and so
- * on: as the browsers take turns, a part would else get nearly one alone,
- * and WebKit takes longer.
- */
-const [PART, PARTS] = (env.WEB_PART || "1/1").split("/").map(Number);
-if (!(PART >= 1 && PART <= PARTS)) {
-  throw new Error(`WEB_PART=${env.WEB_PART} isn't as 2/4`);
-}
-let told = 0;
+/** This test file, as the times of the tests name it. */
+const FILE = nameOf(argv[1] ?? "tests");
 
-/** Whether the next test, of one browser, is in the part to run. */
-const inPart = () => {
-  const at = told++;
+/**
+ * WEB_PART=2/4 has each file run only its tests, of one browser each, that
+ * are in the second of four parts: the four together run each once. Those that
+ * were timed before are in the part of split, see parts.js. Of the others,
+ * as of a new test, the first four go to the parts from the first on, the
+ * next four from the second on, and so on: as the browsers take turns, a part
+ * would else get nearly one alone, and WebKit takes longer.
+ */
+const [PART, PARTS] = partToRun();
+const PART_OF = split(await timesToSplitBy(), PARTS).get(FILE);
+let untimed = 0;
+
+/** All tests of the file, and how long those took that ran, in ms. */
+const tests = [];
+const ran = [];
+
+/** Whether a test, of one browser, is in the part to run. */
+const inPart = (name) => {
+  tests.push(name);
+  const part = PART_OF?.get(name);
+  if (part !== undefined) {
+    return part === PART;
+  }
+  const at = untimed++;
   return (at + Math.floor(at / PARTS)) % PARTS === PART - 1;
 };
 
@@ -66,6 +78,7 @@ after(async () => {
   }
   (await served)?.stop();
   await keep();
+  await leave(FILE, tests, ran);
 });
 
 /**
@@ -230,10 +243,12 @@ export function browserTest(name, options, fn) {
   for (const type of [chromium, webkit, firefox].filter((one) =>
     only ? one.name() === only : one !== firefox,
   )) {
-    if (!inPart()) {
+    const title = `${name}, in ${type.name()}`;
+    if (!inPart(title)) {
       continue;
     }
-    test(`${name}, in ${type.name()}`, async () => {
+    test(title, async () => {
+      const start = performance.now();
       const server = await (from ? from() : (served ??= serve(DIR, 0)));
       const { url } = server;
       const context = await (
@@ -291,13 +306,14 @@ export function browserTest(name, options, fn) {
         const why = first
           ? new Error(others().join("\n"), { cause: error })
           : error;
-        await keepFailed(`${name}, in ${type.name()}`, context, why);
+        await keepFailed(title, context, why);
         throw why;
       } finally {
         await context.close();
         if (from) {
           server.stop();
         }
+        ran.push([title, Math.round(performance.now() - start)]);
       }
       // And what went wrong as it was closed.
       assert.deepEqual(others(), []);

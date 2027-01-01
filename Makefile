@@ -558,8 +558,8 @@ JS_COVERAGE ?=
 # running: jstest/leftover.js ends that. A test that never waits, as an
 # endless loop, runs on with a newer node: that is left to the job's limit.
 JS_TEST_TIMEOUT = 180000
-RUN_JS_TESTS = --require ./internal/plugin/jstest/leftover.js \
-	--test --test-timeout=$(JS_TEST_TIMEOUT)
+JS_TEST_FLAGS = --require ./internal/plugin/jstest/leftover.js --test-timeout=$(JS_TEST_TIMEOUT)
+RUN_JS_TESTS = $(JS_TEST_FLAGS) --test
 JS_COVERAGE_FLAGS = --experimental-test-coverage \
 	--test-coverage-include='internal/plugin/package/**' \
 	--test-reporter=spec --test-reporter-destination=stdout \
@@ -650,8 +650,12 @@ test-wasm: web-wasm ## Run the tests of the planner's Go part as WebAssembly in 
 # web/test/draw.browser.js. WEB_PART=2/4 has it run the second of four
 # parts of the tests, as each of CI's jobs runs one, see
 # web/test/browsers.js: those of the scripts, a second in all, are in the
-# first.
+# first. WEB_SPLIT names a file with the times they took before, which the
+# parts are made by then, see web/test/parts.js. How long each took now is
+# in build/web-times.
 WEB_PART ?=
+WEB_TIMES_DIR := $(BUILD_DIR)/web-times
+WEB_TIMES_MOUNT = -e WEB_TIMES=/times -v "$(CURDIR)/$(WEB_TIMES_DIR):/times:rw,z"
 # WEB_COVERAGE=1, given to make, has Chromium count the lines of the page's
 # scripts that the tests run, see web/test/coverage.js: each test file leaves
 # its counts in build/web-coverage, and, where all of them ran, not a part,
@@ -668,7 +672,7 @@ WEB_TRACE ?=
 WEB_FAILED_DIR := $(BUILD_DIR)/web-failed
 WEB_FAILED_MOUNT = -e WEB_FAILED=/failed -v "$(CURDIR)/$(WEB_FAILED_DIR):/failed:rw,z" \
 	$(if $(WEB_TRACE),-e WEB_TRACE=1)
-WEB_TOOL = $(call JS_TOOL,node,$(1),-e NODE_PATH=/tmp/js/node_modules -e DRAW_SWEEP -e WEB_PART $(2),$(PLAYWRIGHT_IMAGE_CHECKED))
+WEB_TOOL = $(call JS_TOOL,node,$(1),-e NODE_PATH=/tmp/js/node_modules -e DRAW_SWEEP -e WEB_PART -e WEB_SPLIT $(2),$(PLAYWRIGHT_IMAGE_CHECKED))
 WEB_TESTS = $(if $(filter-out 1/%,$(WEB_PART)),,$(sort $(wildcard web/test/*.test.js))) \
 	$(sort $(wildcard web/test/*.browser.js))
 
@@ -697,7 +701,9 @@ test-web: web web-image ## Build the planner's page and test it in Chromium, Web
 	grep -E '^(airports|A|M)\b' $(WEB_EXAMPLE)/airports.txt > $(WEB_TEST_AIRPORTS)
 	$(if $(WEB_COVERAGE),rm -rf $(WEB_COVERAGE_DIR) && mkdir -p $(WEB_COVERAGE_DIR))
 	rm -rf $(WEB_FAILED_DIR) && mkdir -p $(WEB_FAILED_DIR)
-	$(call WEB_TOOL,ro,$(WEB_TEST_MOUNT) $(WEB_COVERAGE_MOUNT) $(WEB_FAILED_MOUNT)) $(RUN_JS_TESTS) $(WEB_TESTS) || \
+	rm -rf $(WEB_TIMES_DIR) && mkdir -p $(WEB_TIMES_DIR)
+	$(call WEB_TOOL,ro,$(WEB_TEST_MOUNT) $(WEB_COVERAGE_MOUNT) $(WEB_FAILED_MOUNT) $(WEB_TIMES_MOUNT)) \
+		$(JS_TEST_FLAGS) web/test/run.js $(WEB_TESTS) || \
 		{ echo "ERROR: $(WEB_FAILED_DIR) has what is kept of the tests in a browser that failed, if any did" >&2; exit 1; }
 	$(if $(WEB_COVERAGE),$(if $(WEB_PART),,$(call WEB_TOOL,ro,$(WEB_COVERAGE_MOUNT)) web/test/coverage.js /cov /cov/lcov.info))
 
