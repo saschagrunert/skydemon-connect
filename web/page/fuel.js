@@ -31,6 +31,7 @@ import {
   uncounted,
   uncountedWords,
 } from "./alternate.js";
+import { nearbyPart } from "./nearby.js";
 import { classes, dot, heard, tick, withoutRefuelling } from "./parts.js";
 import { fuelState } from "./state.js";
 import {
@@ -206,6 +207,7 @@ function neededCard(app, plan, needed, about) {
           row("Usable", [other(usable), fuelText(usable, unit)], "soft"),
       ),
       fuel && h("p", { class: "fine" }, tanksWords(fuel, craft)),
+      nearbyPart(plan, about),
     ],
   });
 }
@@ -580,6 +582,7 @@ function usedCard(app, plan, fuel, about) {
     more: [
       h("ul", { class: "rows three" }, rows(fuel)),
       h("p", { class: "fine" }, tanksWords(fuel, craft)),
+      nearbyPart(plan, about),
     ],
   });
 }

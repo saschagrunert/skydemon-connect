@@ -91,6 +91,14 @@ func (s *sums) onward(perf *route.Performance) (*onward, error) {
 		return nil, nil //nolint:nilnil // no alternate, as said
 	}
 
+	return s.onwardTo(way, r.Head.Alternate, perf)
+}
+
+// onwardTo is the flight on by way, which leads from the destination to an
+// alternate.
+func (s *sums) onwardTo(
+	way *planned, alternate *Airfield, perf *route.Performance,
+) (*onward, error) {
 	along, tracks := way.lengths()
 	out := &onward{NM: along[1], Track: tracks[1]}
 	out.LevelFt, out.Unit = s.onwardLevel(&way.Route.Points[1])
@@ -98,7 +106,7 @@ func (s *sums) onward(perf *route.Performance) (*onward, error) {
 	_, from := elevations(s.Pick.Flight)
 	legs := []leg{{NM: out.NM, LevelFt: out.LevelFt, FromStart: true}}
 
-	flight, err := startOf(legs, from, r.Head.Alternate.elevation(), perf)
+	flight, err := startOf(legs, from, alternate.elevation(), perf)
 	if err != nil {
 		return nil, err
 	}

@@ -361,6 +361,24 @@ climb, which SkyDemon leaves out: so with an alternate the page mostly wants
 more fuel than SkyDemon does. A SimBrief plan has reserves of its own, so
 nothing is said of them for it.
 
+### Alternates nearby
+
+Where no alternate is planned, the card **Fuel** has up to three airfields
+within 50 NM of the destination where your aircraft can land: which way and
+how far each is, the fuel above the minimum with it as the alternate, e.g.
+`+25.2 L`, and the runway left. An amber triangle marks too little fuel, or
+less runway than advised.
+
+- They are ideas: weather, airspace, opening hours and whether you may land
+  there aren't checked. Military airfields are left out as far as their names
+  tell, as are private airstrips in the United States. A flight by IFR gets
+  only larger airports.
+- Runways count as dry and without a wind, as on a hot day. Without figures for
+  your aircraft stands how long the runway is, at least as long as the shorter
+  one of your departure and your destination.
+- None counts in the flight's fuel, and no file has it: plan the one you take in
+  SkyDemon.
+
 ## Weight and balance
 
 Below the takeoff weight, or on the tile **Balance**, stands whether the

@@ -51,19 +51,32 @@ func (p *Planner) plan(arg FlightArg) (Plan, error) {
 		return out, nil
 	}
 
-	planned, err := sumsOf(picked.Flight.pick(Picks{}).in(picked.Air))
+	out.Planned, err = p.asPlanned(picked)
 	if err != nil {
 		return Plan{}, err
 	}
 
-	// There is nothing to compare another aircraft with where the flight's
-	// own isn't known.
-	if planned.Flown != nil {
-		out.Planned = planned.totals()
-		out.Planned.Cost = p.costOf(planned)
+	out.Nearby, err = p.nearby(s, figures, arg.GoingOnKg)
+	if err != nil {
+		return Plan{}, err
 	}
 
 	out.Fuel = s.fuel()
+
+	return out, nil
+}
+
+// asPlanned are the figures of picked's flight as planned, in the same air: nil
+// where its own aircraft isn't known, as there is nothing to compare another one
+// with then.
+func (p *Planner) asPlanned(picked *pick) (*Totals, error) {
+	planned, err := sumsOf(picked.Flight.pick(Picks{}).in(picked.Air))
+	if err != nil || planned.Flown == nil {
+		return nil, err
+	}
+
+	out := planned.totals()
+	out.Cost = p.costOf(planned)
 
 	return out, nil
 }

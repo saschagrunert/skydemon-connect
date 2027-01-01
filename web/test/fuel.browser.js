@@ -106,6 +106,72 @@ const keys = (page) =>
       ),
     );
 
+/** Airfields around EDFE in place of those of the test. */
+const AROUND = [
+  "airports\t2026-06-20",
+  "A\tEDFE\tFrankfurt-Egelsbach\t49.972\t8.630\t384\t08 1400 asphalt",
+  "M\tEDDF\tFrankfurt Main\t50.027\t8.558\t364\t07 4000 asphalt",
+  "A\tDE-0123\tDonaueschingen-Villingen an der langen Lahn\t50.272\t8.630\t384\t08 850 asphalt",
+  "A\tEDKB\tBonn-Hangelar\t50.769\t7.164\t197\t11 800 asphalt",
+  "",
+].join("\n");
+
+for (const [device, settings] of Object.entries({ PC, PHONE })) {
+  browserTest(
+    `a flight without an alternate has some nearby: ${device}`,
+    settings,
+    async ({ page, url }) => {
+      await page.route("**/airports.txt", (request) =>
+        request.fulfill({ body: AROUND, contentType: "text/plain" }),
+      );
+      const near = card(page).locator(".nearby li");
+      const words = async () => {
+        await unfold(page, "fuel");
+        return Promise.all((await near.all()).map(textOf));
+      };
+
+      await fly(page, url);
+      const [first, second, ...others] = await words();
+      assert.deepEqual(others, []);
+      assert.match(
+        first,
+        /^EDDF Frankfurt Main 4 NM .*29\.5 L above the minimum .*3,\d\d0 m of runway left$/,
+      );
+      assert.match(
+        second,
+        /^DE-0123 Donaueschingen.* 18 NM .*26\.\d L above the minimum .* m of runway left, tight$/,
+      );
+      assert.equal(await near.first().locator(".ok").count(), 1);
+      assert.equal(await near.first().locator(".dot").count(), 0);
+      assert.equal(await near.last().locator(".dot.amber").count(), 1);
+
+      // Beside each other, each figure as high as its neighbour's.
+      for (const width of [settings.viewport.width, 320, 280]) {
+        await page.setViewportSize({ width, height: 844 });
+        await settled(page);
+        await unfold(page, "fuel");
+        assert.deepEqual(await faults(page, { touch: settings.isMobile }), []);
+        const tops = await near.evaluateAll((all) =>
+          all.map((one) => one.lastElementChild.getBoundingClientRect().top),
+        );
+        assert.equal(tops[0], tops[1], `${width} px`);
+      }
+      await page.setViewportSize(settings.viewport);
+
+      // Enough for the flight, but not for going on as far as that.
+      await fly(page, url, [tank(46)]);
+      assert.match((await words())[1], /\d\.\d L below the minimum/);
+      assert.equal(await near.last().locator(".dot.amber").count(), 2);
+
+      // With one planned, and where the fuel doesn't get there, there are none.
+      await fly(page, url, [alternate()]);
+      assert.deepEqual(await words(), []);
+      await fly(page, url, [tank(20)]);
+      assert.deepEqual(await words(), []);
+    },
+  );
+}
+
 browserTest(
   "the fuel needed is the sum of its lines, and what is over the rest",
   PC,
@@ -894,7 +960,10 @@ browserTest(
     assert.equal(await card(page).locator(".verdict .dot").count(), 1);
     const all = await allOf(card(page));
     assert.match(all, /Usable 18\.0 gal 68\.0 L/);
-    assert.match(all, /74\.0 L in the tanks, 6\.0 L of it unusable\.$/);
+    assert.match(all, /74\.0 L in the tanks, 6\.0 L of it unusable\./);
+    // Nor are the alternates nearby sure by its own file's fuel.
+    assert.equal(await card(page).locator(".nearby .ok").count(), 0);
+    assert.equal(await card(page).locator(".nearby .dot.open").count(), 1);
     // Lower it takes less, and is enough.
     await row(page, "3,500 ft").click();
     assert.match(await both(page), /L left without refuelling$/);

@@ -1439,6 +1439,12 @@ export interface Plan {
    */
   fields: PlanField[];
   /**
+   * Where the flight could go on to from its destination, the nearest first,
+   * three at most: empty with an alternate, or one that can't be read, and
+   * where nothing is counted or the fuel doesn't get to the destination.
+   */
+  nearby: Nearby[];
+  /**
    * The METARs and TAFs to ask metars.eu for now, each once: with what came,
    * plan may name more of them, as an airfield without gets those of the next
    * one near it. Empty in still air, and for a flight too far ahead.
@@ -1456,6 +1462,47 @@ export interface Plan {
   terrain: PlanTerrain;
   /** What to tell beside the figures, the ones to check first. */
   notes: Note[];
+}
+
+/**
+ * An airfield within 50 NM of the destination that the fuel aboard gets to, with a
+ * runway long enough to land on, for a flight without an alternate. It is an idea, and in no figure and no
+ * file: nobody has looked at its weather, its airspace, its opening hours or who
+ * may land there.
+ * Military ones are left out as far as their names tell, as are the private
+ * airstrips of the United States, and for a flight by IFR it is a larger airport.
+ */
+export interface Nearby {
+  airfield: Airfield;
+  /** NM, to a tenth, and the true track, 1 to 360. */
+  nm: number;
+  track: number;
+  /** The way there, counted as Diversion is, its fuel in Flight.fuelUnit. */
+  minutes: number;
+  fuel: number;
+  /** As Diversion.wind: no forecast is asked for to have this way. */
+  wind: boolean;
+  /**
+   * What Needed.spare would be with this one as the alternate: null without
+   * Needed, and where nobody knows what is in the tanks.
+   */
+  spare: number | null;
+  /**
+   * The usable fuel left there, and how long it lasts in cruise, as
+   * Choice.leftMin: null where nobody knows what is in the tanks.
+   */
+  left: number | null;
+  leftMin: number | null;
+  /**
+   * How much of its best runway is left, dry, without a wind and on a hot day,
+   * null for an aircraft without figures. lengthM is how much there is to land
+   * on: without figures no less than on the shorter one of the longest at the two
+   * ends of the flight, and paved where both of them are.
+   */
+  leftM: number | null;
+  lengthM: number;
+  /** Whether that is less than advised. */
+  tight: boolean;
 }
 
 /**

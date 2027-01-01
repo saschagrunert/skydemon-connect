@@ -575,6 +575,18 @@ plan.loading.places[3] {"kg":0,"name":"Row 1 Right"}
 plan.loading.places[4] {"kg":12,"name":"Baggage"}
 plan.loading.tanks 74
 plan.minima {"ceilingFt":1500,"ownCeiling":false,"ownVisibility":false,"visibilityM":5000}
+plan.nearby[0].airfield {"coded":true,"id":"EDDF","name":"Frankfurt Main","near":""}
+plan.nearby[0].fuel 1.4
+plan.nearby[0].left 45.5
+plan.nearby[0].leftM 3280
+plan.nearby[0].leftMin 163
+plan.nearby[0].lengthM 4000
+plan.nearby[0].minutes 3
+plan.nearby[0].nm 4.3
+plan.nearby[0].spare 29.5
+plan.nearby[0].tight false
+plan.nearby[0].track 320
+plan.nearby[0].wind false
 plan.notes []
 plan.picks {"aircraft":"a#2","altitude":"planned","loads":null,"power":"65 %","route":"f#1.1"}
 plan.planned {"cost":164,"left":46.9,"leftMin":169,"minutes":41,"takeoffKg":1050,"trip":13.1}
@@ -784,6 +796,18 @@ plan.loading.places[3] {"kg":0,"name":"Rear Right"}
 plan.loading.places[4] {"kg":12,"name":"Baggage"}
 plan.loading.tanks 112.5
 plan.minima {"ceilingFt":1500,"ownCeiling":false,"ownVisibility":false,"visibilityM":5000}
+plan.nearby[0].airfield {"coded":true,"id":"EDDF","name":"Frankfurt Main","near":""}
+plan.nearby[0].fuel 1.8
+plan.nearby[0].left 81.5
+plan.nearby[0].leftM null
+plan.nearby[0].leftMin 169
+plan.nearby[0].lengthM 4000
+plan.nearby[0].minutes 3
+plan.nearby[0].nm 4.3
+plan.nearby[0].spare 57.6
+plan.nearby[0].tight false
+plan.nearby[0].track 320
+plan.nearby[0].wind false
 plan.notes []
 plan.picks {"aircraft":"a#4","altitude":"6500","loads":null,"power":"65 %","route":"f#1.1"}
 plan.planned {"cost":164,"left":46.9,"leftMin":169,"minutes":41,"takeoffKg":1050,"trip":13.1}
@@ -1118,6 +1142,7 @@ plan.known.maxKg 1150
 plan.known.own {"landingM":0,"takeoffM":0}
 plan.loading null
 plan.minima {"ceilingFt":1500,"ownCeiling":false,"ownVisibility":false,"visibilityM":5000}
+plan.nearby []
 plan.notes[0] {"check":false,"code":"aircraft","text":"Your Diamond DA40D (D-EXXX), by SimBrief's registration."}
 plan.notes[1] {"check":false,"code":"cruise","text":"Cruise profile: 65 %, 115 kt at 4,500 ft, closest to SimBrief's 120 kt and 17.9 L/h."}
 plan.notes[2] {"check":false,"code":"fuel","text":"Fuel and payload from SimBrief: 60 kg (71.4 L) plus its 6 L unusable, 1 passenger of 80 kg besides the pilot, 10 kg of baggage."}
@@ -1484,6 +1509,7 @@ plan.known.maxKg 0
 plan.known.own {"landingM":0,"takeoffM":0}
 plan.loading null
 plan.minima {"ceilingFt":0,"ownCeiling":false,"ownVisibility":false,"visibilityM":0}
+plan.nearby []
 plan.notes[0] {"check":true,"code":"aircraft","text":"SimBrief planned it for N123AB of type BE36, which none of your aircraft here is. Open its file to see time and fuel."}
 plan.notes[1] {"check":false,"code":"procedures","text":"SimBrief's SID ALPHA2 and STAR DELTA3 are counted here. Load them in the avionics."}
 plan.notes[2] {"check":false,"code":"alternate","text":"SimBrief's alternate KCCC is the route's alternate."}
