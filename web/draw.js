@@ -155,7 +155,7 @@ class View {
   #block = -1;
   #names = /** @type {PointName[]} */ ([]);
   #gaps = /** @type {Gap[]} */ ([]);
-  #ground = /** @type {Ground} */ ({ nm: [], ft: [] });
+  #ground = /** @type {Ground} */ ({ nm: [], ft: [], hills: [] });
   #air = NO_AIR;
   #spaces = NO_SPACES;
   /** The ceilings at the start and the end, ft above the sea. */

@@ -49,9 +49,11 @@ var (
 )
 
 // shipped is whether the page needs the file of web at p, or only its
-// checks do.
+// checks do. The ground is given beside them, with the obstacles in it, see
+// genobstacles.
 func shipped(p string) bool {
-	return !strings.HasPrefix(p, "test/") && !strings.HasSuffix(p, ".d.ts") && p != "tsconfig.json"
+	return !strings.HasPrefix(p, "test/") && !strings.HasPrefix(p, "terrain/") &&
+		!strings.HasSuffix(p, ".d.ts") && p != "tsconfig.json"
 }
 
 // steady is whether the file name keeps its address in every version, see

@@ -1,5 +1,5 @@
-// The ground along the flight, as hills below its line: the highest within a
-// few NM of each place, as Ground has it.
+// The ground along the flight, as hills below its line, and what stands on them:
+// the highest within a few NM of each place, as Ground has it.
 
 /** @import { Choice, Ground } from "../planner.d.ts" */
 /** @import { Box, Candidate, Shape, Sky } from "./types.d.ts" */
@@ -29,31 +29,55 @@ const mostOf = (pick) =>
   pick.reached ? Infinity : Math.floor(pick.top / 100) * 100;
 
 /**
- * How far a choice's altitudes are above the ground where that is the least,
- * ft, below 0 the ground is higher, null as long as nobody knows it: as Go has
- * it of the flight as picked, see TerrainLeg.
+ * How far a choice's altitudes are above the ground, or an obstacle on it, where
+ * that is the least, ft, below 0 that is higher, null as long as nobody knows it:
+ * as Go has it of the flight as picked, see TerrainLeg.
  *
  * @param {Choice} choice
  * @param {Ground} ground of its route
  */
-export function aboveGround(choice, { nm, ft }) {
+export const aboveGround = (choice, ground) =>
+  leastOver(choice, ground)?.above ?? null;
+
+/**
+ * The same with whether it is an obstacle, and nothing of the ground as high.
+ *
+ * @param {Choice} choice
+ * @param {Ground} ground of its route
+ */
+export function leastOver(choice, { nm, ft, hills }) {
   const { points, levels } = choice;
   const most = mostOf(choice);
   const all = levels.flatMap((level, i) =>
     ft
+      .map((top, k) => ({
+        above: Math.min(level, most) - top,
+        isObstacle: top > (hills[k] ?? top),
+      }))
       .filter(
         (_, k) =>
           nm[k] >= points[i].nm - AT_POINT &&
           nm[k] <= points[i + 1].nm + AT_POINT,
-      )
-      .map((top) => Math.min(level, most) - top),
+      ),
   );
   // Not all as arguments: a call takes only so many, and a link may bring a
   // route of any length.
   return all.length > 0
-    ? all.reduce((least, one) => Math.min(least, one))
+    ? all.reduce((least, one) =>
+        one.above < least.above ||
+        (one.above === least.above && !one.isObstacle)
+          ? one
+          : least,
+      )
     : null;
 }
+
+/**
+ * How high the ground alone is at each of its places.
+ *
+ * @param {Ground} ground
+ */
+export const hillsOf = ({ ft, hills }) => (hills.length > 0 ? hills : ft);
 
 /**
  * The mark of a flight so far above the ground, null for none: a hint, which
@@ -64,13 +88,17 @@ export function aboveGround(choice, { nm, ft }) {
 export const groundMark = (above) =>
   above === null || above >= CLEAR ? null : above > 0 ? warning : bad;
 
-/** A mountain before the height of the highest hill. */
+/**
+ * A mountain before the height of the highest hill, or an obstacle as charts
+ * have it.
+ */
 const PEAK = "▲ ";
+const MAST = "Λ ";
 
 /**
- * The hills, and in amber what of them is less than CLEAR below the altitude
- * of the leg above it, or how high the flight gets below that, in red what is
- * as high as that, or higher.
+ * The hills, the obstacles on them, and in amber what of them is less than CLEAR
+ * below the altitude of the leg above it, or how high the flight gets below
+ * that, in red what is as high as that, or higher.
  *
  * @param {Sky} frame
  * @param {Choice} pick
@@ -95,10 +123,17 @@ export function hillElements(frame, pick, shape, ground) {
     });
   // The hill is torn off where it is higher than the sky.
   const torn = tornTops(frame, tops);
+  const hasMasts = ground.hills.length > 0;
+  const hills = hasMasts
+    ? topsOf(frame, pick, shape, { ...ground, ft: hillsOf(ground) })
+    : tops;
   return [
-    svg("path", { d: areaOf(tops, frame.axis) }),
+    ...(hasMasts
+      ? [svg("path", { class: "fd-masts", d: areaOf(tops, frame.axis) })]
+      : []),
+    svg("path", { d: areaOf(hills, frame.axis) }),
     // Not where it is as low as the axis, whose line that is.
-    ...capsOf(tops, frame.axis).map(({ row }) =>
+    ...capsOf(hills, frame.axis).map(({ row }) =>
       svg("path", { class: "fd-rim", d: through(row) }),
     ),
     ...capsFrom(CLEAR).flatMap(({ y, row }) => [
@@ -150,8 +185,8 @@ function tornTops({ sky }, tops) {
 }
 
 /**
- * The outline of the hills, px: within the sky, whose height is that of the
- * altitudes.
+ * The outline of the hills and their obstacles, px: within the sky, whose
+ * height is that of the altitudes.
  *
  * @param {Sky} frame
  * @param {Choice} pick
@@ -253,7 +288,8 @@ export function setPeak(places, pick, shape, ground) {
   const tops = topsOf(frame, pick, shape, ground);
   const [from, y] = tops[first];
   const [to] = tops[last];
-  const words = `${PEAK}${number(most)} ft`;
+  const isHill = hillsOf(ground).includes(most);
+  const words = `${isHill ? PEAK : MAST}${number(most)} ft`;
   const mark = groundMark(aboveGround(pick, ground));
   const of = classes(mark);
   /** @type {Candidate[]} */

@@ -24,6 +24,7 @@ func testSite(files, sums map[string]string) http.Handler {
 	later := `{"Amdt":1,"Metadata":{"datasets":[` + leaf("ED Waypoints", "next.xml") + `]}}`
 	meta := `{"Amdts":[{"Amdt":0,"Metadata":{"datasets":[{"type":"group","name":"AIP data set",` +
 		`"items":[` + leaf("ED Waypoints", "way 1.xml") + `,` + leaf("ED Navaids", "aids.xml") +
+		`,` + leaf("ED Obstacles Area 1", "obstacles.xml") +
 		`]}]}},` + later + `]}`
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -57,7 +58,9 @@ func fetched(t *testing.T, site http.Handler) (string, error) {
 }
 
 func testFiles() map[string]string {
-	return map[string]string{"way 1.xml": "<way/>", "aids.xml": "<aids/>"}
+	return map[string]string{
+		"way 1.xml": "<way/>", "aids.xml": "<aids/>", "obstacles.xml": "<masts/>",
+	}
 }
 
 // The files of the cycle now are written as they came, also where a first try
@@ -81,7 +84,9 @@ func TestRun(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for name, want := range map[string]string{"waypoints": "<way/>", "navaids": "<aids/>"} {
+	for name, want := range map[string]string{
+		"waypoints": "<way/>", "navaids": "<aids/>", "obstacles": "<masts/>",
+	} {
 		got, err := os.ReadFile(filepath.Join(dir, name+".xml"))
 		if err != nil || string(got) != want {
 			t.Errorf("%s: %q, %v", name, got, err)

@@ -100,11 +100,11 @@ browserTest(
     // The time is since the takeoff.
     assert.equal(
       await textOf(legs.nth(1)),
-      "1 Reporting point 4,500 1,000 ft above the ground is ≥ 2,500 7 +6 min 57.3",
+      "1 Reporting point 4,500 1,000 ft above the highest near it is ≥ 2,500 7 +6 min 57.3",
     );
     assert.equal(
       await textOf(legs.nth(2)),
-      "2 Radio aid 4,500 1,000 ft above the ground is ≥ 2,900 24 +19 min 52.9",
+      "2 Radio aid 4,500 1,000 ft above the highest near it is ≥ 2,900 24 +19 min 52.9",
     );
     assert.match(
       await textOf(page.locator(".card.oil")),
@@ -314,7 +314,7 @@ browserTest(
     await fly(page, url, route);
     const alt = page.locator(".legs tbody tr .alt").nth(2);
     await alt.locator(".least").waitFor();
-    const least = " 1,000 ft above the ground is ≥ 2,900";
+    const least = " 1,000 ft above the highest near it is ≥ 2,900";
     assert.equal(await textOf(alt), `10,500 from its start${least}`);
     for (const width of [195, 300]) {
       await page.setViewportSize({ width, height: 844 });

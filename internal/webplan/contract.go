@@ -76,11 +76,13 @@ type GroundArg struct {
 	Picks  Picks  `json:"picks"`
 }
 
-// Ground is the highest ground along a flight, as its drawing has it: each of
-// Ft at one of NM.
+// Ground is the highest ground or obstacle along a flight, as its drawing has it:
+// each of Ft at one of NM, and Hills is the ground alone, empty where no obstacle
+// is higher.
 type Ground struct {
-	NM []float64 `json:"nm"`
-	Ft []int     `json:"ft"`
+	NM    []float64 `json:"nm"`
+	Ft    []int     `json:"ft"`
+	Hills []int     `json:"hills"`
 }
 
 // NotamWay is where to ask for NOTAMs for a flight.
@@ -1058,17 +1060,21 @@ type Plan struct {
 	Notes        []Note      `json:"notes"`
 }
 
-// PlanTerrain is the ground below a flight, and what of it isn't read yet.
+// PlanTerrain is the ground and the obstacles below a flight, and what of them
+// isn't read yet.
 type PlanTerrain struct {
 	Files    []string    `json:"files"`
 	Highest  *int        `json:"highest"`
+	Obstacle bool        `json:"obstacle"`
 	Tightest *TerrainLeg `json:"tightest"`
 }
 
-// TerrainLeg is how far the altitude of a leg is above its highest ground.
+// TerrainLeg is how far the altitude of a leg is above its highest ground or
+// obstacle.
 type TerrainLeg struct {
-	To    int `json:"to"`
-	Above int `json:"above"`
+	To       int  `json:"to"`
+	Above    int  `json:"above"`
+	Obstacle bool `json:"obstacle"`
 }
 
 // FieldRole is what an airfield is to a flight.

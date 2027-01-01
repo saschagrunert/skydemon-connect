@@ -8,11 +8,22 @@ const points = ["EDKB", "ECHO", "SGB", "3", "End"].map((id) => ({
   coded: id.length > 1 && id !== "End",
 }));
 /** The words of a flight at the levels, above the ground of the leg to a point. */
-function said(highest, above, to = 2, levels = [4500, 4500]) {
+function said(
+  highest,
+  above,
+  to = 2,
+  levels = [4500, 4500],
+  [first, least] = [false, false],
+) {
   const words = terrainWords({
     points,
     flown: { levels },
-    terrain: { files: [], highest, tightest: { to, above } },
+    terrain: {
+      files: [],
+      highest,
+      obstacle: first,
+      tightest: { to, above, obstacle: least },
+    },
   });
   const [seen, told] = [words.ground, words.above].map((text) =>
     text.replaceAll("\u00a0", " "),
@@ -49,7 +60,21 @@ test("of several altitudes the leg nearest to its ground is told", () => {
   assert.match(there(4)[1], / on the leg to the end\.$/);
 });
 
+test("an obstacle that is higher than the ground is told as one", () => {
+  const at = (...of) => said(2900, 600, 2, undefined, of).slice(0, 2);
+  assert.deepEqual(at(true, true), [
+    "Highest obstacle within 5 NM: 2,900 ft.",
+    "Only 600 ft above the highest obstacle within 5 NM.",
+  ]);
+  assert.match(at(false, true).join(" "), /ground within.* obstacle within/);
+});
+
 test("nothing is said of ground that isn't loaded", () => {
-  const terrain = { files: ["N40E000.gz"], highest: null, tightest: null };
+  const terrain = {
+    files: ["N40E000.gz"],
+    highest: null,
+    obstacle: false,
+    tightest: null,
+  };
   assert.equal(terrainWords({ points, flown: { levels: [1] }, terrain }), null);
 });

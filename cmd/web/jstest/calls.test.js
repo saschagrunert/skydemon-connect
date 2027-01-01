@@ -871,6 +871,7 @@ test("a plan tells of the ground once its files are read", () => {
   assert.deepEqual(desk.ask("ground", { flight: flight.id, picks: {} }), {
     nm: [],
     ft: [],
+    hills: [],
   });
 
   const file = read("web/terrain/" + files[0]);
@@ -883,6 +884,8 @@ test("a plan tells of the ground once its files are read", () => {
   assert.equal(terrain.tightest.above, flown.levels[0] - terrain.highest);
   const drawn = desk.ask("ground", { flight: flight.id, picks: {} });
   assert.equal(drawn.nm.length, drawn.ft.length);
+  // The source has no obstacles on its ground.
+  assert.deepEqual([drawn.hills, terrain.obstacle], [[], false]);
   assert.equal(Math.max(...drawn.ft), terrain.highest);
   assert.deepEqual([drawn.nm.at(0), drawn.nm.at(-1)], [0, flown.dist]);
   // As the page has it where the browser ungzips.

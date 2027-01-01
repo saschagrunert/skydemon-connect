@@ -12,7 +12,7 @@ import { ceilingBoxes, setZero } from "./clouds.js";
 import { addRoom } from "./control.js";
 import { setTurns } from "./daylight.js";
 import { flagElements } from "./flags.js";
-import { aboveGround, hillCost, setPeak } from "./hills.js";
+import { hillCost, leastOver, setPeak } from "./hills.js";
 import { lasts, lineOf } from "./flight.js";
 import { LINE_HEIGHT, cornerOf } from "./frame.js";
 import { setLineNames } from "./linenames.js";
@@ -94,8 +94,8 @@ export function labelsOf(frame, flight, scene, picks, around) {
   setZero(places, pick, shape, around.air, inHill);
   places.sweep();
 
-  const above = aboveGround(pick, around.ground);
-  const forms = sentenceOf(flight, scene, picks, above);
+  const over = leastOver(pick, around.ground);
+  const forms = sentenceOf(flight, scene, picks, over);
   const sentence = sentenceElements(frame, forms, around.adds);
   words.push(...sentence.elements, ...headElements(frame));
   let note = "";

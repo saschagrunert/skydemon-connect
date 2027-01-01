@@ -714,6 +714,7 @@ export function flightOf({
       (grounds[route] ??= {
         nm: hills.map(([share]) => share * last(points[route]).nm),
         ft: hills.map(([, ft]) => ft),
+        hills: [],
       }),
     air: ({ route = planned.route }) =>
       airOn(last(points[route] ?? points[planned.route]).nm, air),

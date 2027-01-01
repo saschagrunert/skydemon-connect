@@ -1091,7 +1091,7 @@ browserTest(
       window.flight = {
         ...known,
         ground: (picks) =>
-          window.isKnown ? known.ground(picks) : { nm: [], ft: [] },
+          window.isKnown ? known.ground(picks) : { nm: [], ft: [], hills: [] },
       };
       window.view = mount(el, window.flight, { still: true, touch: true });
     });

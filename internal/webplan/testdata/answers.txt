@@ -671,6 +671,7 @@ plan.rate {"fuel":"diesel","hourly":240,"own":false,"per":"L","price":0,"skydemo
 plan.still null
 plan.terrain.files ["N40E000.gz"]
 plan.terrain.highest null
+plan.terrain.obstacle false
 plan.terrain.tightest null
 plan.weight.emptyKg 825
 plan.weight.fuelKg 55
@@ -898,6 +899,7 @@ plan.rate {"fuel":"avgas","hourly":195,"own":false,"per":"L","price":0,"skydemon
 plan.still null
 plan.terrain.files ["N40E000.gz"]
 plan.terrain.highest null
+plan.terrain.obstacle false
 plan.terrain.tightest null
 plan.weight.emptyKg 779
 plan.weight.fuelKg 77
@@ -1214,6 +1216,7 @@ plan.rate {"fuel":"diesel","hourly":240,"own":false,"per":"L","price":0,"skydemo
 plan.still null
 plan.terrain.files ["N40E000.gz"]
 plan.terrain.highest null
+plan.terrain.obstacle false
 plan.terrain.tightest null
 plan.weight.emptyKg 825
 plan.weight.fuelKg 58
@@ -1655,6 +1658,7 @@ plan.rate null
 plan.still null
 plan.terrain.files ["N40W140.gz","N40W120.gz"]
 plan.terrain.highest null
+plan.terrain.obstacle false
 plan.terrain.tightest null
 plan.weight null
 

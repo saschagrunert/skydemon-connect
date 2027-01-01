@@ -32,10 +32,10 @@ import {
   spokenChoice,
   warningsOf,
 } from "../draw/scene.js";
-import { aboveGround, capsOf, hillCost } from "../draw/hills.js";
+import { aboveGround, capsOf, hillCost, leastOver } from "../draw/hills.js";
 import { groundText, turnOf } from "../draw/legwinds.js";
 import { optionBoxes } from "../draw/options.js";
-import { sentenceOf } from "../draw/sentence.js";
+import { nearGround, sentenceOf } from "../draw/sentence.js";
 import { alongOf, between, shapeOf } from "../draw/shape.js";
 import { hasLine } from "../draw/sky.js";
 import { lowAt, lowWords } from "../draw/slopes.js";
@@ -441,11 +441,11 @@ test("nothing low above the ground or short of fuel is called the best", () => {
   /** What the sentence says, and what the keys of the best say. */
   const said = (flight, question = "altitude") => {
     const scene = sceneOf(flight, question, {});
-    const above = aboveGround(scene.pick, flight.ground({}));
+    const over = leastOver(scene.pick, flight.ground({}));
     const best = scene.list
       .map((one) => [one.name, bestAt(scene, one, flight.fuelUnit)])
       .filter(([, at]) => at);
-    return [plain(sentenceOf(flight, scene, {}, above)[0]), best.flat().join()];
+    return [plain(sentenceOf(flight, scene, {}, over)[0]), best.flat().join()];
   };
   const lowest =
     "2,500 ft is quickest and burns least: 4 min and 2.2 L less than planned";
@@ -1379,16 +1379,17 @@ test("only the climb and the descent are low by the hills", () => {
   }
 
   // Not over flat ground, nor without any.
-  const flat = { nm: [0, pick.dist], ft: [197, 384] };
-  assert.deepEqual([lows(flat), lows({ nm: [], ft: [] })], [[], []]);
+  const flat = { nm: [0, pick.dist], ft: [197, 384], hills: [] };
+  assert.deepEqual([lows(flat), lows({ nm: [], ft: [], hills: [] })], [[], []]);
   // Of a field whose elevation isn't known the ground counts.
-  const strip = { nm: [0, pick.dist], ft: [2500, 2500] };
+  const strip = { nm: [0, pick.dist], ft: [2500, 2500], hills: [] };
   const unknown = { ...pick, elev: [0, 0] };
   assert.equal(lowAt(unknown, strip, 5), null);
   // In level flight the hills say it.
   const high = {
     nm: [0, 0.5, pick.dist - 0.5, pick.dist],
     ft: [197, 9000, 9000, 384],
+    hills: [],
   };
   assert.deepEqual(
     lows(high).map(({ phase }) => phase),
@@ -1412,6 +1413,7 @@ test("a climb is near to hills by its height above them and its airfield", () =>
     const ground = {
       nm: [0, nm, pick.dist],
       ft: [start, ft - clear, pick.elev[1]],
+      hills: [],
     };
     return lowAt(pick, ground, minutes);
   };
@@ -1474,6 +1476,7 @@ test("words of the sky cost more the deeper they are in the hills", () => {
   const inHill = hillCost(frame, pick, shape, {
     nm: [0, 10, 10.1, 20],
     ft: [5000, 5000, 1000, 1000],
+    hills: [],
   });
   const at = (left, top) =>
     inHill({ left, right: left + 20, top, bottom: top + 10 });
@@ -1483,7 +1486,7 @@ test("words of the sky cost more the deeper they are in the hills", () => {
   assert.equal(at(20, 80), at(20, 60), "deep in them");
   assert.equal(at(150, 60), 0, "beside them");
   // Without the ground there is none.
-  const flat = hillCost(frame, pick, shape, { nm: [], ft: [] });
+  const flat = hillCost(frame, pick, shape, { nm: [], ft: [], hills: [] });
   assert.equal(flat({ left: 0, right: 20, top: 60, bottom: 70 }), 0);
 });
 
@@ -1618,6 +1621,37 @@ test("a place along the way moves with the line", () => {
   assert.deepEqual(at(between(from, to, 1)), at(to));
 });
 
+test("an obstacle is told only where it is higher than the ground", () => {
+  const choice = {
+    points: [{ nm: 0 }, { nm: 30 }],
+    levels: [3000],
+    reached: true,
+  };
+  const over = (ft, hills) =>
+    leastOver(choice, { nm: [0, 10, 20, 30], ft, hills });
+  const said = (ft, hills) => plain(nearGround(over(ft, hills))?.[0] ?? "");
+
+  const ground = [100, 2400, 900, 100];
+  assert.deepEqual(over(ground, []), { above: 600, isObstacle: false });
+  assert.match(said(ground, []), /Only 600 ft above the highest ground /);
+  const masts = [100, 2600, 900, 100];
+  assert.deepEqual(over(masts, ground), { above: 400, isObstacle: true });
+  assert.match(said(masts, ground), /Only 400 ft above the highest obstacle /);
+  // Of those as high the ground.
+  const even = [100, 2400, 2400, 100];
+  const before = [100, 900, 2400, 100];
+  assert.deepEqual(over(even, before), { above: 600, isObstacle: false });
+  assert.deepEqual(over([100, 2400, 2400, 100], ground), {
+    above: 600,
+    isObstacle: false,
+  });
+  // A climb gets past obstacles at their height: only hills count there.
+  const pick = vfr.choices("altitude", {}).find((one) => one.planned);
+  const beside = { nm: [0, 5, pick.dist], ft: [197, 9000, 384] };
+  assert.equal(lowAt(pick, { ...beside, hills: [] }, 3), "under");
+  assert.equal(lowAt(pick, { ...beside, hills: [197, 200, 384] }, 3), null);
+});
+
 test("the ground below a route of any length is looked at", () => {
   const count = 300_000;
   const nm = Array.from({ length: count }, (_, i) => i / 1000);
@@ -1628,5 +1662,5 @@ test("the ground below a route of any length is looked at", () => {
     levels: [2000],
     reached: true,
   };
-  assert.equal(aboveGround(choice, { nm, ft }), 1100);
+  assert.equal(aboveGround(choice, { nm, ft, hills: [] }), 1100);
 });

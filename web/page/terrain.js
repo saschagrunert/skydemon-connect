@@ -1,8 +1,8 @@
 /**
  * The ground below the flight, in words, as the drawing has it as hills: a
  * hint, and no check, so nothing here says that an altitude is clear of it, and
- * the line above has the obstacles among what nobody has checked, which the
- * ground doesn't have.
+ * the line above has the obstacles among what nobody has checked, of which the
+ * page knows some in Germany and none elsewhere.
  */
 
 /** @import { FuelUnit, Plan } from "../planner.d.ts" */
@@ -32,24 +32,27 @@ function aboveWords(above) {
 }
 
 /**
- * How high the ground is, how far the flight is above it where it is the least,
- * and whether that is low, null as long as the ground isn't loaded.
+ * How high the ground or an obstacle is, how far the flight is above it where
+ * that is the least, and whether that is low, null as long as the ground isn't
+ * loaded.
  *
  * @param {Pick<Plan, "terrain" | "points"> &
  *   { flown: Pick<Plan["flown"], "levels"> }} plan
  */
 export function terrainWords({ terrain, points, flown }) {
-  const { highest, tightest } = terrain;
+  const { highest, obstacle, tightest } = terrain;
   if (highest === null || !tightest) {
     return null;
   }
   const isEven = flown.levels.every((ft) => ft === flown.levels[0]);
   const { id, coded } = points[tightest.to];
   const leg = isEven ? "" : ` on the leg to ${cut(pointText({ id, coded }))}`;
+  /** @type {(isObstacle: boolean) => string} */
+  const nameOf = (isObstacle) => (isObstacle ? "obstacle" : "ground");
   return {
     isLow: tightest.above < CLEAR,
-    ground: `Highest ground within 5 NM: ${feet(highest)}.`,
-    above: `${aboveWords(tightest.above)} the highest ground within 5 NM${leg}.`,
+    ground: `Highest ${nameOf(obstacle)} within 5 NM: ${feet(highest)}.`,
+    above: `${aboveWords(tightest.above)} the highest ${nameOf(tightest.obstacle)} within 5 NM${leg}.`,
   };
 }
 

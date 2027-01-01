@@ -3,9 +3,9 @@
 //
 //	fetchdfs <folder>
 //
-// It writes waypoints.xml and navaids.xml, in AIXM 5.1 as DFS has them, of the
-// cycle that is effective now. Their names there change with each cycle, so they
-// are looked up in its metadata, see
+// It writes waypoints.xml, navaids.xml and obstacles.xml, in AIXM 5.1 as DFS has
+// them, of the cycle that is effective now. Their names there change with each
+// cycle, so they are looked up in its metadata, see
 // https://aip.dfs.de/datasets/documentation/rest_api_documentation.pdf, which
 // has their checksums, too. If one of them can't be had, nothing is written.
 //
@@ -44,7 +44,7 @@ const (
 	// try, which doubles.
 	tries     = 5
 	firstWait = 5 * time.Second
-	// maxFile is far more than a file has: the waypoints are 10 MB.
+	// maxFile is far more than a file has: the obstacles are 70 MB.
 	maxFile = 128 << 20
 	// amdtNow is the cycle that is effective now, and format the one fetched.
 	amdtNow = 0
@@ -60,7 +60,9 @@ var (
 
 // sets are the data sets the page needs, by the names of their files here.
 func sets() map[string]string {
-	return map[string]string{"waypoints": "ED Waypoints", "navaids": "ED Navaids"}
+	return map[string]string{
+		"waypoints": "ED Waypoints", "navaids": "ED Navaids", "obstacles": "ED Obstacles Area 1",
+	}
 }
 
 func main() {

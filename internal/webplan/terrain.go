@@ -50,12 +50,22 @@ func (l *lackedTiles) files() []string {
 	return out
 }
 
-// below is the highest ground around a place NM from the start, on the leg
-// with the index Leg.
+// below is the highest ground or obstacle around a place NM from the start, on
+// the leg with the index Leg, and the ground alone.
 type below struct {
-	NM  float64
-	Ft  int
-	Leg int
+	NM   float64
+	Ft   int
+	Hill int
+	Leg  int
+}
+
+// isObstacle tells whether the highest is one.
+func (b *below) isObstacle() bool { return b.Ft > b.Hill }
+
+// counts tells whether b is the highest of it and other: of those as high one
+// of the ground, as the words are of an obstacle only where that is higher.
+func (b *below) counts(other *below) bool {
+	return b.Ft > other.Ft || b.Ft == other.Ft && !b.isObstacle()
 }
 
 // readTerrain answers terrain.
@@ -85,7 +95,7 @@ func (p *Planner) groundOf(arg GroundArg) (Ground, error) {
 // drawnGround is all of it as the drawing has it: of more than most places the
 // highest of a few in a row, but the ends of the legs as they are.
 func drawnGround(all []below, most int) Ground {
-	out := Ground{NM: nil, Ft: nil}
+	out := Ground{NM: nil, Ft: nil, Hills: nil}
 	few := (len(all) + most - 1) / most
 
 	// How many the last one of out is of, 0 for an end, which takes no more.
@@ -98,6 +108,7 @@ func drawnGround(all []below, most int) Ground {
 				out.NM[last], out.Ft[last] = tenth(one.NM), one.Ft
 			}
 
+			out.Hills[last] = max(out.Hills[last], one.Hill)
 			held++
 
 			continue
@@ -105,6 +116,7 @@ func drawnGround(all []below, most int) Ground {
 
 		out.NM = append(out.NM, tenth(one.NM))
 		out.Ft = append(out.Ft, one.Ft)
+		out.Hills = append(out.Hills, one.Hill)
 
 		held = 1
 		if isEnd {
@@ -112,13 +124,17 @@ func drawnGround(all []below, most int) Ground {
 		}
 	}
 
+	if slices.Equal(out.Hills, out.Ft) {
+		out.Hills = nil
+	}
+
 	return out
 }
 
-// terrainOf is the highest ground below s, and where s is the least above it, and
-// that of each leg, see legGround.
-func (p *Planner) terrainOf(s *sums) (PlanTerrain, []int) {
-	out := PlanTerrain{Files: nil, Highest: nil, Tightest: nil}
+// terrainOf is the highest ground or obstacle below s, and where s is the least
+// above it, and that of each leg, see legGround.
+func (p *Planner) terrainOf(s *sums) (PlanTerrain, []below) {
+	out := PlanTerrain{Files: nil, Highest: nil, Obstacle: false, Tightest: nil}
 
 	ground, files := p.groundBelow(s.Pick)
 	if len(files) > 0 {
@@ -133,52 +149,57 @@ func (p *Planner) terrainOf(s *sums) (PlanTerrain, []int) {
 		top = int(s.Flown.TopFt) / terrain.UnitFt * terrain.UnitFt
 	}
 
+	var highest below
+
 	legs := legGround(ground)
-	for leg, ft := range legs {
-		if out.Highest == nil || ft > *out.Highest {
-			out.Highest = &ft
+	for leg, one := range legs {
+		if leg == 0 || one.counts(&highest) {
+			highest = one
+			out.Highest, out.Obstacle = &one.Ft, one.isObstacle()
 		}
 
-		above := min(s.Levels[leg], top) - ft
+		above := min(s.Levels[leg], top) - one.Ft
 		if out.Tightest == nil || above < out.Tightest.Above {
-			out.Tightest = &TerrainLeg{To: leg + 1, Above: above}
+			out.Tightest = &TerrainLeg{To: leg + 1, Above: above, Obstacle: one.isObstacle()}
 		}
 	}
 
 	return out, legs
 }
 
-// legGround is the highest ground of each leg, nil without any. A point between
-// two legs is flown over at the altitudes of both, so what is around it counts
-// for both.
-func legGround(ground []below) []int {
+// legGround is the highest place of each leg, nil without any, see counts. A
+// point between two legs is flown over at the altitudes of both, so what is
+// around it counts for both.
+func legGround(ground []below) []below {
 	if len(ground) == 0 {
 		return nil
 	}
 
-	out := make([]int, ground[len(ground)-1].Leg+1)
+	out := make([]below, ground[len(ground)-1].Leg+1)
 	for i := range out {
-		out[i] = math.MinInt
+		out[i].Ft = math.MinInt
 	}
 
 	for i, one := range ground {
 		// The place after a leg's last one is the next leg's.
 		for _, leg := range []int{one.Leg, ground[min(i+1, len(ground)-1)].Leg} {
-			out[leg] = max(out[leg], one.Ft)
+			if one.counts(&out[leg]) {
+				out[leg] = one
+			}
 		}
 	}
 
 	return out
 }
 
-// leastAbove is clearFt above the ground, rounded up as that is.
+// leastAbove is clearFt above the highest, rounded up as the ground is.
 func leastAbove(groundFt int) int {
 	return (groundFt + clearFt + terrain.UnitFt - 1) / terrain.UnitFt * terrain.UnitFt
 }
 
-// groundBelow is the ground along the way of picked, from its start to its
-// end, or the files it lacks for that: a part of the way would be lower than
-// all of it. Neither of a way longer than mostGroundNM.
+// groundBelow is the ground, and the obstacles, along the way of picked, from
+// its start to its end, or the files it lacks for that: a part of the way would
+// be lower than all of it. Neither of a way longer than mostGroundNM.
 func (p *Planner) groundBelow(picked *pick) ([]below, []string) {
 	var (
 		out   []below
@@ -194,11 +215,13 @@ func (p *Planner) groundBelow(picked *pick) ([]below, []string) {
 	}
 
 	add := func(leg int, part float64) {
-		nm := along[leg] + part*(along[leg+1]-along[leg])
-		within := min(terrainWithinNM, nm, end-nm)
+		from := along[leg] + part*(along[leg+1]-along[leg])
+		within := min(terrainWithinNM, from, end-from)
 		lat, lon := partOf(&way[leg].Point, &way[leg+1].Point, part)
-		ft := p.ground.Highest(lat, lon, max(within, 0)*position.MetersPerNM, lacks.add)
-		out = append(out, below{NM: nm, Ft: ft, Leg: leg})
+		meters := max(within, 0) * position.MetersPerNM
+		hill := p.ground.Highest(lat, lon, meters, lacks.add)
+		ft := max(hill, p.ground.Obstacle(lat, lon, meters))
+		out = append(out, below{NM: from, Ft: ft, Hill: hill, Leg: leg})
 	}
 
 	add(0, 0)
@@ -220,6 +243,7 @@ func (p *Planner) groundBelow(picked *pick) ([]below, []string) {
 	} {
 		if field.ElevationFt != nil {
 			out[i].Ft = field.elevation()
+			out[i].Hill = out[i].Ft
 		}
 	}
 

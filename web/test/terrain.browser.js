@@ -3,7 +3,9 @@
  * the flight is drawn, as a file of the part of the world it is in, and without
  * a word where that doesn't come.
  */
+import { Buffer } from "node:buffer";
 import assert from "node:assert/strict";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { browserTest } from "./browsers.js";
 import { faults } from "./measures.js";
 import {
@@ -82,7 +84,7 @@ browserTest(
     assert.equal(await leasts(page).count(), 4);
     assert.match(
       await textOf(leasts(page).nth(2)),
-      /^1,000 ft above the ground is ≥ 3,\d00( ft)?$/,
+      /^1,000 ft above the highest near it is ≥ 3,\d00( ft)?$/,
     );
     assert.equal(await tooLow(page).count(), 0);
     assert.equal(await page.locator('[data-leg="2"].on').count(), 1);
@@ -102,6 +104,52 @@ browserTest(
     await steep(page).waitFor();
     assert.ok((await tooLow(page).count()) > 0);
     assert.deepEqual(asked, [CENTRAL_EUROPE]);
+  },
+);
+
+/** Where wind turbines stand near the example's second leg, and how high. */
+const TURBINES = { lat: 50.6, lon: 7.58, units: 38 };
+
+/** A file of the ground with them in it, as genobstacles puts them there. */
+function withTurbines(file) {
+  const cell =
+    Math.round((TURBINES.lat - 40) * 100) * 2000 +
+    Math.round(TURBINES.lon * 100);
+  const bytes = [];
+  let rest = cell + 1;
+  for (; rest > 127; rest >>= 7) {
+    bytes.push((rest & 127) | 128);
+  }
+  const added = Buffer.from([...bytes, rest, TURBINES.units]);
+  return gzipSync(Buffer.concat([gunzipSync(file), added]));
+}
+
+browserTest(
+  "obstacles count like the ground, and are drawn and told as such",
+  PC,
+  async ({ page, url }) => {
+    await page.route(FILES, async (route) => {
+      const response = await route.fetch();
+      const body = withTurbines(await response.body());
+      await route.fulfill({ body, contentType: "application/gzip" });
+    });
+    await page.goto(url);
+    await open(page, await exampleFile("EDKB-EDFE.flightplan"));
+    await hills(page).waitFor();
+    assert.equal(await page.locator(".fd-hills .fd-masts").count(), 1);
+    const peak = page.locator(".fd-words").getByText("Λ 3,800 ft");
+    assert.equal(await peak.count(), 1);
+    assert.match(
+      (await page.locator(".draw .fd-say").textContent()).replace(/\s/g, " "),
+      /^▲ Only \d00 ft above the highest obstacle within 5 NM$/,
+    );
+    assert.match(
+      await textOf(page.locator(".over-ground")),
+      /^Highest obstacle within 5 NM: 3,800 ft\.( |$)/,
+    );
+    const all = await leasts(page).allTextContents();
+    assert.match(all.join(" "), /≥\s4,800/);
+    assert.ok((await tooLow(page).count()) > 0);
   },
 );
 

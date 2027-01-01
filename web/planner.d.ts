@@ -1640,11 +1640,13 @@ export interface Nearby {
 }
 
 /**
- * The highest ground within 5 NM of the way, of Copernicus DEM GLO-90: a hint,
- * and no check. Nearer to the start and the end than that it is only the ground
- * as near as they are. It has trees and most buildings in it, but no mast or
- * cable, and is told for the altitudes of the legs alone, not for the climb and
- * the descent: never say that an altitude is safe or clear by it.
+ * The highest ground or obstacle within 5 NM of the way, of Copernicus DEM GLO-90
+ * and, for Germany alone, of the DFS's obstacles, few of which are lower than
+ * 100 m: a hint, and no check. Nearer to the start and the end than that it is
+ * only what is as near as they are. The ground has trees and most buildings in
+ * it, but no mast or cable, and all is told for the altitudes of the legs alone,
+ * not for the climb and the descent: never say that an altitude is safe or clear
+ * by it.
  */
 export interface PlanTerrain {
   /**
@@ -1652,9 +1654,11 @@ export interface PlanTerrain {
    * names: as long as there are any, nothing else is known.
    */
   files: string[];
-  /** The highest ground, ft above the sea, rounded up to 100. */
+  /** The highest, ft above the sea, rounded up to 100. */
   highest: number | null;
-  /** The leg whose altitude is the least above its ground, the first of several. */
+  /** Whether that is an obstacle, higher than all of the ground. */
+  obstacle: boolean;
+  /** The leg whose altitude is the least above its own, the first of several. */
   tightest: TerrainLeg | null;
 }
 
@@ -1666,12 +1670,14 @@ export interface GroundArg {
 
 /**
  * The ground of PlanTerrain from the start to the end, for the drawing: ft, the
- * highest around each of the places nm from the start. Both are empty as long as
- * files of it aren't read.
+ * highest ground or obstacle around each of the places nm from the start. Both
+ * are empty as long as files of it aren't read.
  */
 export interface Ground {
   nm: number[];
   ft: number[];
+  /** The highest ground there alone, empty where no obstacle is higher. */
+  hills: number[];
 }
 
 /** Where to ask for NOTAMs for a flight. */
@@ -1937,9 +1943,11 @@ export interface ZeroLine {
 export interface TerrainLeg {
   /** The point it leads to, by its place in Plan.points. */
   to: number;
+  /** Whether the highest there is an obstacle, higher than its ground. */
+  obstacle: boolean;
   /**
-   * How far its altitude is above its highest ground, ft, or the highest the
-   * flight gets where that is lower: below 0 the ground is higher.
+   * How far its altitude is above its highest ground or obstacle, ft, or the
+   * highest the flight gets where that is lower: below 0 that is higher.
    */
   above: number;
 }
@@ -2419,9 +2427,9 @@ export interface Leg {
    */
   levelAtEnd: boolean;
   /**
-   * 1,000 ft above the highest ground within 5 NM of it, rounded up to 100 ft,
-   * null as long as that isn't loaded, see PlanTerrain. A hint, as it knows of
-   * no obstacles.
+   * 1,000 ft above the highest ground or obstacle within 5 NM of it, rounded up
+   * to 100 ft, null as long as that isn't loaded, see PlanTerrain. A hint, as it
+   * doesn't know of all obstacles.
    */
   leastFt: number | null;
   /** Its own time; the legs' add up to the flight's. */

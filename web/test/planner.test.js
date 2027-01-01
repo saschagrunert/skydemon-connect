@@ -99,7 +99,7 @@ test("choices are asked for anew once other files are open", () => {
 });
 
 test("the ground is asked for once a route, and anew once more is read", () => {
-  const go = goPart(() => ({ nm: [], ft: [] }));
+  const go = goPart(() => ({ nm: [], ft: [], hills: [] }));
   const planner = new Planner(go);
   const drawn = planner.drawn(flight("f"), null, "");
   const first = drawn.ground({});

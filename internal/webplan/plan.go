@@ -84,7 +84,7 @@ func (p *Planner) asPlanned(picked *pick) (*Totals, error) {
 // planPoints are the points of s, for the table of legs. What is left at
 // each is the usable fuel at the takeoff less what is burned, both as shown;
 // ground is the highest of each leg, nil for not loaded.
-func (p *Planner) planPoints(s *sums, ground []int) []PlanPoint {
+func (p *Planner) planPoints(s *sums, ground []below) []PlanPoint {
 	names := p.pointsOf(s.Pick.Route)
 	out := make([]PlanPoint, len(names))
 	fis := p.fisOf(s)
@@ -107,7 +107,7 @@ func (p *Planner) planPoints(s *sums, ground []int) []PlanPoint {
 			one.Leg.FIS = append(one.Leg.FIS, fis[i]...)
 
 			if ground != nil {
-				one.Leg.LeastFt = new(leastAbove(ground[i-1]))
+				one.Leg.LeastFt = new(leastAbove(ground[i-1].Ft))
 			}
 		}
 

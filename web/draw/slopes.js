@@ -6,7 +6,7 @@
 /** @import { Frame, Shape } from "./types.d.ts" */
 
 import { atMinute, blocks, lasts, samples } from "./flight.js";
-import { CLEAR } from "./hills.js";
+import { CLEAR, hillsOf } from "./hills.js";
 import { lerp } from "./geometry.js";
 import { placesOf } from "./sky.js";
 import { svg, through } from "./svg.js";
@@ -52,12 +52,15 @@ export function lowAt(pick, ground, minutes) {
 }
 
 /**
- * The ground so many NM from the start, as the hills are drawn.
+ * The ground so many NM from the start, as the hills are drawn: without the
+ * obstacles, as every climb and descent gets past some at their height.
  *
  * @param {Ground} ground
  * @param {number} far
  */
-function heightAt({ nm, ft }, far) {
+function heightAt(ground, far) {
+  const { nm } = ground;
+  const ft = hillsOf(ground);
   const i = nm.findIndex((one) => one >= far);
   if (i <= 0) {
     return ft[i < 0 ? ft.length - 1 : 0];

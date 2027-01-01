@@ -5,7 +5,7 @@
 /** @import { Box, Frame, Scene } from "./types.d.ts" */
 
 import { blocks } from "./flight.js";
-import { aboveGround, groundMark } from "./hills.js";
+import { groundMark, leastOver } from "./hills.js";
 import { keyElements } from "./keys.js";
 import { PHASES, ROW_PAD, blockFacts, rowElements } from "./rows.js";
 import { spokenChoice } from "./scene.js";
@@ -168,12 +168,12 @@ export function markAround(group, scene, unit, groundOf, worstOf) {
   for (const option of group.children) {
     const id = option.getAttribute("data-id");
     const choice = scene.list.find((one) => one.id === id);
-    const above = choice ? aboveGround(choice, groundOf(choice)) : null;
-    const mark = groundMark(above);
+    const over = choice ? leastOver(choice, groundOf(choice)) : null;
+    const mark = groundMark(over?.above ?? null);
     option.classList.toggle("fd-is-under", mark === bad);
     option.classList.toggle("fd-is-low", Boolean(mark) && mark !== bad);
     if (choice) {
-      const [, near = ""] = nearGround(above) ?? [];
+      const [, near = ""] = nearGround(over) ?? [];
       const worst = worstOf(choice);
       option
         .querySelector(".fd-space-mark")

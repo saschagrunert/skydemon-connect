@@ -8,6 +8,8 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/saschagrunert/skydemon-connect/internal/position"
@@ -44,11 +46,24 @@ func TestEncode(t *testing.T) {
 	random := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // no secret
 	want := new(terrain.Tile)
 
-	for i := range want {
-		want[i] = uint16(random.IntN(291))
+	for i := range want.Cells {
+		want.Cells[i] = uint16(random.IntN(291))
 	}
 
 	corner := terrain.Corner{Lat: -100, Lon: 160}
+
+	// The first cell, the last one, and two in one, of which the higher stays.
+	want.Put(corner, -81, 170, 1401)
+	want.Put(corner, -100, 160, 20)
+	want.Put(corner, -80.001, 179.999, 99999)
+	want.Put(corner, -81, 170, 1300)
+	want.Put(corner, -81, 170, 1499)
+
+	if obstacles := []terrain.Obstacle{
+		{Cell: 0, Units: 1}, {Cell: 1900*2000 + 1000, Units: 15}, {Cell: 2000*2000 - 1, Units: 300},
+	}; !slices.Equal(want.Obstacles, obstacles) {
+		t.Errorf("%v", want.Obstacles)
+	}
 
 	data, err := terrain.Encode(corner, want)
 	if err != nil {
@@ -57,7 +72,7 @@ func TestEncode(t *testing.T) {
 
 	for name, data := range map[string][]byte{"gzipped": data, "ungzipped": plain(t, data)} {
 		got, tile, err := terrain.Decode(data)
-		if err != nil || got != corner || *tile != *want {
+		if err != nil || got != corner || !reflect.DeepEqual(tile, want) {
 			t.Errorf("%s: %v, %v", name, got, err)
 		}
 	}
@@ -80,6 +95,10 @@ func TestDecodeDamaged(t *testing.T) {
 		"cut inside":  raw[:len(raw)-1],
 		"no corner":   raw[:11],
 		"longer":      append(bytes.Clone(raw), 0),
+		"no height":   append(bytes.Clone(raw), 1, 0),
+		"no step":     append(bytes.Clone(raw), 0, 1),
+		"too high":    append(bytes.Clone(raw), 1, 0xff, 0x7f),
+		"outside":     append(bytes.Clone(raw), 0x81, 0x92, 0xf4, 1, 1),
 		"below 0":     append(bytes.Clone(raw[:len(raw)-1]), 1),
 		"other magic": append([]byte("X"), raw...),
 	} {
@@ -134,8 +153,8 @@ func numbered() terrain.Ground {
 
 	for n, corner := range terrain.Corners() {
 		tile := new(terrain.Tile)
-		for i := range tile {
-			tile[i] = uint16((i*7919 + n*31) % 290)
+		for i := range tile.Cells {
+			tile.Cells[i] = uint16((i*7919 + n*31) % 290)
 		}
 
 		out[corner] = tile
@@ -204,6 +223,48 @@ func TestHighest(t *testing.T) {
 	for _, lat := range []float64{90, -90} {
 		if got := ground.Highest(lat, 0, fiveNM, nil); got < 28000 {
 			t.Errorf("%v: %d ft", lat, got)
+		}
+	}
+}
+
+// An obstacle counts within the distance and not beyond it, also in the tile
+// beside that of the position, and around the world.
+func TestObstacle(t *testing.T) {
+	t.Parallel()
+
+	ground := terrain.Ground{}
+
+	for _, one := range [][3]float64{
+		{50.005, 7.005, 1234}, {50.305, 7.005, 2000}, {60.005, 10.005, 900}, {10.005, -179.995, 700},
+	} {
+		corner := terrain.CornerOf(one[0], one[1])
+		if ground[corner] == nil {
+			ground[corner] = new(terrain.Tile)
+		}
+
+		ground[corner].Put(corner, one[0], one[1], one[2])
+	}
+
+	for _, tc := range []struct {
+		name     string
+		lat, lon float64
+		nm       float64
+		want     int
+	}{
+		{"at it", 50.005, 7.005, 0, 1300},
+		{"in its cell", 50.0099, 7.0099, 0, 1300},
+		{"beside its cell", 50.011, 7.005, 0, 0},
+		{"south", 49.918, 7.005, 5, 1300},
+		{"too far south", 49.915, 7.005, 5, 0},
+		{"east", 50.005, 7.139, 5, 1300},
+		{"too far east", 50.005, 7.143, 5, 0},
+		{"the highest of two", 50.15, 7.005, 10, 2000},
+		{"from the tile in the south", 59.95, 10.005, 5, 900},
+		{"across 180°", 10.005, 179.95, 5, 700},
+	} {
+		got := ground.Obstacle(tc.lat, tc.lon, tc.nm*position.MetersPerNM)
+		if got != tc.want {
+			t.Errorf("%s: %d ft, want %d", tc.name, got, tc.want)
 		}
 	}
 }
