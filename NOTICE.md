@@ -101,10 +101,10 @@ the font's files and that licence, `fonts/OFL.txt` beside its
 The planner in the browser is published with `airports.txt`, made of the
 lists of airports, their runways and radio aids of
 [OurAirports](https://ourairports.com/data/) as it is built, reduced to
-their codes, names, positions and elevations, and the runways' directions,
-lengths, displaced thresholds and surfaces. OurAirports put them into the
-public domain, with no warranty of their accuracy. The source contains none
-of them: the test data is made up.
+their codes, names, countries, positions and elevations, and the runways'
+directions, lengths, displaced thresholds and surfaces. OurAirports put them
+into the public domain, with no warranty of their accuracy. The source
+contains none of them: the test data is made up.
 
 The planner in the browser and the source contain the highest ground of
 each cell of a twentieth of a degree, the files of `web/terrain`, produced

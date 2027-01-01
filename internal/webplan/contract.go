@@ -1217,7 +1217,7 @@ type (
 type NoteCode string
 
 // The notes.
-const (
+const ( //nolint:dupl // lists of names are alike, not copies
 	NoteAircraft   NoteCode = "aircraft"
 	NoteWeight     NoteCode = "weight"
 	NoteCruise     NoteCode = "cruise"
@@ -1233,6 +1233,7 @@ const (
 	NoteRunway     NoteCode = "runway"
 	NoteWayBack    NoteCode = "way-back"
 	NoteDaylight   NoteCode = "daylight"
+	NoteBorder     NoteCode = "border"
 	NoteDirect     NoteCode = "direct"
 	NoteWeather    NoteCode = "weather"
 )
@@ -1676,7 +1677,7 @@ type SimBriefAircraft struct {
 type AircraftWhat string
 
 // The rows, and what a copied value or a starter's is of.
-const (
+const ( //nolint:dupl // lists of names are alike, not copies
 	WhatType          AircraftWhat = "type"
 	WhatRegistration  AircraftWhat = "registration"
 	WhatName          AircraftWhat = "name"

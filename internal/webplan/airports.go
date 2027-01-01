@@ -15,14 +15,14 @@ import (
 // 2026-12-24. Then each place: its kind, see placeKind, its code, its name,
 // its latitude and longitude in degrees, and its elevation in feet, empty
 // where not known. Of an airfield its runways follow, with a comma between
-// them, see runwaysOf: none in a file of a page before, which a browser may
-// have kept. It is ordered by latitude, the southernmost first, by which a
-// place is found.
+// them, see runwaysOf, and the country it is in, by its ISO 3166-1 alpha-2
+// code: neither in a file of a page before, which a browser may have kept. It is
+// ordered by latitude, the southernmost first, by which a place is found.
 const (
 	placesHead  = "airports"
 	headFields  = 2
 	leastFields = 6
-	mostFields  = 7
+	mostFields  = 8
 	placeKindAt = 0
 	placeCodeAt = 1
 	placeNameAt = 2
@@ -30,6 +30,7 @@ const (
 	placeLonAt  = 4
 	placeElevAt = 5
 	placeRunsAt = 6
+	placeLandAt = 7
 	degreesBits = 64
 )
 
@@ -145,11 +146,12 @@ func placeOf(line string) (place, bool) {
 		Lon:         lon,
 		ElevationFt: nil,
 		Runways:     "",
+		Country:     "",
 	}
 
-	if len(fields) == mostFields {
-		out.Runways = fields[placeRunsAt]
-	}
+	// Those a line goes without.
+	fields = append(fields, "", "")
+	out.Runways, out.Country = fields[placeRunsAt], fields[placeLandAt]
 
 	if elev := fields[placeElevAt]; elev != "" {
 		ft, err := strconv.Atoi(elev)

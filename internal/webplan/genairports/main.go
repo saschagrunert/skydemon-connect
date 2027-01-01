@@ -7,8 +7,8 @@
 //
 // SkyDemon's files name none of a route's points, only where they are and
 // whether one is an airfield or a radio aid. Of each airfield in use it
-// keeps the code, the name, the position, the elevation and the runways, see
-// runways.go, of each radio aid the first three. An airfield without a code is
+// keeps the code, the name, the position, the elevation, the runways, see
+// runways.go, and the country, of each radio aid the first three. An airfield without a code is
 // left out, as there is nothing to show it by, and so are balloons' and, of
 // the heliports and the water aerodromes, those without an ICAO code: there
 // are more hospital roofs than airfields. Of two in one place, the bigger one
@@ -34,6 +34,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
+	"github.com/saschagrunert/skydemon-connect/internal/places"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/prose"
 )
@@ -80,7 +81,7 @@ type lists struct{ Airports, Navaids, Runways string }
 // run writes out of the lists, downloaded on the day, whole or not at all,
 // and returns what to tell of it.
 func run(from *lists, out string, day time.Time) (string, error) {
-	columns := []string{"ident", "name", "type", "latitude_deg", "longitude_deg"}
+	columns := []string{"ident", "name", "type", "latitude_deg", "longitude_deg", "iso_country"}
 
 	fields, err := read(from.Airports, columns, airfieldOf)
 	if err != nil {
@@ -113,8 +114,8 @@ func run(from *lists, out string, day time.Time) (string, error) {
 			strings.Compare(a.kind+a.code, b.kind+b.code))
 	})
 
-	for _, p := range kept {
-		_, _ = fmt.Fprintln(&b, p.line())
+	for i := range kept {
+		_, _ = fmt.Fprintln(&b, kept[i].line())
 	}
 
 	err = fileio.Write(out, b.Bytes())
@@ -150,6 +151,8 @@ type place struct {
 	// ident is what OurAirports' other lists call an airfield, and runways
 	// are its, "" for none.
 	ident, runways string
+	// country is the one an airfield is in, as OurAirports has it.
+	country string
 	// rank is how much of an airfield it is, see withoutTwins.
 	rank int
 }
@@ -159,7 +162,9 @@ func (p *place) line() string {
 	degrees := func(v float64) string { return strconv.FormatFloat(v, 'f', decimals, 64) }
 	fields := []string{p.kind, p.code, p.name, degrees(p.lat), degrees(p.lon), p.elevation}
 
-	if p.runways != "" {
+	if p.country != "" {
+		fields = append(fields, p.runways, p.country)
+	} else if p.runways != "" {
 		fields = append(fields, p.runways)
 	}
 
@@ -291,6 +296,10 @@ func airfieldOf(r row) (place, bool) {
 	p.elevation, p.rank = elevation(r("elevation_ft")), size*bigger+good
 	p.ident = r("ident")
 
+	if country := r("iso_country"); places.IsCountry(country) {
+		p.country = country
+	}
+
 	return p, ok
 }
 
@@ -304,7 +313,7 @@ func placeOf(r row, kind, code, name string) (place, bool) {
 
 	return place{
 		kind: kind, code: code, name: name, lat: lat, lon: lon, elevation: "", ident: "",
-		runways: "", rank: 0,
+		runways: "", country: "", rank: 0,
 	}, latErr == nil && lonErr == nil && position.ValidLatLon(lat, lon) && codeRE.MatchString(code)
 }
 
@@ -329,19 +338,19 @@ func shortName(name string) string { return nothingNew.ReplaceAllString(name, ""
 // heliport at an airfield, or an airfield entered twice.
 const twinsWithinM = 500
 
-// withoutTwins is places, by their latitude, without those that have one of
+// withoutTwins is fields, by their latitude, without those that have one of
 // a higher rank within twinsWithinM: the bigger one, or, of the same size,
 // the one of the better code.
-func withoutTwins(places []place) []place {
+func withoutTwins(fields []place) []place {
 	beside := func(a, b *place) bool {
 		return position.DistanceM(a.lat, a.lon, b.lat, b.lon) <= twinsWithinM
 	}
-	twin := make([]bool, len(places))
+	twin := make([]bool, len(fields))
 
-	for i := range places {
-		for j := i + 1; j < len(places) &&
-			position.LatDistanceM(places[i].lat, places[j].lat) <= twinsWithinM; j++ {
-			a, b := &places[i], &places[j]
+	for i := range fields {
+		for j := i + 1; j < len(fields) &&
+			position.LatDistanceM(fields[i].lat, fields[j].lat) <= twinsWithinM; j++ {
+			a, b := &fields[i], &fields[j]
 			if a.rank == b.rank || !beside(a, b) {
 				continue
 			}
@@ -354,11 +363,11 @@ func withoutTwins(places []place) []place {
 		}
 	}
 
-	out := make([]place, 0, len(places))
+	out := make([]place, 0, len(fields))
 
-	for i := range places {
+	for i := range fields {
 		if !twin[i] {
-			out = append(out, places[i])
+			out = append(out, fields[i])
 		}
 	}
 

@@ -24,7 +24,8 @@ with how much more or less it takes, and the weight and balance">
   [from the share sheet](#from-the-share-sheet),
   [a quick flight](#a-quick-flight)
 - [Compare](#compare): [forecast](#forecast), [night](#night),
-  [clouds and 0 °C](#clouds-and-0-c), [what changed](#what-changed),
+  [across a border](#across-a-border), [clouds and 0 °C](#clouds-and-0-c),
+  [what changed](#what-changed),
   [trips and the way back](#trips-and-the-way-back),
   [the highest ground](#the-highest-ground), [the map](#the-map),
   [cost](#cost)
@@ -231,6 +232,15 @@ A VFR flight that takes off or lands between sunset and sunrise says so, e.g.
 adds that this needs a flight plan in Europe: by the rules, if you leave the
 vicinity of the airfield. In the drawing the sky is blue from sunset to
 sunrise, darker at night.
+
+### Across a border
+
+A VFR flight that lands in another country, or goes by an airfield there, says
+so: `Crosses into Austria: this needs a flight plan, unless the countries' AIPs
+say otherwise.` Some countries of the Schengen area let VFR flights between
+them go without one, others don't, and it takes all the countries on the way:
+look it up in the AIP of each, mostly in ENR 1.10. A flight that only crosses
+the corner of another country isn't told.
 
 ### Clouds and 0 °C
 

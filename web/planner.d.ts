@@ -2406,6 +2406,8 @@ export interface Note {
    * - "daylight": that a VFR flight takes off or lands between sunset and
    *   sunrise, and that it needs a flight plan at night, which nobody has to
    *   check.
+   * - "border": that a VFR flight lands in another country, or goes by an
+   *   airfield there, and so needs a flight plan, which isn't to check either.
    * - "direct": that nobody looked at the airspace, see Route.direct.
    * - "weather": the marks of PlanField.sky at each airfield.
    */
@@ -2425,6 +2427,7 @@ export interface Note {
     | "runway"
     | "way-back"
     | "daylight"
+    | "border"
     | "direct"
     | "weather";
   /** The sentence, or two. */

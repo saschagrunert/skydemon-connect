@@ -335,6 +335,7 @@ func (p *Planner) finish(f *flight, crafts []*craft) {
 
 	for _, r := range f.Routes {
 		p.tellAlternate(r)
+		r.Notes = append(r.Notes, p.borderNote(r)...)
 	}
 
 	f.Head = Flight{
@@ -542,13 +543,7 @@ func (a *Airfield) code(code string) {
 // itself, e.g. a radio aid beside it. An airfield has the code and the name of
 // SkyDemon's own files where there are any, see exported.
 func (p *Planner) airfield(point *flightplan.Point) Airfield {
-	known := p.places.at(point.Lat, point.Lon, PointAerodrome)
-	one := p.fieldNamed(point, known)
-
-	if known != nil && one != nil && one.Ident != known.Code && !known.isAt(point) {
-		// It is the next one, so its elevation and runways aren't this one's.
-		known = nil
-	}
+	known, one := p.fieldAt(point)
 
 	out := Airfield{
 		ID:          flightplan.Position(point.Lat, point.Lon),
@@ -574,6 +569,20 @@ func (p *Planner) airfield(point *flightplan.Point) Airfield {
 	}
 
 	return out
+}
+
+// fieldAt is the airfield the places read have at a point, nil for none, and
+// what the files of names have for it, see fieldNamed.
+func (p *Planner) fieldAt(point *flightplan.Point) (*place, *NamedPoint) {
+	known := p.places.at(point.Lat, point.Lon, PointAerodrome)
+	one := p.fieldNamed(point, known)
+
+	if known != nil && one != nil && one.Ident != known.Code && !known.isAt(point) {
+		// It is the next one, so what is known of it isn't of this one.
+		known = nil
+	}
+
+	return known, one
 }
 
 // fieldNamed is what the files of names have for an airfield, nil for nothing

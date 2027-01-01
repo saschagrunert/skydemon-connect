@@ -90,7 +90,9 @@ func TestRun(t *testing.T) {
 		testLine("medium_airport", "Middle Airport", "50.5,7.1", "", "EDXB", "XB")+
 		testLine("small_airport", "Beside Middle", "50.501,7.1", "EDXC", "", "")+
 		testLine("large_airport", "South", "-10.5,-7.123456", "FAXX", "", "")+
-		testLine("small_airport", "Local Airstrip", "50.4,7.1", "", "", "X1")+
+		// Of a country that isn't a code.
+		strings.Replace(testLine("small_airport", "Local Airstrip", "50.4,7.1", "", "", "X1"),
+			",EU,XX,", ",EU,?,", 1)+
 		// Two of one size in one place: the one of ICAO's code.
 		testLine("small_airport", "Twice", "50.3,7.1", "", "XX01", "")+
 		testLine("small_airport", "Twice", "50.301,7.1", "EDXD", "", "")+
@@ -115,13 +117,13 @@ func TestRun(t *testing.T) {
 			testRunway("EDXH", "50", "CON", "0", "H1,,,", ",,,"))
 
 	want := `airports	2026-06-20
-M	FAXX	South	-10.500	-7.123	197
-H	EDXH	Roof	50.200	7.100	197
-A	EDXD	Twice	50.301	7.100	197
+M	FAXX	South	-10.500	-7.123	197		XX
+H	EDXH	Roof	50.200	7.100	197		XX
+A	EDXD	Twice	50.301	7.100	197		XX
 A	X1	Local	50.400	7.100	197
 V	XYZ	Test	50.450	7.200	` + `
-A	EDXB	Middle	50.500	7.100	197
-A	EDXA	North Field	51.000	7.100	197	08 1400 asphalt 4 4  234,08R 670 grass 6  120 190
+A	EDXB	Middle	50.500	7.100	197		XX
+A	EDXA	North Field	51.000	7.100	197	08 1400 asphalt 4 4  234,08R 670 grass 6  120 190	XX
 `
 	if got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)

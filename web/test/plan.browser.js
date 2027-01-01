@@ -571,6 +571,28 @@ browserTest(
   },
 );
 
+browserTest(
+  "a VFR flight to another country says that it needs a flight plan",
+  PHONE,
+  async ({ page, url }) => {
+    await page.route("**/airports.txt", async (route) => {
+      const text = await (await route.fetch()).text();
+      const body = text.replace(/^(.\tEDFE\t.*\t)DE$/m, "$1AT");
+      await route.fulfill({ contentType: "text/plain", body });
+    });
+    await fly(page, url, THERE);
+    const line = page.locator(".notes p").filter({ hasText: "Austria" });
+    await line
+      .getByText(
+        "Crosses into Austria: this needs a flight plan, unless the countries' AIPs say otherwise.",
+      )
+      .waitFor();
+    // It is to know, not to check.
+    assert.equal(await line.locator(".dot.open").count(), 1);
+    assert.deepEqual(await faults(page), []);
+  },
+);
+
 /** Flights to places of their own, 5 NM apart, each named by its file. */
 const flightsTo = (sea, count) =>
   Promise.all(
