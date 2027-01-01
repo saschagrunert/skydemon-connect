@@ -61,8 +61,15 @@ export const SOME = [
   }),
 ];
 
+/** Whose they are, as long as it is: wider than any phone. */
+const CREDIT =
+  "© EasyVFR · NOTAMbriefing.com · DYNAM Data API · data from EUROCONTROL EAD and NM B2B, and from the offices of several countries";
+
 /** A briefing with these, as it would be told. */
-export const briefing = (records, { isWhole = true, more = 0 } = {}) =>
+export const briefing = (
+  records,
+  { isWhole = true, more = 0, credit = CREDIT } = {},
+) =>
   answered(
     JSON.stringify({
       format: "briefing-v1",
@@ -84,7 +91,7 @@ export const briefing = (records, { isWhole = true, more = 0 } = {}) =>
       meta: {
         scope: "static",
         attribution: {
-          text: "© EasyVFR · NOTAMbriefing.com · DYNAM Data API",
+          text: credit,
           url: "https://notambriefing.com",
         },
       },
