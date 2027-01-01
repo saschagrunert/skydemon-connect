@@ -439,6 +439,7 @@ plan.fields[0].air null
 plan.fields[0].airfield {"coded":true,"id":"EDKB","name":"Bonn-Hangelar","near":""}
 plan.fields[0].at null
 plan.fields[0].best ""
+plan.fields[0].changes ""
 plan.fields[0].code "EDKB"
 plan.fields[0].counted []
 plan.fields[0].course 110
@@ -487,6 +488,7 @@ plan.fields[1].air null
 plan.fields[1].airfield {"coded":true,"id":"EDFE","name":"Frankfurt-Egelsbach","near":""}
 plan.fields[1].at null
 plan.fields[1].best ""
+plan.fields[1].changes ""
 plan.fields[1].code "EDFE"
 plan.fields[1].counted []
 plan.fields[1].course 264
@@ -709,6 +711,7 @@ plan.fields[0].air null
 plan.fields[0].airfield {"coded":true,"id":"EDKB","name":"Bonn-Hangelar","near":""}
 plan.fields[0].at null
 plan.fields[0].best ""
+plan.fields[0].changes ""
 plan.fields[0].code "EDKB"
 plan.fields[0].counted []
 plan.fields[0].course 110
@@ -737,6 +740,7 @@ plan.fields[1].air null
 plan.fields[1].airfield {"coded":true,"id":"EDFE","name":"Frankfurt-Egelsbach","near":""}
 plan.fields[1].at null
 plan.fields[1].best ""
+plan.fields[1].changes ""
 plan.fields[1].code "EDFE"
 plan.fields[1].counted []
 plan.fields[1].course 84
@@ -1010,6 +1014,7 @@ plan.fields[0].air null
 plan.fields[0].airfield {"coded":true,"id":"EDKB","name":"Bonn-Hangelar","near":""}
 plan.fields[0].at null
 plan.fields[0].best ""
+plan.fields[0].changes ""
 plan.fields[0].code "EDKB"
 plan.fields[0].counted []
 plan.fields[0].course 110
@@ -1058,6 +1063,7 @@ plan.fields[1].air null
 plan.fields[1].airfield {"coded":true,"id":"EDFE","name":"Frankfurt-Egelsbach","near":""}
 plan.fields[1].at null
 plan.fields[1].best ""
+plan.fields[1].changes ""
 plan.fields[1].code "EDFE"
 plan.fields[1].counted []
 plan.fields[1].course 264
@@ -1110,6 +1116,7 @@ plan.fields[2].air null
 plan.fields[2].airfield {"coded":true,"id":"EDFM","name":"","near":""}
 plan.fields[2].at null
 plan.fields[2].best ""
+plan.fields[2].changes ""
 plan.fields[2].code "EDFM"
 plan.fields[2].counted []
 plan.fields[2].course null
@@ -1433,6 +1440,7 @@ plan.fields[0].air null
 plan.fields[0].airfield {"coded":true,"id":"KAAA","name":"","near":""}
 plan.fields[0].at null
 plan.fields[0].best ""
+plan.fields[0].changes ""
 plan.fields[0].code "KAAA"
 plan.fields[0].counted []
 plan.fields[0].course null
@@ -1455,6 +1463,7 @@ plan.fields[1].air null
 plan.fields[1].airfield {"coded":true,"id":"KBBB","name":"","near":""}
 plan.fields[1].at null
 plan.fields[1].best ""
+plan.fields[1].changes ""
 plan.fields[1].code "KBBB"
 plan.fields[1].counted []
 plan.fields[1].course null
@@ -1477,6 +1486,7 @@ plan.fields[2].air null
 plan.fields[2].airfield {"coded":true,"id":"KCCC","name":"","near":""}
 plan.fields[2].at null
 plan.fields[2].best ""
+plan.fields[2].changes ""
 plan.fields[2].code "KCCC"
 plan.fields[2].counted []
 plan.fields[2].course null

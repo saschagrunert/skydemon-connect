@@ -43,7 +43,7 @@
   margin: 10px 0 14px;
 }
 
-.strips .aired .lead {
+.strips .aired :is(.lead, .note) {
   margin: 2px 0 0;
 }
 

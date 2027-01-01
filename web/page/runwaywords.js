@@ -15,7 +15,7 @@
  */
 /** @import { Child } from "./dom.js" */
 
-import { isGusty } from "../draw/words.js";
+import { fromText, isGusty } from "../draw/words.js";
 import { h } from "./dom.js";
 import { dot, nb } from "./parts.js";
 import { number } from "./text.js";
@@ -197,6 +197,42 @@ export const overWords = ({ crossLimitKt }) => [
   ", ",
   nb(`over your ${crossLimitKt}\u00a0kt`),
 ];
+
+/**
+ * A wind in words, e.g. "280° 12 kt".
+ *
+ * @param {number} from
+ * @param {number} kt
+ */
+export const blowText = (from, kt) => `${fromText(from)} ${number(kt)}\u00a0kt`;
+
+/**
+ * Which wind counts on a runway, where that is another one than on the one
+ * taken, beside the compass, e.g. ", in 270° 12 kt ICON-D2": whose it is only
+ * where that differs, too.
+ *
+ * @param {Pick<PlanField, "air" | "counted" | "sums">} field
+ * @param {EndSums} end
+ * @returns {Child}
+ */
+export function otherWind(field, end) {
+  const [wind, taken] = [windAt(field, end), windAt(field)];
+  // Without its course no wind counts on it.
+  if (!wind || !taken || end.headKt === null) {
+    return null;
+  }
+  const { from, kt, by } = wind;
+  const isOthers = by !== taken.by;
+  if (!isOthers && from === taken.from && kt === taken.kt) {
+    return null;
+  }
+  // Another one is said by the words before it.
+  const isSaid = kt === 0 || from === null;
+  return [
+    !isSaid && [", ", nb(`in ${blowText(from, kt)}`)],
+    isOthers && [isSaid ? ", " : " ", nb(by)],
+  ];
+}
 
 /**
  * A wind without a direction of its own.

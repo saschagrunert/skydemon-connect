@@ -385,21 +385,6 @@ func (p *tafPart) before() string {
 	return p.Before + ": "
 }
 
-// winds are those that a flight may have for sure: the steady one, and what it
-// becomes meanwhile.
-func (a *tafAt) winds() []*blowing {
-	if a.Steady == nil {
-		return nil
-	}
-
-	out := []*blowing{a.Steady.Wind}
-	for _, one := range a.Becoming {
-		out = append(out, one.Says.Wind)
-	}
-
-	return slices.DeleteFunc(out, func(w *blowing) bool { return w == nil })
-}
-
 // falls is what falls by a, also at times.
 func (a *tafAt) falls() falling {
 	if a.Steady == nil {
