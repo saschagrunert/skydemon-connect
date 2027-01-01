@@ -87,11 +87,15 @@ func TestCharts(t *testing.T) {
 	}
 }
 
-// Charts' page gets what is known of the route beside it.
+// Charts' page and its app get what is known of the route beside it.
 func TestChartsURL(t *testing.T) {
 	t.Parallel()
 
-	const page = "https://charts.navigraph.com/flights/import?route=EDKB%20DCT%20EDFE&"
+	const (
+		page   = "https://charts.navigraph.com/"
+		app    = "navigraph-charts://"
+		flight = "flights/import?route=EDKB%20DCT%20EDFE&"
+	)
 
 	for _, tc := range []struct {
 		why, route string
@@ -117,8 +121,8 @@ func TestChartsURL(t *testing.T) {
 		r.Points[0].Aerodrome, r.Points[1].Aerodrome = true, true
 
 		got, err := forms.Charts(&r, []string{"EDKB", "EDFE", tc.alternate})
-		if err != nil || got.URL != page+tc.want {
-			t.Errorf("%s: %q, %v, want %q", tc.why, got.URL, err, page+tc.want)
+		if err != nil || got.URL != page+flight+tc.want || got.App != app+flight+tc.want {
+			t.Errorf("%s: %+v, %v, want %q", tc.why, got, err, flight+tc.want)
 		}
 	}
 }

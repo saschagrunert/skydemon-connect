@@ -179,6 +179,7 @@ button:enabled {
 .windy a,
 .runways a,
 .notams a,
+.sending .fine a,
 .credit a,
 .on-way + .fine a,
 .limits a {

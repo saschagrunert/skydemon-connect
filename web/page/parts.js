@@ -48,7 +48,8 @@ export function button(name, text, act, options = {}) {
     {
       ...attributes,
       href: options.href,
-      target: "_blank",
+      // An app's address would leave an empty tab behind.
+      target: options.href.startsWith("https:") ? "_blank" : undefined,
       // SimBrief's page is told neither this one's address nor its window.
       rel: "noopener noreferrer",
     },

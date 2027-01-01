@@ -8,19 +8,26 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 )
 
-// chartsImport is Navigraph Charts' page that makes a flight of a route in its
+// chartsImport is where Navigraph Charts makes a flight of a route in its
 // address, as its changelog has it for v8.29.0, with the parameters its page
 // reads: route, rules, VFR or else IFR, cruisingAltitude in feet, and
-// alternates, with a comma between them.
-const chartsImport = "https://charts.navigraph.com/flights/import?route="
+// alternates, with a comma between them. It is on chartsPage, and by Charts' own
+// script also in its app, whose addresses begin with chartsApp: the page itself
+// hands a SimBrief plan's address on to that, but not this one.
+const (
+	chartsImport = "flights/import?route="
+	chartsPage   = "https://charts.navigraph.com/"
+	chartsApp    = "navigraph-charts://"
+)
 
 // ChartsRoute is a route for Navigraph Charts.
 type ChartsRoute struct {
 	// Text is the route, for a pilot to paste there.
 	Text string
-	// URL is chartsImport of it. No limit is set to it: a browser opens it, and
-	// servers take addresses of 8,000 characters, or some 350 positions.
-	URL string
+	// URL is chartsImport of it on Charts' page, and App in its app. No limit is
+	// set to them: a browser opens them, and servers take addresses of 8,000
+	// characters, or some 350 positions.
+	URL, App string
 	// Coded is whether both its ends are named, by a code or an ident.
 	Coded bool
 }
@@ -51,15 +58,17 @@ func Charts(r *flightplan.Route, codes []string) (ChartsRoute, error) {
 
 	text := strings.Join(append(names, destination), " DCT ")
 
+	flight := chartsFlight(r, text, codeAt(codes, len(r.Points)))
+
 	return ChartsRoute{
-		Text: text, URL: chartsURL(r, text, codeAt(codes, len(r.Points))),
+		Text: text, URL: chartsPage + flight, App: chartsApp + flight,
 		Coded: isFromCode && isToCode,
 	}, nil
 }
 
-// chartsURL is chartsImport of the route r, whose text is given, and of the code
+// chartsFlight is chartsImport of the route r, whose text is given, and of the code
 // of its alternate, "" for none.
-func chartsURL(r *flightplan.Route, text, alternate string) string {
+func chartsFlight(r *flightplan.Route, text, alternate string) string {
 	params := url.Values{"rules": {"IFR"}}
 	if r.VFR {
 		params.Set("rules", "VFR")

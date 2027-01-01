@@ -1537,6 +1537,7 @@ type FlightPlan struct {
 type ChartsRoute struct {
 	Text  string `json:"text"`
 	URL   string `json:"url"`
+	App   string `json:"app"`
 	Coded bool   `json:"coded"`
 }
 

@@ -23,7 +23,7 @@ import { h } from "./dom.js";
 import { shownOf } from "./lengthform.js";
 import { titleOf } from "./lastwords.js";
 import { linkOf } from "./link.js";
-import { button, dot, nb, tick } from "./parts.js";
+import { away, button, dot, nb, tick } from "./parts.js";
 import { flightOf, picksOf, tripOf } from "./picks.js";
 import { CallError } from "./planner.js";
 import { clock, counted, listed, weight, zulu, zuluOfDay } from "./text.js";
@@ -445,14 +445,21 @@ function routePart(app, flight, plan) {
       null,
       headingOf(app, flight, "Route"),
       button("charts", "Open in Navigraph Charts", () => {}, {
-        href: made.url,
-        small: "makes a flight there",
+        href: app.room.touch ? made.app : made.url,
+        small: app.room.touch ? "its app" : "in the browser",
       }),
       button(
         "copy-route",
         copyWords("route", "Copy the route", "Route copied"),
         () => void copy(app, "route", made.text, "Route copied"),
         { small: "to paste in Charts, with the pen" },
+      ),
+      h(
+        "p",
+        { class: "fine" },
+        app.room.touch
+          ? ["Without the app, ", away(made.url, "open it in the browser"), "."]
+          : ["Or ", h("a", { href: made.app }, "open it in Charts' app"), "."],
       ),
       !made.coded &&
         h(

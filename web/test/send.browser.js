@@ -254,6 +254,11 @@ browserTest(
     });
     assert.equal(await charts.getAttribute("target"), "_blank");
     assert.match(await charts.getAttribute("rel"), /noreferrer/);
+    const inApp = sheet(page).getByText("open it in Charts' app");
+    assert.match(
+      await inApp.getAttribute("href"),
+      /^navigraph-charts:\/\/flights\/import\?route=EDKB%20DCT%20/,
+    );
     assert.ok(link.startsWith(url + "#open="), link);
     assert.equal(
       plan,
@@ -311,7 +316,19 @@ browserTest(
       .waitFor();
     assert.equal(await act(page, "vatsim").count(), 0);
     assert.equal(await act(page, "copy-plan").count(), 0);
-    await act(page, "charts").getByText("Navigraph Charts").waitFor();
+    // On a phone it goes to Charts' app, and leaves no empty tab behind.
+    const charts = act(page, "charts");
+    await charts.getByText("its app").waitFor();
+    assert.match(
+      await charts.getAttribute("href"),
+      /^navigraph-charts:\/\/flights\/import\?route=EDKB%20DCT%20/,
+    );
+    assert.equal(await charts.getAttribute("target"), null);
+    const inBrowser = sheet(page).getByText("open it in the browser");
+    assert.match(
+      await inBrowser.getAttribute("href"),
+      /^https:\/\/charts\.navigraph\.com\/flights\/import\?route=/,
+    );
     assert.equal(await textOf(page.locator(".seen li").first()), "Pilot 80 kg");
   },
 );
