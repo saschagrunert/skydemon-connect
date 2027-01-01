@@ -520,8 +520,10 @@ for (const late of ["style/base.css", "draw.css"]) {
 
       const release = await hold(page, late);
       await page.reload({ waitUntil: "commit" });
-      await texts.first().waitFor({ state: "attached" });
+      // The scripts ran: what they measure waits for the style.
+      await page.locator(".stuck").waitFor({ state: "detached" });
       release();
+      await texts.first().waitFor();
       assert.deepEqual(await words(), usual);
     },
   );

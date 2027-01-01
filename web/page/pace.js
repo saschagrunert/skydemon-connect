@@ -30,3 +30,19 @@ export const drawn = () =>
     new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))),
     after(1000),
   ]);
+
+/**
+ * Done once the page is laid out with its styles: as it is drawn first, or has
+ * loaded where nobody looks. To measure anything before would have the browser
+ * lay it out without them, of which Firefox warns.
+ *
+ * @returns {Promise<unknown>}
+ */
+export const styled = () =>
+  new Promise((resolve) => {
+    if (document.readyState === "complete") {
+      resolve(null);
+    }
+    requestAnimationFrame(resolve);
+    addEventListener("load", resolve, { once: true });
+  });

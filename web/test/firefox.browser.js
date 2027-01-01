@@ -5,8 +5,9 @@
  * most: all of them a third time would say little more than these.
  */
 import assert from "node:assert/strict";
+import { after } from "../page/pace.js";
 import { withAirspace } from "./airspaces.js";
-import { browserTest } from "./browsers.js";
+import { DIR, browserTest } from "./browsers.js";
 import {
   DA40,
   PC,
@@ -24,6 +25,7 @@ import {
   tap,
   tappable,
 } from "./pilot.js";
+import { serve } from "./serve.js";
 import { linkTo } from "./zip.js";
 
 const FIREFOX = {
@@ -56,6 +58,34 @@ browserTest(
     await page.goBack();
     await page.locator("dialog[open]").waitFor({ state: "detached" });
     assert.equal(await headline(page).textContent(), "EDKB-EDFE");
+  },
+);
+
+/** Has the last of the page's styles come, where a test holds it back. */
+let comeStyle = () => {};
+
+browserTest(
+  "a link opens once the page's styles came, however late",
+  {
+    ...FIREFOX,
+    from() {
+      const rest = new Promise((resolve) => {
+        comeStyle = resolve;
+      });
+      return serve(DIR, 0, { name: "aircraft.css", rest });
+    },
+  },
+  async ({ page, url }) => {
+    const planner = page.waitForResponse(/planner\.wasm/);
+    await page.goto(url + linkTo([await exampleFile("EDKB-EDFE.flightplan")]), {
+      waitUntil: "commit",
+    });
+    await (await planner).finished();
+    // Time to open the flight. Where the page measures it without its styles
+    // Firefox warns, which fails the test.
+    await after(1500);
+    comeStyle();
+    await headline(page).getByText("EDKB-EDFE", { exact: true }).waitFor();
   },
 );
 

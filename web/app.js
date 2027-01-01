@@ -49,7 +49,7 @@ import {
   tapLast,
 } from "./page/linked.js";
 import { LoadError, notLoaded } from "./page/load.js";
-import { drawn } from "./page/pace.js";
+import { drawn, styled } from "./page/pace.js";
 import { isBrief, nb, noticeBox } from "./page/parts.js";
 import { flightOf, pickFor, soundPicks } from "./page/picks.js";
 import { planView } from "./page/plan.js";
@@ -1087,7 +1087,7 @@ async function watchStart() {
     state.busy = "";
     state.notice = notStarted();
     state.page = "start";
-    keepingPlace(show);
+    void styled().then(() => keepingPlace(show));
   } finally {
     clearTimeout(slow);
   }
@@ -1264,6 +1264,8 @@ async function start() {
   }
 
   void watchStart();
+  // What comes from here on is measured as it is shown.
+  await styled();
   if (returned) {
     void apart(() => comeSignedIn(returned, app.drawLate));
   }

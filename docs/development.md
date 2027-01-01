@@ -763,23 +763,23 @@ SkyDemon counts as reserve in `internal/webplan/needed.go`.
 
 ### CI's artifacts
 
-Every push to `main` builds the zip as well, and so do the weekly and
-on-demand `ci` runs of `main`: each run keeps it for 30 days as an
-artifact of its own name, from `git describe --long` of the highest `v*`
-tag in the commit's history (`make bundle DESCRIBE=--long`), e.g.
+Every `ci` run of `main` builds the zip as well, also the weekly and
+on-demand ones. Pushes are tested one after the other, and of those waiting
+only the newest stays, so not every commit has a run. Each run keeps the zip
+for 30 days as an artifact of its own name, from `git describe --long` of
+the highest `v*` tag in the commit's history
+(`make bundle DESCRIBE=--long`), e.g.
 `SkyDemonConnect-v1.2.0-3-g1a2b3c4.zip`, the commit after the `g`, next to
 its `SHA256SUMS` and, but for the weekly run, the bare `SkyDemonConnect.exe`
 of a separate build. They aren't zipped once more: downloading the zip from
 the run's page, signed in to GitHub, gives the release zip itself, to
 extract once. Find the run with `gh run list --branch main --workflow ci`,
 but download from its page: `gh run download` takes every artifact for a
-zip, so it unpacks the release zip and fails on the others. The newest
-artifact isn't necessarily the newest commit's, as runs finish out of
-order. The artifacts have no build provenance; a zip published as an
+zip, so it unpacks the release zip and fails on the others. The artifacts
+have no build provenance; a zip published as an
 [unstable build](#unstable-builds), which needs no sign-in, keeps its
-attestation, also once the next build replaced it. A pull request's run
-that tests the real `SimConnect.dll` keeps its zip for 7 days, for that
-test.
+attestation, also once the next build replaced it. A pull request's run that
+tests the real `SimConnect.dll` keeps its zip for 7 days, for that test.
 
 The check to require for the real `SimConnect.dll`'s test is
 `simconnect-dll-result`: it is there in every run, and passes when the

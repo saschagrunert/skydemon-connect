@@ -7,37 +7,19 @@ import assert from "node:assert/strict";
 import { faults } from "./measures.js";
 import { PC, PHONE, act, answered, settled, tap, textOf } from "./pilot.js";
 import { FAILED, addWind, close, sheet, until, windTest } from "./skies.js";
-import { REPORTS, asksForReport, reportsOf, windOf } from "./weather.js";
+import {
+  LOW,
+  REPORTS,
+  asksForReport,
+  reportsOf,
+  windOf,
+  withMore,
+} from "./weather.js";
 
-/** Two beside the example's route, which has none on its way. */
-const BESIDE = [
-  "M\tEDRK\tKoblenz-Winningen\t50.3256\t7.5286\t640\t06 1175 asphalt 4 4",
-  "M\tEDXW\tWesterwald\t50.47\t8.02\t1966\t13 1620 asphalt 4 4",
-];
-
-/** Low clouds at one of them, and nothing at the other. */
-const LOW = {
-  ...REPORTS,
-  "metar EDXW": "EDXW 201320Z AUTO 29012KT 4000 BR BKN009 12/11 Q1017",
-  "metar EDRK": "EDRK 201320Z 29006KT CAVOK 17/08 Q1018",
-};
 const FINE = {
   ...LOW,
   "metar EDXW": "EDXW 201320Z 29012KT 9999 FEW040 12/05 Q1017",
 };
-
-/** Has the page know these airports, too. */
-const withMore = (page) =>
-  page.route("**/airports.txt", async (route) => {
-    const text = await (await route.fetch()).text();
-    const [head, ...lines] = text.trimEnd().split("\n");
-    const latitude = (line) => Number(line.split("\t")[3]);
-    const all = [...lines, ...BESIDE].sort((a, b) => latitude(a) - latitude(b));
-    await route.fulfill({
-      contentType: "text/plain",
-      body: [head, ...all, ""].join("\n"),
-    });
-  });
 
 /** windTest with those airports. */
 const wayTest = (name, options, fn) =>

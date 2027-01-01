@@ -140,6 +140,8 @@ for (const [device, options] of Object.entries({ PC, phone: PHONE })) {
       await flightsKept(page, 2);
       await page.goto(url);
       await lastFlights(page).nth(1).waitFor();
+      // As above: its row says that it is being opened until then.
+      await lastFlights(page).first().getByText("text route").waitFor();
       assert.match(
         await textOf(lastFlights(page).first()),
         /^EDKB-EDFE D-EYYY, text route, 79 NM/,
