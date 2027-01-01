@@ -127,7 +127,9 @@ func (k *pick) toSend() (SkyDemonFile, []byte, error) {
 		data, file.WholeAircraft, err = k.alone()
 	case r.File.Direct:
 		// Who gets it has to know, too, that nobody looked at its airspace.
-		data, err = asDirectLine(data)
+		data, err = marked(data, markDirectLine)
+	case r.File.Changed:
+		data, err = marked(data, markChangedRoute)
 	}
 
 	if err != nil {
@@ -260,15 +262,18 @@ func joined(files []zipped) ([]byte, error) {
 }
 
 // aroundRoutes is what all routes of d share: their aircraft, and whether they
-// are direct lines.
+// are direct lines or changed here.
 func (d *document) aroundRoutes() string {
 	var b strings.Builder
 	for _, e := range d.root.all(aircraftElement, referenceElement) {
 		b.Write(d.cut(e))
 	}
 
-	if _, direct, _ := d.readMark(); direct {
+	switch is, _ := d.readMark(); {
+	case is.Direct:
 		b.WriteString(markDirectLine)
+	case is.Changed:
+		b.WriteString(markChangedRoute)
 	}
 
 	return b.String()

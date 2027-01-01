@@ -206,7 +206,7 @@ func (r *planned) head() Route {
 		},
 	}
 
-	out.WayBack, out.Direct = r.File.Back != nil, r.File.Direct
+	out.WayBack, out.Direct, out.Changed = r.File.Back != nil, r.File.Direct, r.File.Changed
 
 	switch {
 	case r.Route.VFR:
@@ -250,7 +250,7 @@ func (r *planned) notes() []told {
 			"SID or a STAR, their way isn't in it.", false)
 	}
 
-	out = append(out, r.directNote()...)
+	out = append(out, r.unseenNote()...)
 	out = append(out, r.backNote()...)
 
 	n := len(r.File.Head.Skipped)
@@ -282,7 +282,7 @@ func (r *planned) alike(other *planned) bool {
 
 // group puts r into the flight it is a choice of, else into one of its own.
 // Of several SimBrief plans the newest is the flight's plan, and a direct line
-// the page made never is where the pilot has a route.
+// or a changed route the page made never is where the pilot has one.
 func (p *Planner) group(r *planned) {
 	i := slices.IndexFunc(p.flights, func(f *flight) bool {
 		first := f.Routes[0]
@@ -304,8 +304,8 @@ func (p *Planner) group(r *planned) {
 		slices.SortStableFunc(f.Routes, func(a, b *planned) int {
 			return b.File.SimBrief.Generated.Compare(a.File.SimBrief.Generated)
 		})
-	} else if !r.File.Direct {
-		i := slices.IndexFunc(f.Routes, func(o *planned) bool { return o.File.Direct })
+	} else if !r.File.isUnseen() {
+		i := slices.IndexFunc(f.Routes, func(o *planned) bool { return o.File.isUnseen() })
 		if i >= 0 {
 			f.Routes = slices.Insert(f.Routes[:len(f.Routes)-1], i, r)
 		}

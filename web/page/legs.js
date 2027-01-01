@@ -364,9 +364,9 @@ const isCode = ({ coded, id, kind }) =>
 /**
  * What to call a point without a name, e.g. "Waypoint near Limburg".
  *
- * @param {PlanPoint} point
+ * @param {Pick<PlanPoint, "kind" | "near">} point
  */
-const kindOf = ({ kind, near }) =>
+export const kindOf = ({ kind, near }) =>
   near ? `${KINDS[kind]} near ${near}` : KINDS[kind];
 
 /** @see kindOf */
@@ -380,7 +380,7 @@ const KINDS = /** @type {Record<PointKind, string>} */ ({
 });
 
 /** @param {PointKind} kind */
-const symbol = (kind) =>
+export const symbol = (kind) =>
   s(
     "svg",
     {

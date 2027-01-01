@@ -22,7 +22,7 @@ with how much more or less it takes, and the weight and balance">
 - [Your first comparison](#your-first-comparison)
 - [Open a route](#open-a-route), [names of waypoints](#names-of-waypoints),
   [from the share sheet](#from-the-share-sheet),
-  [a quick flight](#a-quick-flight)
+  [a quick flight](#a-quick-flight), [change the route](#change-the-route)
 - [Compare](#compare): [forecast](#forecast), [night](#night),
   [across a border](#across-a-border), [clouds and 0 °C](#clouds-and-0-c),
   [what changed](#what-changed),
@@ -68,10 +68,10 @@ with how much more or less it takes, and the weight and balance">
   last, by your username or pilot ID. If that fails, the page has a link to
   the plan, to save it and open it as a file.
 
-To change the route, do so in SkyDemon and open the file here again: it takes
-the place of the one before, and what you picked stays. **Keep both** brings
-the older one back, to compare them. Fuel, people and baggage you can
-[change here](#change-the-loading).
+A route you changed in SkyDemon takes the place of the one before when you open
+its file here again, and what you picked stays. **Keep both** brings the older
+one back, to compare them. You can also change
+[the route](#change-the-route) and [the loading](#change-the-loading) here.
 
 Your last five flights stay on the start page, **Flights** on a tablet or
 phone: one tap opens one as you left it. The day beside it is that of the
@@ -161,8 +161,32 @@ you picked last for it, at the
 above the ground.
 
 **It is the straight line between the two, and nobody looked at its
-airspace**: the real way is longer where it leads around some. Plan the route
-itself in SkyDemon.
+airspace**: the real way is longer where it leads around some. Put points into
+it [here](#change-the-route), or plan the route itself in SkyDemon.
+
+### Change the route
+
+**Change**, at the legs, opens the points of the route, with the altitude of
+each leg between them. What the changes add in distance, time and fuel stands
+above, in still air.
+
+- **Add a point** by a code, e.g. `SGB`, by a name, e.g. `Siegerland`, or by a
+  position, e.g. `503338N0071029E` or `50.5605, 7.1747`. It knows airfields and
+  radio aids, and the points that files you opened have names for. Each one
+  found says how much longer the way gets, and goes in where that is least.
+- Move a point up or down, or remove it. The altitudes stay with the legs.
+- An altitude is in feet, e.g. `4500`, or a flight level, e.g. `FL95` or `95`.
+  An empty one is that of the leg before.
+- **Undo** takes back one step after the other, and **Close** all of them.
+
+**Apply** adds the changed route beside yours, as another **Route** to
+[compare](#compare). Yours stays as it is. **Save for SkyDemon**, **Plan in
+SimBrief** and links take the changed one along while it is picked, and **Close
+this route** removes it.
+
+**Nobody looked at the airspace of a changed route**: check it in SkyDemon.
+The two airfields stay, as to others it is another flight. A SimBrief plan you
+change there.
 
 ## Compare
 

@@ -102,7 +102,7 @@ func quickFile(r *flightplan.Route, c *craft) ([]byte, error) {
 		return nil, err
 	}
 
-	data, err = asDirectLine(data)
+	data, err = marked(data, markDirectLine)
 	if err != nil {
 		return nil, err
 	}
@@ -114,16 +114,6 @@ func quickFile(r *flightplan.Route, c *craft) ([]byte, error) {
 	}
 
 	return data, nil
-}
-
-// asDirectLine is data, a .flightplan without a mark, with that of a direct line.
-func asDirectLine(data []byte) ([]byte, error) {
-	doc, err := readDocument(data)
-	if err != nil {
-		return nil, problem(ProblemInternal, err.Error())
-	}
-
-	return doc.with([]edit{{From: doc.root.To, To: doc.root.To, Text: markDirectLine}})
 }
 
 // quickLevel is the altitude r, a quick flight, is flown at by an aircraft of
@@ -281,20 +271,14 @@ func (p *place) point() *flightplan.Point {
 	return &flightplan.Point{Lat: p.Lat, Lon: p.Lon, Type: "Aerodrome", Aerodrome: true}
 }
 
-// directName is what the name of a file made of f has behind its airfields.
-func (f *opened) directName() string {
-	if !f.Direct {
-		return ""
+// unseenNote says of r, where the page made its way, what nobody looked at.
+func (r *planned) unseenNote() []told {
+	switch {
+	case r.File.Direct:
+		return noted("", NoteDirect, "Direct line: airspace isn't checked.", true)
+	case r.File.Changed:
+		return noted("", NoteDirect, "Changed here: airspace isn't checked.", true)
 	}
 
-	return " " + quickName
-}
-
-// directNote says of r, where it is a direct line, what nobody looked at.
-func (r *planned) directNote() []told {
-	if !r.File.Direct {
-		return nil
-	}
-
-	return noted("", NoteDirect, "Direct line: airspace isn't checked.", true)
+	return nil
 }

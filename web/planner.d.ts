@@ -150,6 +150,24 @@ export interface Calls {
    * aircraft or an airfield, and bad-call for two less than 2 NM apart.
    */
   quick: { arg: QuickArg; answer: QuickFile };
+  /**
+   * A route by other points, or at other altitudes, to show what it takes before
+   * it is made. Problems: as reroute's.
+   */
+  sketch: { arg: RerouteArg; answer: Sketch };
+  /**
+   * A route as picked by other points, as a file for open, bytes out: with all
+   * else of the file it is of, but without its other routes. Its ends stay, so
+   * it is another route of the same flight. Problems: gone, changed, and bad-call
+   * for other ends, a point of its own twice, or a SimBrief plan.
+   */
+  reroute: { arg: RerouteArg; answer: RerouteFile };
+  /**
+   * The points that may be what the pilot types, a code, a name or a position:
+   * airfields and radio aids, once the airports are read, and what files opened
+   * have names of. Problem: bad-call, for fewer than two points.
+   */
+  find: { arg: FindPointsArg; answer: FoundPoints };
 
   // The sums.
   /**
@@ -330,6 +348,45 @@ export interface QuickArg {
   to: string;
   /** Aircraft.id. */
   aircraft: string;
+}
+
+export interface RerouteArg {
+  /** Flight.id. */
+  flight: string;
+  /** What is picked. {} is as planned. */
+  picks: PartialPicks;
+  /** Where it goes by, [] for the route's own points, which only sketch takes. */
+  points: RoutePoint[];
+}
+
+/** A point of a route to change. */
+export interface RoutePoint {
+  /** Which of the route's points it is, from 0, null for one put in. */
+  own: number | null;
+  lat: number;
+  lon: number;
+  kind: PointKind;
+  /** As PlanPoint has these. */
+  id: string;
+  coded: boolean;
+  name: string;
+  /**
+   * The altitude of the leg to it, 0 for none, as the start has: then it is that
+   * of the leg before.
+   */
+  levelFt: number;
+  /** As Leg has these. */
+  flightLevel: boolean;
+  levelAtEnd: boolean;
+  /** How long that leg is, NM. Nobody has to send it. */
+  nm: number;
+}
+
+export interface FindPointsArg {
+  /** As typed, e.g. "sgb", "Siegen" or "503338N0071029E". */
+  text: string;
+  /** The route it is to be put into. */
+  points: RoutePoint[];
 }
 
 /** What is picked for the airfields of a flight, each null for nothing. */
@@ -970,6 +1027,11 @@ export interface Route {
    * one: SkyDemon doesn't have it, and nobody looked at the airspace.
    */
   direct: boolean;
+  /**
+   * Whether it is a route changed here, see reroute, or the way back of one: as
+   * of direct, nobody looked at the airspace.
+   */
+  changed: boolean;
 }
 
 /** What SimBrief itself plans, with its winds and its aircraft. */
@@ -2410,7 +2472,8 @@ export interface Note {
    *   check.
    * - "border": that a VFR flight lands in another country, or goes by an
    *   airfield there, and so needs a flight plan, which isn't to check either.
-   * - "direct": that nobody looked at the airspace, see Route.direct.
+   * - "direct": that nobody looked at the airspace, see Route.direct and
+   *   Route.changed.
    * - "weather": the marks of PlanField.sky at each airfield.
    */
   code:
@@ -2550,6 +2613,44 @@ export interface QuickFile {
    * PlanTerrain.files: its altitude is without that ground then.
    */
   terrain: string[];
+}
+
+/** A route by the points asked for. */
+export interface Sketch {
+  points: RoutePoint[];
+  /** All its way, NM. */
+  nm: number;
+  /**
+   * How long it takes in still air, and what it burns, in Flight.fuelUnit: null
+   * for a flight without its aircraft.
+   */
+  minutes: number | null;
+  trip: number | null;
+  /** Whether it is the route as picked. */
+  same: boolean;
+}
+
+/** A changed route, its content beside it. */
+export interface RerouteFile {
+  /** E.g. "EDKB-EDFE changed.flightplan", as SkyDemonFile.name is. */
+  name: string;
+}
+
+export interface FoundPoints {
+  /** The likeliest first, a few at most. */
+  found: FoundPoint[];
+}
+
+/** A point to put into a route. */
+export interface FoundPoint {
+  /** At the altitude of the leg it is put into. */
+  point: RoutePoint;
+  /** Before which of the points it is the least way more, from 1. */
+  at: number;
+  /** How much that is, NM. */
+  moreNm: number;
+  /** Whether the route has it already. */
+  here: boolean;
 }
 
 /** SimBrief's dispatch page, filled in with the flight. */

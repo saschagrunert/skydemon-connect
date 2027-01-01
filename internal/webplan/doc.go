@@ -52,9 +52,10 @@
 //   - Handing over: handover.go makes the file for SkyDemon, the pilot's own
 //     with only the picked values replaced: document.go and outline.go know
 //     where in it these are, change.go replaces them and compares what comes
-//     out, names.go names it. wayback.go makes the way back of a flight, and
-//     quick.go the direct line between two airfields, each a file to open
-//     here, and send.go packs a flight, or its trip, for a link.
+//     out, names.go names it. wayback.go makes the way back of a flight,
+//     quick.go the direct line between two airfields, and reroute.go a route by
+//     other points, which find.go looks for: each a file to open here. send.go
+//     packs a flight, or its trip, for a link.
 //     simbrieflink.go fills in SimBrief's page, and flightplan.go VATSIM's form
 //     and the ICAO flight plan.
 //   - The aircraft's page: aircraft.go compares SkyDemon's with SimBrief's,

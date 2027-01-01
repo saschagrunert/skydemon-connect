@@ -1844,6 +1844,12 @@ figures. How they are made is in
   airfields. Plan the way around airspace in SkyDemon, save the route, and
   open it here.
 
+- `Changed here: airspace isn't checked.`
+
+  [A route you changed on the page](web.md#change-the-route) is in no file of
+  SkyDemon's yet. Save it with **Save for SkyDemon**, open it there, and look
+  at its airspace.
+
 - `No airfield EDXX`
 
   No airfield in the page's data has that code: it takes

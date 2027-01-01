@@ -156,7 +156,7 @@ func (k *pick) fileName(simulatorOnly bool) string {
 		last = simOnly
 	}
 
-	name += k.Route.File.directName()
+	name = strings.TrimSpace(name + " " + k.Route.File.madeName(name))
 
 	if len(parts) > 0 {
 		between := " "

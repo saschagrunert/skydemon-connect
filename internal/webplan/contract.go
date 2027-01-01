@@ -621,6 +621,7 @@ type Route struct {
 	Aircraft  RouteAircraft    `json:"aircraft"`
 	WayBack   bool             `json:"wayBack"`
 	Direct    bool             `json:"direct"`
+	Changed   bool             `json:"changed"`
 }
 
 // SimBriefFigures are SimBrief's own way, time and fuel of its plan, and the
@@ -1322,6 +1323,67 @@ type QuickArg struct {
 type QuickFile struct {
 	Name    string   `json:"name"`
 	Terrain []string `json:"terrain"`
+}
+
+// RerouteArg is a flight as picked whose route goes by other points, none for
+// its own.
+type RerouteArg struct {
+	Flight string       `json:"flight"`
+	Picks  Picks        `json:"picks"`
+	Points []RoutePoint `json:"points"`
+}
+
+// RoutePoint is a point of a route to change, with the altitude of the leg to
+// it, as flightplan.Point has that.
+type RoutePoint struct {
+	// Own is which of the route's points it is, nil for one put in.
+	Own         *int      `json:"own"`
+	Lat         float64   `json:"lat"`
+	Lon         float64   `json:"lon"`
+	Kind        PointKind `json:"kind"`
+	ID          string    `json:"id"`
+	Coded       bool      `json:"coded"`
+	Name        string    `json:"name"`
+	LevelFt     int       `json:"levelFt"`
+	FlightLevel bool      `json:"flightLevel"`
+	LevelAtEnd  bool      `json:"levelAtEnd"`
+	NM          float64   `json:"nm"`
+}
+
+// Sketch is a route by its points, with what it takes in still air: Minutes and
+// Trip are nil for a flight not known.
+type Sketch struct {
+	Points  []RoutePoint `json:"points"`
+	NM      float64      `json:"nm"`
+	Minutes *int         `json:"minutes"`
+	Trip    *float64     `json:"trip"`
+	Same    bool         `json:"same"`
+}
+
+// RerouteFile is the file made of a changed route.
+type RerouteFile struct {
+	Name string `json:"name"`
+}
+
+// FindPointsArg is what the pilot typed for a point to put into Points.
+type FindPointsArg struct {
+	Text   string       `json:"text"`
+	Points []RoutePoint `json:"points"`
+}
+
+// FoundPoints are the points that may be it, the likeliest first.
+type FoundPoints struct {
+	Found []FoundPoint `json:"found"`
+}
+
+// FoundPoint is one of them: put in before the At-th of the points it makes the
+// route longer by MoreNM, which is the least. Here is whether that has it there
+// already.
+type FoundPoint struct {
+	Point  RoutePoint `json:"point"`
+	At     int        `json:"at"`
+	MoreNM float64    `json:"moreNm"`
+	Here   bool       `json:"here"`
 }
 
 // LeftOut is what SimBrief's page can't be told.

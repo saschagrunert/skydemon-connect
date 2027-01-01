@@ -90,6 +90,7 @@ import {
 } from "./picks.js";
 import { CallError, QUESTIONS } from "./planner.js";
 import { unpickPower } from "./powers.js";
+import { changeLink } from "./routesheet.js";
 import { fitRunways, runwaysLine, runwaysPart } from "./runways.js";
 import { pickedAt } from "./runwaysheet.js";
 import { sendButton } from "./send.js";
@@ -475,6 +476,7 @@ class PlanPage {
         "div",
         { class: "over" },
         h("h2", null, "Legs"),
+        changeLink(app, flight, plan),
         wayBack(app, flight, plan),
         routeClose(app, flight, plan),
         flightClose(app, flight, "shut-low", "this flight"),

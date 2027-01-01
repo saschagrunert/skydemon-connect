@@ -25,7 +25,7 @@ import { find, h, s } from "./dom.js";
 import { closedWith, closeFlight } from "./files.js";
 import { daysOf } from "./lastwords.js";
 import { dot, link, nb } from "./parts.js";
-import { flightOf, laterIn, markOf, planOf, tripOf } from "./picks.js";
+import { flightOf, isMade, laterIn, markOf, planOf, tripOf } from "./picks.js";
 import { worstOf } from "./state.js";
 import { age, clock, counted, fuel, listed, unbroken, weight } from "./text.js";
 import { overOf } from "./weight.js";
@@ -45,11 +45,12 @@ export function sourceOf(app, flight, together = flightsWith(app, flight)) {
     return "An example";
   }
   const [first] = flight.routes;
-  if (flight.routes.every(({ wayBack }) => wayBack)) {
-    return "Way back, added here";
-  }
-  if (flight.routes.every(({ direct }) => direct)) {
-    return "Direct line";
+  if (flight.routes.every(isMade)) {
+    return first.wayBack
+      ? "Way back, added here"
+      : first.direct
+        ? "Direct line"
+        : "Changed here";
   }
   if (first.source === "simbrief") {
     const file = list.files.find(({ id }) => id === first.file);
@@ -59,10 +60,7 @@ export function sourceOf(app, flight, together = flightsWith(app, flight)) {
   }
   const routes = together
     .flatMap((each) => each.routes)
-    .filter(
-      ({ source, wayBack, direct }) =>
-        source === "skydemon" && !wayBack && !direct,
-    );
+    .filter((route) => route.source === "skydemon" && !isMade(route));
   const days = daysOf(
     routes.map(({ file }) => app.contentOf(file) ?? {}),
     Date.now(),
