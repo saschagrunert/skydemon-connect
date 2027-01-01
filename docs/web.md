@@ -175,9 +175,12 @@ the field below the quick flight: `EDKB TAU EDFE`, `EDKB DCT 503338N0071029E
 DCT EDFE`, or the whole message from `(FPL` on. **Open route** makes a flight
 of it, in the aircraft picked, as a quick flight is made.
 
-- It knows airfields and radio aids by code or name, positions, and the points
-  that files you opened have names for. Of two with one code it takes
-  [the one nearest to the point before](rules.md#the-web-planner).
+- It knows airfields and radio aids by code or name, reporting points as on the
+  chart, e.g. `E` or `N1`, positions, and the points that files you opened have
+  names for. Of several with one code it takes
+  [the one on the way](rules.md#the-web-planner), and of reporting points those
+  for an airfield in the text first: `EDKB TAU E EDFE` is by the E of EDFE. What
+  it read stands below the field.
 - It knows no airways, SIDs, STARs or waypoints of instrument flight. Each
   word it doesn't know stands below the field, and is left out. The first and
   the last place have to be known.
@@ -195,9 +198,11 @@ each leg between them. What the changes add in distance, time and fuel stands
 above, in still air.
 
 - **Add a point** by a code, e.g. `TAU`, by a name, e.g. `Siegerland`, or by a
-  position, e.g. `503338N0071029E` or `50.5605, 7.1747`. It knows airfields and
-  radio aids, and the points that files you opened have names for. Each one
-  found says how much longer the way gets, and goes in where that is least.
+  position, e.g. `503338N0071029E` or `50.5605, 7.1747`. It knows airfields,
+  radio aids and reporting points, and the points that files you opened have
+  names for. An airfield's code finds its reporting points, too, and `E EDFE`
+  its E alone. Each one found says how much longer the way gets, and goes in
+  where that is least.
 - Move a point up or down, or remove it. The altitudes stay with the legs.
 - An altitude is in feet, e.g. `4500`, or a flight level, e.g. `FL95` or `95`.
   An empty one is that of the leg before.

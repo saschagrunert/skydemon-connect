@@ -56,7 +56,7 @@ import {
 } from "./text.js";
 
 /** From how many letters on a point is looked for, as Go has it. */
-const SHORTEST = 2;
+const SHORTEST = 1;
 /** From how many on it says that there is none: fewer may yet become one. */
 const TELLS = 3;
 
@@ -454,7 +454,7 @@ function noneWords({ names, search }) {
     : h(
         "p",
         { class: "fine" },
-        "No airfield or radio aid of that name. A position does as well, as 503338N0071029E.",
+        "No airfield, radio aid or reporting point of that name. A position does as well, as 503338N0071029E.",
       );
 }
 

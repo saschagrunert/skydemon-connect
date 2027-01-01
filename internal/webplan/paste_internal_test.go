@@ -28,7 +28,15 @@ func pastePlanner(tb testing.TB) *Planner {
 		"A\tZ850\tNowhere\t50.40000\t8.02000\t900\t",
 		"V\tSGB\tElsewhere\t51.45089\t7.80507\t\t",
 		"V\tSGB\tFar away\t-33.00000\t18.00000\t\t",
-		"R\tE1\tECHO ONE\t50.60000\t7.60000\t\t",
+		"R\tE1\tECHO ONE\t50.60000\t7.60000\t\tEDKM",
+		// Each airfield has an E, and one has one that is called as an airway.
+		"R\tE\t\t50.76000\t7.30000\t\tEDKB",
+		"R\tE\t\t50.45500\t7.81000\t\tEDXX",
+		"R\tE\t\t49.98000\t8.76000\t\tEDFE EDFH",
+		"R\tL9\t\t50.50000\t8.00000\t\tEDXX",
+		"R\tT1\t\t50.49000\t8.00000\t\t",
+		// One without airfields, nearer than that of an airfield in the text.
+		"R\tE\t\t50.44000\t7.81000\t\t",
 		"A\tEDKM\tSankt Märgen (Süd)\t50.60000\t7.80000\t197\t",
 		"H\tEDXH\tSiegen Hospital\t50.45000\t8.02000\t900\t",
 		"A\tEDXH\tNot so near\t50.20000\t8.22000\t900\t",
@@ -80,9 +88,16 @@ func TestRouteText(t *testing.T) {
 			"-N0108VFR DCT SGB DCT\n-EDFE0041 EDFM\n-DOF/270101 RMK/NONE)": "EDKB SGB EDFE",
 
 		// By names, also of several words, and a reporting point like an airway.
-		"EDKB Sankt Märgen Süd EDFE":       "EDKB EDKM EDFE",
-		"EDKB ECHO ONE EDFE":               "EDKB E1 EDFE",
-		"EDKB E1 EDFE":                     "EDKB E1 EDFE",
+		"EDKB Sankt Märgen Süd EDFE": "EDKB EDKM EDFE",
+		"EDKB ECHO ONE EDFE":         "EDKB E1 EDFE",
+		// That of an airfield in the text, whether at its start or its end.
+		"EDKB E1 EDKM EDFE":                "EDKB E1 EDKM EDFE",
+		"EDKB E1 L9 EDFE":                  "EDKB EDFE; not E1, L9",
+		"EDKB T1 EDFE":                     "EDKB EDFE; not T1",
+		"EDKB E1 EDKM/N0110A045 EDFE":      "EDKB E1 4500 EDKM 4500 EDFE 4500",
+		"EDKB E SGB EDFE":                  "EDKB E SGB EDFE",
+		"EDKB/29 SGB E EDFE":               "EDKB SGB E EDFE",
+		"SGB E 1 - EDFE":                   "SGB E EDFE; not 1",
 		"Bonn-Hangelar SGB Frankfurt Main": "EDKB SGB EDDF",
 		"EDKB EDXH EDFE":                   "EDKB EDXH EDFE",
 
@@ -157,6 +172,29 @@ func TestRouteTextNearest(t *testing.T) {
 	if position.DistanceM(sgb.Lat, sgb.Lon, 50.45089, 7.80507) > 10 || sgb.NM != 31 ||
 		field.Name != "Not so near" || got.NM < 73.8 || got.NM > 90 {
 		t.Errorf("%+v, %+v, %v NM", sgb, field, got.NM)
+	}
+}
+
+// Of the many E it is the one for an airfield of the text, and not back from there.
+func TestRouteTextReporting(t *testing.T) {
+	t.Parallel()
+
+	p := pastePlanner(t)
+
+	for text, want := range map[string]string{
+		"EDKB E SGB EDFE":    "EDKB",
+		"EDKB/29 SGB E EDFE": "EDFE EDFH",
+		"SGB E EDXH":         "",
+	} {
+		got, err := p.routeText(RouteTextArg{Text: text})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		i := slices.IndexFunc(got.Points, func(one RoutePoint) bool { return one.ID == "E" })
+		if i < 0 || got.Points[i].Name != want || got.Points[i].Kind != PointReportingPoint {
+			t.Errorf("%s: %+v", text, got.Points)
+		}
 	}
 }
 

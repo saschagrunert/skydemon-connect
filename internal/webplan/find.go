@@ -15,8 +15,8 @@ import (
 )
 
 // The search for a point by what the pilot types: a code, a name or a position.
-// It knows the airfields and the radio aids of the file of airports, and the
-// names of points of files opened, see knownNames.
+// It knows the airfields, the radio aids and the reporting points of the file of
+// airports, and the names of points of files opened, see knownNames.
 
 const (
 	// maxFound is how many points are offered, as many as a phone shows beside
@@ -26,7 +26,7 @@ const (
 	// of the same code on another continent isn't meant.
 	farthestNM = 500
 	// leastCode and leastName are how many letters a code or a name has to begin
-	// with to be offered.
+	// with to be offered. A whole code is one with a single letter, too, as E.
 	leastCode = 2
 	leastName = 3
 )
@@ -53,6 +53,8 @@ type candidate struct {
 	// Small is whether it is an airfield without runways, which comes after the
 	// others that match as well.
 	Small bool
+	// Fields are as in place.
+	Fields string
 	// At, MoreNM and Here are as in FoundPoint.
 	At     int
 	MoreNM float64
@@ -191,42 +193,45 @@ func (p *Planner) candidates(text string) []candidate {
 	}
 
 	want := newSought(text)
-	if len(want.Name) < leastCode {
+	if want.Name == "" {
 		return nil
 	}
 
 	var out []candidate
 
-	add := func(lat, lon float64, kind PointKind, code, name string, small bool) {
-		how := want.matches(code, name)
+	p.eachPoint(func(one *place) {
+		how := min(want.matches(one.Code, one.Name), want.matchesFields(one))
 		if how == noMatch {
 			return
 		}
 
 		out = append(out, candidate{
-			Point: filePoint(lat, lon, kind), Kind: kind,
-			Ident: cmp.Or(code, name), Match: how, Small: small,
+			Point: filePoint(one.Lat, one.Lon, one.Kind), Kind: one.Kind,
+			Ident: cmp.Or(one.Code, one.Name), Match: how, Small: one.Small,
 		})
-	}
-
-	p.eachPoint(add)
+	})
 
 	return out
 }
 
 // eachPoint gives take all points that have a name or a code, what the pilot's
 // own files call one first.
-func (p *Planner) eachPoint(
-	take func(lat, lon float64, kind PointKind, code, name string, small bool),
-) {
+func (p *Planner) eachPoint(take func(one *place)) {
+	known := func(lat, lon float64, kind PointKind, code, name string) {
+		take(&place{
+			Kind: kind, Code: code, Name: name, Lat: lat, Lon: lon,
+			Small: false, Reports: false, ElevationFt: nil, Runways: "", Country: "", Fields: "",
+		})
+	}
+
 	for i := range p.known.Own {
 		one := &p.known.Own[i]
-		take(one.Lat, one.Lon, PointUserWaypoint, one.Identifier, one.Name, false)
+		known(one.Lat, one.Lon, PointUserWaypoint, one.Identifier, one.Name)
 	}
 
 	for i := range p.known.Points {
 		one := &p.known.Points[i]
-		take(one.Lat, one.Lon, cmp.Or(p.kindOf(one), PointWaypoint), one.Ident, one.Name, false)
+		known(one.Lat, one.Lon, cmp.Or(p.kindOf(one), PointWaypoint), one.Ident, one.Name)
 	}
 
 	if p.places == nil {
@@ -234,8 +239,7 @@ func (p *Planner) eachPoint(
 	}
 
 	for i := range p.places.All {
-		one := &p.places.All[i]
-		take(one.Lat, one.Lon, one.Kind, one.Code, one.Name, one.Small)
+		take(&p.places.All[i])
 	}
 }
 
@@ -260,6 +264,35 @@ func (s *sought) matches(code, name string) match {
 	}
 
 	return byName
+}
+
+// matchesFields is how well a reporting point is what is sought by the airfields
+// it is for: all of EDSB's for that, and its E alone for "EDSB E" or "E EDSB".
+func (s *sought) matchesFields(one *place) match {
+	if one.Fields == "" {
+		return noMatch
+	}
+
+	first, second, both := strings.Cut(s.Code, " ")
+	if both && !one.isFor(first) {
+		first, second = second, first
+	}
+
+	switch {
+	case !one.isFor(first):
+		return noMatch
+	case !both:
+		return matchName
+	case strings.EqualFold(one.Code, second):
+		return matchCode
+	}
+
+	return noMatch
+}
+
+// isFor reports whether a is a reporting point for the airfield of the code.
+func (a *place) isFor(code string) bool {
+	return slices.Contains(strings.Fields(a.Fields), code)
 }
 
 // matchesName is how well the name alone is what is sought.

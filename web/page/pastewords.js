@@ -13,13 +13,16 @@ const LETTERS = 20;
 const MOST_ROWS = 6;
 
 /**
- * What was read: "EDKB → TAU → EDFE, 74 NM", of a longer one its ends alone,
- * "" for nothing.
+ * What was read: "EDKB → TAU → E (EDFE) → EDFE, 75 NM", of a longer one its ends
+ * alone, "" for nothing. A reporting point has the airfield it is for beside it,
+ * as each has an E.
  *
  * @param {RouteText} read
  */
 export function readAs({ points, nm }) {
-  const ids = points.map(({ id }) => id);
+  const ids = points.map(({ id, kind, name }) =>
+    kind === "Reporting point" && name ? `${id} (${name})` : id,
+  );
   const shown =
     ids.length > MOST_POINTS
       ? [ids[0], `${ids.length - 2} points`, ids[ids.length - 1]]

@@ -258,6 +258,10 @@ function faultsIn({ touch = false, cuts = false }) {
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   };
   const faint = texts.flatMap(({ element, lines: [{ left, top }], name }) => {
+    // One that can't be tapped yet is meant to be.
+    if (element.closest(":disabled")) {
+      return [];
+    }
     const around = [];
     for (let one = element; one; one = one.parentElement) {
       around.unshift(one);
