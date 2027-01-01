@@ -70,7 +70,8 @@ function namePlaces({ frame }, scene, choice) {
       });
     for (const level of levels) {
       const y = frame.y(level.ft);
-      const [a, b] = [frame.x(level.from), frame.x(level.to)];
+      const a = frame.x(level.from);
+      const b = Math.min(frame.x(level.to), frame.width);
       for (let x = a + 4; x <= b - width - 2; x += 5) {
         const joint = shares(frame, scene, choice, x + width / 2, y);
         const cost = joint + Math.abs((x - a) / (b - a) - 0.7) * 0.5;

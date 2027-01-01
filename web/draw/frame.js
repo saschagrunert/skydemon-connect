@@ -1,5 +1,6 @@
 // Where everything of the drawing stands: what the width and the question
-// give, and no pick changes, so that a pick never moves the page.
+// give, and no pick changes, so that a pick never moves the page. Only the
+// clock of a phone is the pick's.
 
 /** @import { Choice, PartialPicks, Question } from "../planner.d.ts" */
 /** @import { DrawnFlight, Frame, KeyForm, Scene } from "./types.d.ts" */
@@ -60,10 +61,9 @@ export function frameOf(flight, scene, picks, { px, touch, adds }) {
   const scale = textScale(px);
   const width = Math.max(LEAST_WIDTH, Math.round(px / scale));
   const asRows = flight.known && width >= ROWS_WIDTH;
-  const { plan } = scene;
-  const drawn = [...scene.list, plan];
+  const drawn = [...scene.list, scene.plan];
   const top = Math.max(
-    ...[plan, ...lists.flatMap(({ list }) => list)].map((c) => c.top),
+    ...[scene.plan, ...lists.flatMap(({ list }) => list)].map((c) => c.top),
   );
   /** @type {Frame} */
   const frame = {
@@ -75,10 +75,8 @@ export function frameOf(flight, scene, picks, { px, touch, adds }) {
     small: asRows ? 13 : 12,
     left: 9.5,
     right: 9.5,
-    // The scales are those of the plan and the choices, not of the pick.
-    // Where the wind is too strong for all of them, no clock is shown.
-    span:
-      Math.max(...drawn.map(flight.known ? lasts : ({ dist }) => dist)) || 60,
+    // The clock follows, see setSpan.
+    span: 1,
     inHours: scene.inHours,
     scaleX: 1,
     scaleY: 1,
@@ -120,8 +118,37 @@ export function frameOf(flight, scene, picks, { px, touch, adds }) {
   } else {
     placeBlank(frame, flight, scene);
   }
-  frame.scaleX = (width - frame.left - frame.right) / frame.span;
+  setSpan(frame, scene);
   return frame;
+}
+
+/**
+ * Sets how long the clock is, for the pick.
+ *
+ * @param {Frame} frame
+ * @param {Scene} scene
+ */
+export function setSpan(frame, scene) {
+  frame.span = spanOf(frame, scene, scene.pick);
+  frame.scaleX = (frame.width - frame.left - frame.right) / frame.span;
+}
+
+/**
+ * How long the clock is once a choice is picked, minutes or NM. Rows share it
+ * with the sky, so it is as long as the longest of the plan and the choices,
+ * whichever is picked. Above keys, which have bars of their own, the pick alone
+ * goes from end to end, and what lasts longer runs off the right edge.
+ *
+ * @param {Pick<Frame, "form">} frame
+ * @param {Pick<Scene, "list" | "plan">} scene
+ * @param {Choice} choice
+ */
+export function spanOf({ form }, { list, plan }, choice) {
+  const own = form === "keys" ? lasts(choice) : 0;
+  /** @type {(one: Choice) => number} */
+  const long = form === "blank" ? ({ dist }) => dist : lasts;
+  // Where the wind is too strong for all of them, no clock is shown.
+  return own || Math.max(...[...list, plan].map(long)) || 60;
 }
 
 /**

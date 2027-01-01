@@ -966,6 +966,38 @@ browserTest(
 );
 
 browserTest(
+  "above keys each pick goes from end to end, and no other beyond the edge",
+  PHONE,
+  async ({ page, url }) => {
+    for (const name of ["vfr", "hindered"]) {
+      await draw(page, url, name, { width: NARROW });
+      const ends = await page.evaluate((of) => {
+        const { el, view, flights } = window;
+        const flight = flights[of];
+        const { left } = el.getBoundingClientRect();
+        const end = (one) => one.getBoundingClientRect().right - left;
+        const lines = ".fd-hair, .fd-was, .fd-point, .fd-other";
+        return flight.questions.flatMap((question) =>
+          flight.choices(question, {}).map(({ id }) => {
+            const picks = { ...flight.planned, [question]: id };
+            view.update({ question, picks });
+            return {
+              pick: end(el.querySelector(".fd-line")),
+              others: Math.max(...[...el.querySelectorAll(lines)].map(end)),
+            };
+          }),
+        );
+      }, name);
+      for (const { pick } of ends) {
+        assert.ok(Math.abs(pick - (NARROW - 9.5)) < 3, `${name}: ${pick}`);
+      }
+      const farthest = Math.max(...ends.map(({ others }) => others));
+      assert.ok(Math.abs(farthest - NARROW) < 2, `${name}: ${farthest}`);
+    }
+  },
+);
+
+browserTest(
   "the line moves to another pick, its figures don't",
   { ...PC, reducedMotion: "no-preference" },
   async ({ page, url }) => {

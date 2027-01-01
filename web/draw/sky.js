@@ -285,8 +285,19 @@ export function hairline(frame, scene, choice) {
       ]);
     });
   }
-  return placesOf(frame, lineOf(choice, !isWhole(scene, choice)));
+  const line = lineOf(choice, !isWhole(scene, choice));
+  return placesOf(frame, inSky(frame, line));
 }
+
+/**
+ * The part of a line of minutes and feet up to the right edge of the drawing:
+ * above keys a flight longer than the pick goes beyond, see spanOf.
+ *
+ * @param {Frame} frame
+ * @param {[number, number][]} line
+ */
+const inSky = (frame, line) =>
+  splitLine(line, (frame.width - frame.left) / frame.scaleX).before;
 
 /**
  * Where a line of minutes and feet stands, px.
@@ -338,9 +349,12 @@ export function otherElements(frame, scene) {
         : [];
       return [
         line,
-        ...points.map((point) => {
+        ...points.flatMap((point) => {
           const place = atDistance(choice, point.nm);
           const [x, y] = [frame.x(place.min), frame.y(place.ft)];
+          if (x + DOT_RADIUS > frame.width) {
+            return [];
+          }
           dots.push([x, y]);
           return svg("circle", {
             class: choice.plan ? "fd-point fd-was" : "fd-point",

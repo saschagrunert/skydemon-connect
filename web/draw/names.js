@@ -4,6 +4,7 @@
 /** @import { Choice, ChoicePoint } from "../planner.d.ts" */
 /** @import { Frame, PointName, Scene } from "./types.d.ts" */
 
+import { spanOf } from "./frame.js";
 import { spread } from "./geometry.js";
 import { shapeOf, spotsOf } from "./shape.js";
 import { CROWD } from "./sky.js";
@@ -47,7 +48,7 @@ export function pointNames(frame, scene) {
   };
 
   const same = sameWay(scene);
-  const places = same.map((choice) => placesOf(frame, choice));
+  const places = same.map((choice) => placesOf(frame, scene, choice));
   let ids = points.map((_, i) => i);
   let crowded = places.find((xs) => !fitted(xs, ids));
   if (crowded && points.length > CROWD) {
@@ -76,14 +77,21 @@ function sameWay({ pick, list }) {
 }
 
 /**
- * Where the points of a choice stand.
+ * Where the points of a choice stand once it is picked.
  *
  * @param {Frame} frame
+ * @param {Scene} scene
  * @param {Choice} choice
  */
-function placesOf(frame, choice) {
-  const shape = choice.path.length > 0 ? shapeOf(frame, choice) : null;
-  return spotsOf(frame, choice, shape).map((spot) => spot.x);
+function placesOf(frame, scene, choice) {
+  if (choice.path.length === 0) {
+    // From end to end as it is, see perNM.
+    return spotsOf(frame, choice, null).map(({ x }) => x);
+  }
+  const longer = frame.span / spanOf(frame, scene, choice);
+  return spotsOf(frame, choice, shapeOf(frame, choice)).map(
+    ({ x }) => frame.left + (x - frame.left) * longer,
+  );
 }
 
 /** What a point with a name has ahead of one without, more than any room, px. */
