@@ -79,6 +79,7 @@ const WIDTH_STATES = [
   "landed",
   "landed-ils",
   "landed-expanded",
+  "looked-back",
   "circuits",
   "routes-off",
 ];
@@ -591,7 +592,17 @@ async function openWindow(
     const opened = await efb.evaluate(() => {
       const { open, openPoint, openLeg, openField, unfolded, picked } =
         shown.view;
-      return { open, openPoint, openLeg, openField, unfolded, picked };
+      const { looking, lookingAt } = shown.view;
+      return {
+        open,
+        openPoint,
+        openLeg,
+        openField,
+        unfolded,
+        picked,
+        looking,
+        lookingAt,
+      };
     });
     await page.evaluate((opened) => {
       Object.assign(shown.view, opened);

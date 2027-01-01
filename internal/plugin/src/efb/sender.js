@@ -178,9 +178,7 @@
       this.tanks = new TankWatch((text, style) => this.notify(text, style));
       // fuelAlerts tells once that the fuel runs low, see tick, and radios is
       // what the aircraft's radios have, null without a flight.
-      this.fuelAlerts = new FuelAlerts((text, style) =>
-        this.notify(text, style),
-      );
+      this.fuelAlerts = new FuelAlerts((...said) => this.notify(...said));
       /** @type {Subject<Radios | null>} */
       this.radios = emptySubject();
       // connectVersion is SkyDemonConnect's version, as its answer read
@@ -218,6 +216,10 @@
       const leaving = () => this.fieldLooks.leaving();
       this.measured = new Measured(this.tracker.read, here, needed, leaving);
       this.flown = this.measured.flown;
+      // flightsFlown keeps the flights before, and flightsShown is what the
+      // page has of them.
+      this.flightsFlown = new EarlierFlights(this);
+      this.flightsShown = this.flightsFlown.shown;
       this.tracking = false;
       this.timesShown = "";
       // route is the newest route, lastId the one last sent or offered.
@@ -765,6 +767,7 @@
           this.airports.nameLanding();
           this.measured.tick(this.tracker, d);
           this.airports.nameRunway();
+          this.flightsFlown.look(d, t.log, t.live);
           this.taxiing.look();
           this.lookAtFields(d, t.live, heard.approach);
           this.lookAtApproach(heard.approach);
@@ -1750,18 +1753,13 @@
     logRepeats() {
       const flown = this.measured.flown.get();
       const d = this.followed();
-      const { planned, loaded = [] } = this.log.get() || { planned: null };
       return (
         !!flown &&
         !!flown.points &&
         this.times.get().landing !== null &&
         !!d &&
         d.route.id === this.tracker.landedOn &&
-        // Of those alone where they, but no points of theirs, are in it.
-        (this.log.get() === null ||
-          (planned === null &&
-            loaded.length > 0 &&
-            loaded.every((p) => p.planned !== ""))) &&
+        logAddsNothing(this.log.get()) &&
         this.nextRoute() === null
       );
     }

@@ -31592,6 +31592,375 @@
   }
 
   /**
+   * The pilot log of a flight as it was flown, see EarlierFlights.follow: d
+   * its details, and live the live log as of the landing, null without, with
+   * nothing of the way ahead.
+   * @typedef {{ d: RouteDetails, live: Live | null }} LogFlown
+   */
+
+  /**
+   * A route followed, with its pilot log: same whether that has nothing the
+   * route hasn't, see logAddsNothing.
+   * @typedef {{ route: ServerRoute, log: LogFlown, same: boolean }} Followed
+   */
+
+  /**
+   * An earlier flight of this one of MSFS, for the page Flight to look back
+   * at: its number, from 1, and name, e.g. "EDMS-EDMV", and what the page
+   * showed of it last: its block times, where it landed, the flight summed
+   * up, its pilot log, null without, and repeats, whether that has nothing
+   * the flight summed up hasn't, see logAddsNothing.
+   * @typedef {{ number: number, name: string, times: BlockTimes, at: LandedAt | null, flown: Flown, log: LogFlown | null, repeats: boolean }} EarlierFlight
+   */
+
+  /**
+   * What the page has of the flights flown, see EarlierFlights: earlier are
+   * those before, in order, name that of the flight just landed, "" before,
+   * and routes the routes flown to their end, of a file of several, as the
+   * file has them. turns counts the flights begun or left, the takeoffs and
+   * the landings, each of which ends looking back.
+   * @typedef {{ earlier: EarlierFlight[], name: string, routes: ServerFormRoute[], turns: number }} FlightsFlown
+   */
+
+  // How many earlier flights are kept: the page goes to its window on the PC
+  // each second with all of them, see windowState.
+  const MAX_EARLIER = 5;
+
+  /**
+   * Keeps the flights flown since MSFS started the flight, as the next one
+   * begins, for the page to look back at: shown is what it has of them. It
+   * only looks: no route, fuel or set-up goes by it.
+   */
+  class EarlierFlights {
+    /** @param {Sender} sender */
+    constructor(sender) {
+      this.sender = sender;
+      this.shown = sdk.Subject.create(
+        /** @type {FlightsFlown} */ ({
+          earlier: [],
+          name: "",
+          routes: [],
+          turns: 0,
+        }),
+      );
+      this.forget();
+    }
+
+    /**
+     * Shows what changed of shown, as a new one.
+     * @param {Partial<FlightsFlown>} changed
+     */
+    show(changed) {
+      this.shown.set(Object.assign({}, this.shown.get(), changed));
+    }
+
+    /** Another flight of MSFS: none was flown in it yet. */
+    forget() {
+      const { times } = this.sender.tracker;
+      // of is the block times the rest is of, as each flight has its own, see
+      // Blocks.restart, last that flight as it was summed up, null before,
+      // and number its number. past are those of a flight landed before MSFS
+      // restarted it, which is none of this one.
+      this.of = times;
+      /** @type {BlockTimes | null} */
+      this.past = times.landing === null ? null : times;
+      /** @type {number} */
+      this.number = 1;
+      // route is the one followed until the landing, null without, next the
+      // one after it, taken by the avionics before that, null without, from
+      // where a flight without a route began, "" else, down whether the
+      // aircraft landed, and ended whether the route was flown to its end
+      // then: see follow. moved: it left the stand since, see movesOn. landing
+      // is the last one looked at, as Blocks counts them: see noteRoute.
+      this.startOver();
+      /** @type {number} */
+      this.landing = 0;
+      // phase is what the last of turns was of, see look.
+      this.phase = "";
+      const turns = this.shown.get().turns + 1;
+      this.show({ earlier: [], name: "", routes: [], turns });
+    }
+
+    /** Nothing is known of the flight yet: see forget. */
+    startOver() {
+      /** @type {EarlierFlight | null} */
+      this.last = null;
+      /** @type {Followed | null} */
+      this.route = null;
+      /** @type {Followed | null} */
+      this.next = null;
+      /** @type {string} */
+      this.from = "";
+      /** @type {boolean} */
+      this.down = false;
+      /** @type {boolean} */
+      this.ended = false;
+      /** @type {boolean} */
+      this.moved = false;
+    }
+
+    /**
+     * Looks at the flight, each second, right after Measured did: d is the
+     * route the pilot log follows, null without, told the log by the avionics'
+     * flight plan, see Sender.log, and live the live log.
+     * @param {RouteDetails | null} d
+     * @param {RouteDetails | null} told
+     * @param {Live | null} live
+     */
+    look(d, told, live) {
+      const s = this.sender;
+      const { times } = s.tracker;
+      if (times !== this.of) {
+        this.begin(times);
+      }
+      const phase = [times.takeoff !== null, times.landing !== null].join();
+      if (phase !== this.phase) {
+        this.phase = phase;
+        this.show({ turns: this.shown.get().turns + 1 });
+      }
+      if (times === this.past) {
+        return;
+      }
+      this.follow(times, d, told, live);
+      this.noteRoute();
+      const flown = s.measured.flown.get();
+      if (!flown) {
+        // Before the landing, or flying on after it.
+        this.last = null;
+        this.moved = false;
+      } else if (!this.movesOn()) {
+        const at = s.landedAt();
+        const { route } = this;
+        this.last = {
+          number: this.number,
+          name: this.nameTo(flown, at),
+          times: Object.assign({}, times),
+          at,
+          flown,
+          log: route && route.log,
+          repeats:
+            !!flown.points &&
+            !!flown.route &&
+            !!route &&
+            flown.route.id === route.route.id &&
+            route.same,
+        };
+      }
+      const name = this.last ? this.last.name : "";
+      if (name !== this.shown.get().name) {
+        this.show({ name });
+      }
+    }
+
+    /**
+     * Whether the aircraft left the stand for the next flight, whose block
+     * times start only as it takes off, e.g. with the engines kept running, see
+     * Blocks.nextOffBlocks: the flight before is as it was at the stand then,
+     * also as it holds on the way, unless it stops its engines after all.
+     */
+    movesOn() {
+      const { last } = this;
+      const { nextOffBlocks, ground, times } = this.sender.tracker.blocks;
+      if (!last) {
+        return false;
+      }
+      const moves =
+        last.times.onBlocks !== null &&
+        times.onBlocks === null &&
+        (nextOffBlocks !== null || (!!ground && ground.turned));
+      this.moved = this.moved || moves;
+      return this.moved && times.engineStop === last.times.engineStop;
+    }
+
+    /**
+     * The next flight begins, of times: the one before is an earlier one,
+     * once it was summed up.
+     * @param {BlockTimes} times
+     */
+    begin(times) {
+      const { last } = this;
+      this.of = times;
+      this.startOver();
+      this.phase = "";
+      if (last) {
+        this.number++;
+        const { earlier } = this.shown.get();
+        this.show({ earlier: earlier.concat(last).slice(-MAX_EARLIER) });
+      }
+    }
+
+    /**
+     * Keeps the route followed and its pilot log until the landing, with its
+     * time: the next route may take its place from then on, see
+     * Sender.routeFlown, or before, as the avionics take it in the air. Then
+     * that counts only where the aircraft didn't land at the end of the one
+     * before.
+     * @param {BlockTimes} times
+     * @param {RouteDetails | null} d
+     * @param {RouteDetails | null} told
+     * @param {Live | null} live
+     */
+    follow(times, d, told, live) {
+      const landed = times.landing !== null;
+      if (landed && this.down) {
+        return;
+      }
+      this.down = landed;
+      const { airports, tracker } = this.sender;
+      this.from = (airports.flightName() !== "" && airports.from) || "";
+      const now = d && {
+        route: d.route,
+        log: { d: told || d, live: live && asFlown(live) },
+        same: logAddsNothing(told),
+      };
+      const was = this.route;
+      if (
+        was &&
+        d &&
+        was.route.id !== d.route.id &&
+        nextRoute(was.route, d.route, tracker.blocks.takeoffs)
+      ) {
+        this.next = now;
+      } else {
+        this.route = now;
+        this.next = null;
+      }
+      if (!landed) {
+        return;
+      }
+      if (was && this.next) {
+        this.route = flownToEnd(was.route)
+          ? Object.assign({}, was, { log: landedLog(was.log, times.landing) })
+          : this.next;
+        this.next = null;
+      }
+      this.ended = !!this.route && this.endsHere(this.route.route);
+    }
+
+    /**
+     * Whether the aircraft, as it lands, flew route to its end: of a round
+     * trip, which starts there too, once it is on its last leg.
+     * @param {ServerRoute} route
+     */
+    endsHere(route) {
+      const { routeId, legIndex } = this.sender.tracker;
+      return (
+        flownToEnd(route) &&
+        (!nearStart(route) ||
+          (routeId === route.id && legIndex === route.points.length - 1))
+      );
+    }
+
+    /**
+     * Notes the route followed as flown, once the aircraft landed where it
+     * ends and slowed down there, see Landed.stayed, where it is one of a file
+     * of several: each once, by its number and name in the file.
+     */
+    noteRoute() {
+      const { ground } = this.sender.tracker.blocks;
+      if (!ground || !ground.stayed || ground.landing === this.landing) {
+        return;
+      }
+      this.landing = ground.landing;
+      if (!this.route || !this.ended) {
+        return;
+      }
+      const { route } = this.route;
+      const of = formRoutesOf(route.formRoutes).find(
+        (r) => r.number === route.routeNumber,
+      );
+      const { routes } = this.shown.get();
+      if (of && !isFlown(of, routes)) {
+        this.show({ routes: routes.concat(of) });
+      }
+    }
+
+    /**
+     * What the flight summed up, flown, which landed at at, is called: from
+     * where to where it went, as far as known.
+     * @param {Flown} flown
+     * @param {LandedAt | null} at
+     */
+    nameTo(flown, at) {
+      const { taken } = this.sender.measured;
+      const from =
+        (flown.takeoff && flown.takeoff.spot.airport) ||
+        (taken && taken.legs && taken.legs.from) ||
+        this.from;
+      return [from, at && at.name].filter(Boolean).join("-") || "No airport";
+    }
+  }
+
+  /**
+   * live, the live log, as that of a flight that is over: with what was
+   * passed, and nothing of the way ahead, nor of the aircraft now.
+   * @param {Live} live
+   * @returns {Live}
+   */
+  function asFlown(live) {
+    return Object.assign({}, live, {
+      at: live.at.map(() => null),
+      passed: live.passed.slice(),
+      low: "",
+      trip: null,
+      metar: null,
+      fis: null,
+      tanks: "",
+    });
+  }
+
+  /**
+   * log, of a route the avionics had another for by the landing at its end,
+   * with the time of that.
+   * @param {LogFlown} log
+   * @param {number | null} landing
+   * @returns {LogFlown}
+   */
+  function landedLog({ d, live }, landing) {
+    return {
+      d,
+      live:
+        live &&
+        Object.assign({}, live, {
+          passed: live.passed.slice(0, -1).concat(landing),
+        }),
+    };
+  }
+
+  /**
+   * Whether log, by the avionics' flight plan, null without, has nothing that
+   * the route's points haven't: no point of its own, nor more of SimBrief's
+   * SID or STAR than names.
+   * @param {RouteDetails | null} log
+   */
+  function logAddsNothing(log) {
+    if (!log) {
+      return true;
+    }
+    const { planned, loaded = [] } = log;
+    // Of those alone where they, but no points of theirs, are in it.
+    return (
+      planned === null &&
+      loaded.length > 0 &&
+      loaded.every((p) => p.planned !== "")
+    );
+  }
+
+  /**
+   * Whether r, of a file of several routes, is one of flown, see
+   * FlightsFlown: by its number and its name, as the file may be
+   * saved again between two flights, so never one without a name.
+   * @param {ServerFormRoute} r
+   * @param {ServerFormRoute[]} flown
+   */
+  function isFlown(r, flown) {
+    return (
+      r.name !== "" &&
+      flown.some((f) => f.number === r.number && f.name === r.name)
+    );
+  }
+
+  /**
    * The newest route as the page shows it: its legs, see legsOf, and its
    * fuel and payload as they would go into the aircraft, see
    * safeLoadPlan. The pilot log by the avionics' flight plan, see logOf, is
@@ -31771,9 +32140,7 @@
       this.tanks = new TankWatch((text, style) => this.notify(text, style));
       // fuelAlerts tells once that the fuel runs low, see tick, and radios is
       // what the aircraft's radios have, null without a flight.
-      this.fuelAlerts = new FuelAlerts((text, style) =>
-        this.notify(text, style),
-      );
+      this.fuelAlerts = new FuelAlerts((...said) => this.notify(...said));
       /** @type {Subject<Radios | null>} */
       this.radios = emptySubject();
       // connectVersion is SkyDemonConnect's version, as its answer read
@@ -31811,6 +32178,10 @@
       const leaving = () => this.fieldLooks.leaving();
       this.measured = new Measured(this.tracker.read, here, needed, leaving);
       this.flown = this.measured.flown;
+      // flightsFlown keeps the flights before, and flightsShown is what the
+      // page has of them.
+      this.flightsFlown = new EarlierFlights(this);
+      this.flightsShown = this.flightsFlown.shown;
       this.tracking = false;
       this.timesShown = "";
       // route is the newest route, lastId the one last sent or offered.
@@ -32358,6 +32729,7 @@
           this.airports.nameLanding();
           this.measured.tick(this.tracker, d);
           this.airports.nameRunway();
+          this.flightsFlown.look(d, t.log, t.live);
           this.taxiing.look();
           this.lookAtFields(d, t.live, heard.approach);
           this.lookAtApproach(heard.approach);
@@ -33343,18 +33715,13 @@
     logRepeats() {
       const flown = this.measured.flown.get();
       const d = this.followed();
-      const { planned, loaded = [] } = this.log.get() || { planned: null };
       return (
         !!flown &&
         !!flown.points &&
         this.times.get().landing !== null &&
         !!d &&
         d.route.id === this.tracker.landedOn &&
-        // Of those alone where they, but no points of theirs, are in it.
-        (this.log.get() === null ||
-          (planned === null &&
-            loaded.length > 0 &&
-            loaded.every((p) => p.planned !== ""))) &&
+        logAddsNothing(this.log.get()) &&
         this.nextRoute() === null
       );
     }
@@ -34608,6 +34975,7 @@
       this.taxiing.end();
       this.planTold = { text: "", procedures: "", approach: "", at: 0 };
       this.planLog.way = new PlannedWay();
+      this.flightsFlown.forget();
       this.withdraw();
       // Nor does a route wait for its start or the aircraft's position:
       // the next flight's offer takes it anew, and whether it counts.
@@ -34717,6 +35085,7 @@
       } else {
         this.tracker.blocks.forgetLegs();
       }
+      this.flightsFlown.forget();
       this.taxiChecked = false;
       this.taxiOf = null;
       this.begins = newBegins();
@@ -40505,13 +40874,15 @@
    * EDMK-EDNV", or "Route 2" without a name, its number in ROUTE_ATTR, the one
    * picked, of that number, marked, and below it whether it is the one
    * SkyDemonConnect hands out, used, which a bar at its edge says too, and that
-   * the avionics have it, sent; "" for none.
+   * the avionics have it, sent, or that it was flown, see isFlown; "" for
+   * none.
    * @param {ServerFormRoute[]} routes
    * @param {number} picked
    * @param {number} used
    * @param {boolean} sent
+   * @param {ServerFormRoute[]} flown
    */
-  function fileRoutesHtml(routes, picked, used, sent) {
+  function fileRoutesHtml(routes, picked, used, sent, flown) {
     return routes
       .map(
         (r) =>
@@ -40526,13 +40897,68 @@
           escapeHtml(r.name ? r.number + " " + r.name : "Route " + r.number) +
           '</div><div class="sdc-hint">' +
           (r.number !== used
-            ? "Not in use"
+            ? isFlown(r, flown)
+              ? "Flown"
+              : "Not in use"
             : sent
               ? "In the avionics"
               : "For this flight") +
           "</div></div>",
       )
       .join("");
+  }
+
+  // The attribute of a button of flightsHtml that tells its flight, by its
+  // number.
+  const FLIGHT_ATTR = "data-flight";
+
+  /**
+   * The row of the earlier flights, see EarlierFlights, as HTML: a button for
+   * each, e.g. "1 EDMS-EDMV", with when it landed, and one for the flight now,
+   * by its name once it landed at landing, the one looked at marked, null for
+   * the one now; "" without an earlier one.
+   * @param {FlightsFlown} flights
+   * @param {number | null} landing
+   * @param {EarlierFlight | null} back
+   */
+  function flightsHtml({ earlier, name }, landing, back) {
+    if (earlier.length === 0) {
+      return "";
+    }
+    /** @type {(number: number, text: string, hint: string, on: boolean) => string} */
+    const button = (number, text, hint, on) =>
+      '<div class="sdc-button sdc-route' +
+      (on ? " sdc-picked" : "") +
+      '" ' +
+      FLIGHT_ATTR +
+      '="' +
+      number +
+      '"><div class="sdc-name">' +
+      escapeHtml(text) +
+      '</div><div class="sdc-hint">' +
+      hint +
+      "</div></div>";
+    /** @type {(at: number | null) => string} */
+    const landed = (at) => (at === null ? "Now" : "Landed " + zuluText(at));
+    const now = earlier[earlier.length - 1].number + 1;
+    return (
+      earlier
+        .map((f) =>
+          button(
+            f.number,
+            f.number + " " + f.name,
+            landed(f.times.landing),
+            !!back && back.number === f.number,
+          ),
+        )
+        .join("") +
+      button(
+        now,
+        name ? now + " " + name : "This flight",
+        landed(name ? landing : null),
+        !back,
+      )
+    );
   }
 
   /**
@@ -44043,6 +44469,7 @@
 .skydemon-connect .sdc-button.sdc-route { text-align: left; }
 .skydemon-connect .sdc-button.sdc-route.sdc-picked { border-color: #55b4f2; background: #17405c; }
 .skydemon-connect .sdc-button.sdc-route.sdc-used { padding-left: 14px; border-left: 8px solid #3fcf8e; }
+.skydemon-connect .sdc-back .sdc-now { display: none !important; }
 .skydemon-connect .sdc-switch { display: flex; align-items: center; padding: 8px 0; }
 .skydemon-connect .sdc-word { flex: none; margin: 0 16px; }
 .skydemon-connect .sdc-track { flex: none; width: 76px; height: 42px; box-sizing: border-box; padding: 3px; border-radius: 21px; border: 2px solid #8791a2; background: #5b6575; }
@@ -46808,6 +47235,11 @@
       this.shut = "";
       /** @type {number | null} */
       this.openField = null;
+      // looking is the number of the earlier flight a tap looks back at, null
+      // for none, and lookingAt the turns then, see FlightsFlown: see lookedAt.
+      /** @type {number | null} */
+      this.looking = null;
+      this.lookingAt = 0;
       // shownPage is the page shown, "" until first arranged, phase the
       // flight's, whose page shows unless the pilot picked one, picked, in
       // this phase, "" for none, nor since left, see PageState; pressedAt
@@ -47229,7 +47661,8 @@
     }
 
     /**
-     * The Flight page: while taxiing in the frequencies there, then the
+     * The Flight page: while taxiing in the frequencies there, the earlier
+     * flights to look back at, see lookedAt, without what is of now, then the
      * landing and the next route, the next point, what the aircraft does now,
      * the frequencies as it arrives and the approach, then the pilot log, the
      * nearest METAR and the block times: elsewhere in two columns, see PLACES.
@@ -47240,10 +47673,11 @@
         "flightPage",
         "",
         div("taxiIn", "sdc-taxi-in"),
+        div("flights", "sdc-buttons"),
         this.columns(
           "flight",
           [
-            div("nextRouteCard", "sdc-card"),
+            div("nextRouteCard", "sdc-card sdc-now"),
             div(
               "landedCard",
               "sdc-card",
@@ -47253,21 +47687,21 @@
             ),
             div(
               "nextCard",
-              "sdc-card sdc-flown-to",
+              "sdc-card sdc-flown-to sdc-now",
               div("nextHead", "sdc-next"),
               div("nextRow", "sdc-row"),
               div("nextTrip", "sdc-side"),
               div("nextEnd", "sdc-last"),
             ),
-            div("live", "sdc-plain"),
-            div("calls", "sdc-calls"),
-            div("approachCard", "sdc-card"),
-            div("fieldNow", "sdc-card"),
+            div("live", "sdc-plain sdc-now"),
+            div("calls", "sdc-calls sdc-now"),
+            div("approachCard", "sdc-card sdc-now"),
+            div("fieldNow", "sdc-card sdc-now"),
           ],
           [
             div("logBox", "sdc-log", div("log", "")),
-            div("metarCard", "sdc-card"),
-            div("times", "sdc-plain"),
+            div("metarCard", "sdc-card sdc-now"),
+            div("times", "sdc-plain sdc-now"),
           ],
         ),
       );
@@ -47303,6 +47737,7 @@
         }
       });
       tap("use", () => sender.useFileRoute());
+      r.flights.instance.addEventListener("click", (e) => this.tapFlights(e));
       tap("create", () => sender.createAircraft());
       tap("import", () => sender.importSimBrief());
       tap("replace", () => sender.answerSimBrief(true));
@@ -47414,6 +47849,7 @@
           sender.called,
           sender.approach,
           sender.taxiIn,
+          sender.flightsShown,
         ],
         () => this.showLive(),
       );
@@ -47425,6 +47861,7 @@
           sender.fileRoutes,
           sender.filePicked,
           sender.canUse,
+          sender.flightsShown,
           sender.importStatus,
           sender.importQuestion,
           sender.canOpen,
@@ -47570,6 +48007,11 @@
     pick(name, part = "") {
       this.picked = name;
       this.pickedPart = part;
+      if (part !== "" && this.looking !== null) {
+        // What it is a tap for is of now.
+        this.looking = null;
+        this.showLive();
+      }
       this.arrange();
       this.showPart();
     }
@@ -47612,10 +48054,14 @@
      */
     place() {
       for (const [page, places] of Object.entries(PLACES)) {
-        const by = places.by.some(
-          (name) => this.refs[name].instance.style.display !== "none",
-        );
-        const alone = places.over && this.sender.logRepeats();
+        const back = page === "flight" ? this.lookedAt() : null;
+        const by =
+          !back &&
+          places.by.some(
+            (name) => this.refs[name].instance.style.display !== "none",
+          );
+        const alone =
+          places.over && (back ? back.repeats : this.sender.logRepeats());
         const to = !this.shownWide
           ? "one"
           : by
@@ -48689,7 +49135,13 @@
       this.part("fileLine", filed && markedHtml(s.fileMark.get(), filed));
       this.html(
         "fileRoutes",
-        fileRoutesHtml(routes, picked, used, s.sent.get()),
+        fileRoutesHtml(
+          routes,
+          picked,
+          used,
+          s.sent.get(),
+          s.flightsShown.get().routes,
+        ),
       );
       this.shown("buttons", can);
       this.shown("fileRoutes", can && routes.length > 0);
@@ -48754,6 +49206,10 @@
      * @param {any} e
      */
     tapLog(e) {
+      // Nothing opens in an earlier flight's: its frequencies would tune now.
+      if (this.lookedAt()) {
+        return;
+      }
       const point = tappedNumber(e && e.target, POINT_ATTR, 0);
       const passed = tappedNumber(e && e.target, PASSED_ATTR, 0);
       if (point !== null) {
@@ -48791,6 +49247,11 @@
      */
     showDetails(live) {
       if (this.hidden) {
+        return;
+      }
+      const back = this.lookedAt();
+      if (back) {
+        this.showLogFlown(back);
         return;
       }
       const d = this.logShown();
@@ -48873,6 +49334,59 @@
       this.part(
         "calls",
         d ? callsHtml(d, called, live && live.fis, tuned) : "",
+      );
+    }
+
+    /**
+     * Shows the pilot log of back, an earlier flight, whole, as it was flown,
+     * with nothing to open: none where the flight summed up has it all. That
+     * of now is made anew after it.
+     * @param {EarlierFlight} back
+     */
+    showLogFlown({ log, repeats }) {
+      if (this.pressing()) {
+        this.logHeld = true;
+        return;
+      }
+      this.detailsShown = [];
+      const shown = repeats ? null : log;
+      this.shown("logBox", !!shown);
+      this.html("log", shown ? routeHtml(shown.d, shown.live) : "");
+    }
+
+    /**
+     * Takes the click e on the row of the flights, see flightsHtml.
+     * @param {any} e
+     */
+    tapFlights(e) {
+      const number = tappedNumber(e && e.target, FLIGHT_ATTR, 1);
+      if (number !== null) {
+        this.lookAt(number);
+      }
+    }
+
+    /**
+     * Looks back at the earlier flight of that number, or, of another number,
+     * at the one now: only the page Flight of this view shows it.
+     * @param {number} number
+     */
+    lookAt(number) {
+      this.looking = number;
+      this.lookingAt = this.sender.flightsShown.get().turns;
+      this.showLive();
+    }
+
+    /**
+     * The earlier flight the page looks back at, see lookAt, null for none:
+     * until the next one begins, or the aircraft takes off or lands.
+     * @returns {EarlierFlight | null}
+     */
+    lookedAt() {
+      const { earlier, turns } = this.sender.flightsShown.get();
+      return (
+        (this.lookingAt === turns &&
+          earlier.find((f) => f.number === this.looking)) ||
+        null
       );
     }
 
@@ -49041,18 +49555,33 @@
      * times then, in their place, with the points of the route flown to
      * unfold, see pointsHtml, and the next route, see nextRouteHtml. Also
      * each second, see showLive: the airport it landed at is looked up, and
-     * what the pilot does for the next route changes.
+     * what the pilot does for the next route changes. Above it the earlier
+     * flights, and one of them in its place while the page looks back.
      */
     showTimes() {
       const s = this.sender;
-      const times = s.times.get();
-      const flown = s.flown.get();
-      const landed = landedHtml(times, s.landedAt(), flown, this.room);
+      const back = this.lookedAt();
+      const now = s.times.get();
+      const flights = flightsHtml(s.flightsShown.get(), now.landing, back);
+      if (this.written.flights !== flights && this.pressing()) {
+        this.logHeld = true;
+      } else {
+        this.part("flights", flights);
+      }
+      this.refs.flightPage.instance.classList.toggle("sdc-back", !!back);
+      const times = back ? back.times : now;
+      const flown = back ? back.flown : s.flown.get();
+      const at = back ? back.at : s.landedAt();
+      const landed = landedHtml(times, at, flown, this.room);
       this.part("landed", landed);
       const { line, more } = pointsHtml(times.takeoff, landed ? flown : null);
       this.fold("points", line, more);
       // Else the pilot log has them.
-      const d = this.sender.logRepeats() ? this.logShown() : null;
+      const d = back
+        ? back.repeats && back.log && back.log.d
+        : s.logRepeats()
+          ? this.logShown()
+          : null;
       this.part("landedCredits", d ? creditsHtml(d.route.points) : "");
       this.shown("landedCard", landed !== "");
       const next = this.nextRoute();
@@ -49063,7 +49592,7 @@
         this.showStatus();
       }
       this.showNext();
-      this.part("times", this.landedShown() ? "" : timesHtml(times));
+      this.part("times", this.landedShown() ? "" : timesHtml(now));
       this.showAlert();
     }
 

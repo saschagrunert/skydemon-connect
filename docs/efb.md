@@ -102,10 +102,10 @@ Less fuel than the flight needs.
   one. Tap the line below for the cruise, climb and descent planned with.
 - **Several routes:** of a plan with
   [several landings](routes.md#routes-with-several-landings), tap one, e.g.
-  **2 EDNV-EDMK**, to pick it. The one in use has a green bar at its left. The
-  blue button below them is what you need now: **Use route 2** hands the one
-  picked to the avionics, **Send to avionics** the one in use, where it wasn't
-  sent.
+  **2 EDNV-EDMK**, to pick it. The one in use has a green bar at its left, and
+  those you flew say `Flown`. The blue button below them is what you need now:
+  **Use route 2** hands the one picked to the avionics, **Send to avionics**
+  the one in use, where it wasn't sent.
 - **Fuel and payload:** what SkyDemon plans, the takeoff weight, how far that
   is from the maximum, and the fuel left at landing, see
   [Fuel and payload](#fuel-and-payload).
@@ -497,6 +497,22 @@ left on board, and what to do for it, e.g.
 
 The exact rules: [The flight summed up](rules.md#the-flight-summed-up) and
 [The stars](rules.md#the-stars).
+
+### Looking back at earlier flights
+
+From the second flight on, the page has a button for each flight since MSFS
+started yours, e.g. **1 EDKB-EDFE**. Tap one to see its card and its pilot log
+again, and **This flight** to return. The page returns by itself as you start
+the engine, take off or land. Looking back changes nothing in the cockpit, the
+tanks or the avionics.
+
+<img src="images/efb/looked-back-936.png" width="420"
+alt="The page Flight before the way back: a button for the flight to EDFE,
+picked, one for this flight, and the card of the flight to EDFE">
+
+The flight before, seen again. The latest five are kept until you leave the
+flight in MSFS. To fly a route again, pick it on the page
+[Plan](#plan) instead.
 
 ## A window in the PC's browser
 

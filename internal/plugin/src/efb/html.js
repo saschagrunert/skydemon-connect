@@ -2292,13 +2292,15 @@
    * EDMK-EDNV", or "Route 2" without a name, its number in ROUTE_ATTR, the one
    * picked, of that number, marked, and below it whether it is the one
    * SkyDemonConnect hands out, used, which a bar at its edge says too, and that
-   * the avionics have it, sent; "" for none.
+   * the avionics have it, sent, or that it was flown, see isFlown; "" for
+   * none.
    * @param {ServerFormRoute[]} routes
    * @param {number} picked
    * @param {number} used
    * @param {boolean} sent
+   * @param {ServerFormRoute[]} flown
    */
-  function fileRoutesHtml(routes, picked, used, sent) {
+  function fileRoutesHtml(routes, picked, used, sent, flown) {
     return routes
       .map(
         (r) =>
@@ -2313,13 +2315,68 @@
           escapeHtml(r.name ? r.number + " " + r.name : "Route " + r.number) +
           '</div><div class="sdc-hint">' +
           (r.number !== used
-            ? "Not in use"
+            ? isFlown(r, flown)
+              ? "Flown"
+              : "Not in use"
             : sent
               ? "In the avionics"
               : "For this flight") +
           "</div></div>",
       )
       .join("");
+  }
+
+  // The attribute of a button of flightsHtml that tells its flight, by its
+  // number.
+  const FLIGHT_ATTR = "data-flight";
+
+  /**
+   * The row of the earlier flights, see EarlierFlights, as HTML: a button for
+   * each, e.g. "1 EDMS-EDMV", with when it landed, and one for the flight now,
+   * by its name once it landed at landing, the one looked at marked, null for
+   * the one now; "" without an earlier one.
+   * @param {FlightsFlown} flights
+   * @param {number | null} landing
+   * @param {EarlierFlight | null} back
+   */
+  function flightsHtml({ earlier, name }, landing, back) {
+    if (earlier.length === 0) {
+      return "";
+    }
+    /** @type {(number: number, text: string, hint: string, on: boolean) => string} */
+    const button = (number, text, hint, on) =>
+      '<div class="sdc-button sdc-route' +
+      (on ? " sdc-picked" : "") +
+      '" ' +
+      FLIGHT_ATTR +
+      '="' +
+      number +
+      '"><div class="sdc-name">' +
+      escapeHtml(text) +
+      '</div><div class="sdc-hint">' +
+      hint +
+      "</div></div>";
+    /** @type {(at: number | null) => string} */
+    const landed = (at) => (at === null ? "Now" : "Landed " + zuluText(at));
+    const now = earlier[earlier.length - 1].number + 1;
+    return (
+      earlier
+        .map((f) =>
+          button(
+            f.number,
+            f.number + " " + f.name,
+            landed(f.times.landing),
+            !!back && back.number === f.number,
+          ),
+        )
+        .join("") +
+      button(
+        now,
+        name ? now + " " + name : "This flight",
+        landed(name ? landing : null),
+        !back,
+      )
+    );
   }
 
   /**

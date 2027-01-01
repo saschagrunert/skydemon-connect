@@ -1110,6 +1110,12 @@
   border-left: 8px solid var(--green);
 }
 
+/* What the page Flight shows of now goes while it looks back at an earlier
+   flight, see SkyDemonConnectView.lookedAt. */
+.skydemon-connect .sdc-back .sdc-now {
+  display: none !important;
+}
+
 /* A switch, see switchHtml: a knob on its track, at the right and blue while
    on. */
 .skydemon-connect .sdc-switch {
