@@ -1,7 +1,7 @@
 /** The files of an address, see page/link.js. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { filesOf, hasFiles, linkOf, notWhole } from "../page/link.js";
+import { filesOf, hasFiles, linkOf, notWhole, shownIn } from "../page/link.js";
 import { linkTo, zipOf } from "./zip.js";
 
 const ROUTE = {
@@ -69,6 +69,21 @@ test("the = at the end may be there, in part or not at all", async () => {
     }
   }
   assert.deepEqual([...ends].sort(), ["", "=", "=="]);
+});
+
+test("the comment says which flight to show, and nothing else does", async () => {
+  for (const [comment, shown] of [
+    ["", 0],
+    ["1", 1],
+    ["12", 12],
+    ["1000", 0],
+    ["12 of SkyDemon's", 0],
+    ["-1", 0],
+  ]) {
+    const link = linkTo([ROUTE, NAMES], comment);
+    assert.equal(shownIn(link), shown, comment);
+    assert.deepEqual(await read(link), [ROUTE, NAMES], comment);
+  }
 });
 
 test("of all SkyDemon shares it takes what the page can open", async () => {

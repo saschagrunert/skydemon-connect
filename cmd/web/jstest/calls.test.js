@@ -614,16 +614,11 @@ function checkFiled(desk, flight, { picks, flown }) {
   }
 }
 
-/**
- * The files a flight is sent as open elsewhere as this flight, alone, with the
- * names its points have here.
- */
-async function checkSent(desk, flight, { picks, flown }) {
-  const said = `${flight.title} ${JSON.stringify(picks)}, sent`;
-  const arg = { flight: flight.id, picks, air: null, now: NOW };
+/** Another page with what is sent open, and which flight is to be shown. */
+async function openSent(desk, arg, said) {
   const { answer, bytes } = desk.call("send", arg);
   assert.ok(answer, said);
-  const { filesOf } = await import("../../../web/page/link.js");
+  const { filesOf, shownIn } = await import("../../../web/page/link.js");
   const link = `#open=${Buffer.from(bytes).toString("base64url")}`;
   const other = Desk.start();
   other.airports();
@@ -631,6 +626,18 @@ async function checkSent(desk, flight, { picks, flown }) {
   for (const { name, read } of filesOf(link)) {
     other.open(name, await read());
   }
+  return { answer, other, shown: shownIn(link) };
+}
+
+/**
+ * The files a flight is sent as open elsewhere as this flight, alone, with the
+ * names its points have here.
+ */
+async function checkSent(desk, flight, { picks, flown }) {
+  const said = `${flight.title} ${JSON.stringify(picks)}, sent`;
+  const arg = { flight: flight.id, trip: "", picks: { [flight.id]: picks } };
+  const { answer, other, shown } = await openSent(desk, arg, said);
+  assert.deepEqual([answer.flights, shown], [1, 0], said);
   const { files, flights } = other.ask("list");
   assert.deepEqual([files.length, flights.length], [1, 1], said);
   const there = planOf(other, flights[0], {}).flown;
@@ -936,7 +943,32 @@ test("a flight of an aircraft that isn't here", () => {
   fly();
 });
 
-test("trips", () => {
+/** A trip sent opens elsewhere as it is, on the flight it was sent from. */
+async function checkSentTrip(desk, { id, flights }, picks, totals) {
+  for (const [i, flight] of flights.entries()) {
+    const said = `${flights.join()} sent from ${flight}`;
+    const arg = { flight, trip: id, picks };
+    const { answer, other, shown } = await openSent(desk, arg, said);
+    assert.equal(answer.flights, flights.length, said);
+    assert.equal(shown - 1, flights.indexOf(flights[i]), said);
+    const { trips } = other.ask("list");
+    assert.equal(trips.length, 1, said);
+    assert.equal(trips[0].flights.length, flights.length, said);
+    if (answer.wholeAircraft) {
+      const there = other.ask("trip", {
+        trip: trips[0].id,
+        picks: {},
+        air: {},
+      });
+      const figures = ({ minutes, burned, taxi, left, unit }) => ({
+        ...{ minutes, burned, taxi, left, unit },
+      });
+      assert.deepEqual(figures(there), figures(totals), said);
+    }
+  }
+}
+
+test("trips", async () => {
   const desk = Desk.start();
   desk.airports();
   let count = 0;
@@ -956,6 +988,7 @@ test("trips", () => {
       for (const key of ["taxi", "burned"]) {
         near(sum(totals.flights.map((one) => one[key])), totals[key], id);
       }
+      await checkSentTrip(desk, { id, flights }, {}, totals);
 
       const [flight] = list.flights.filter((one) => one.id === flights[0]);
       for (const { id: altitude } of rowsOf(desk, flight, "altitude", {})) {
@@ -966,6 +999,7 @@ test("trips", () => {
         const { spare, short } = plan.flown.needed;
         const { spare: before, short: until } = other.flights[0];
         assert.deepEqual([before, until], [spare, short]);
+        await checkSentTrip(desk, { id, flights }, picks, other);
       }
     }
   }
@@ -1448,7 +1482,8 @@ test("every call says what is wrong with it", () => {
     ["keep", { aircraft: "a1" }, undefined, "gone"],
     ["forget", { aircraft: "a1" }, undefined, "gone"],
     ["skydemon", { ...flight, now }, undefined, "gone"],
-    ["send", { ...flight, now }, undefined, "gone"],
+    ["send", { flight: "t1", trip: "", picks: {} }, undefined, "gone"],
+    ["send", { flight: "t1", trip: "j1", picks: {} }, undefined, "gone"],
     [
       "wayBack",
       { flight: "t1", picks: {}, departure: null },

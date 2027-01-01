@@ -4,6 +4,8 @@
  * ICAO flight plan.
  */
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { filesOf } from "../page/link.js";
 import { browserTest } from "./browsers.js";
 import {
   CESSNA,
@@ -23,9 +25,11 @@ import {
   tap,
   textOf,
 } from "./pilot.js";
+import { follow } from "./linked.js";
 import { linkTo } from "./zip.js";
 
 const ROUTE = "EDKB-EDFE.flightplan";
+const BACK = "EDFE-EDKB.flightplan";
 const IFR = "internal/simbrief/testdata/ofp-ifr.json";
 
 /** The first waypoint of the route, with a made-up name. */
@@ -38,8 +42,23 @@ const NAMES = {
 
 const sheet = (page) => page.locator(".sending");
 const copied = (page) => page.evaluate(() => globalThis.copied);
-const title = (page) =>
-  headline(page).getByText("EDKB-EDFE", { exact: true }).waitFor();
+const title = (page, text = "EDKB-EDFE") =>
+  headline(page).getByText(text, { exact: true }).waitFor();
+/** A flight of the trip, to go to. */
+const chip = (page, text) => page.locator(".leg").filter({ hasText: text });
+
+/** Has the page keep what it gives the share sheet, see shared. */
+const fakeShare = (page) =>
+  page.addInitScript(() => {
+    navigator.share = async (given) => {
+      globalThis.shared = given;
+    };
+  });
+const shared = async (page) => {
+  await tap(page, "share-link");
+  return page.evaluate(() => globalThis.shared);
+};
+const both = (page) => textOf(page.locator(".both"));
 
 /** Opens the sheet by its button, of which only one is there. */
 async function openSheet(page) {
@@ -51,11 +70,7 @@ browserTest(
   "a flight sent as a link opens elsewhere as it was picked",
   PHONE,
   async ({ page, url }) => {
-    await page.addInitScript(() => {
-      navigator.share = async (given) => {
-        globalThis.shared = given;
-      };
-    });
+    await fakeShare(page);
     const named = await changed(ROUTE, (text) => load("Pilot", 91)(text));
     await page.goto(url + linkTo([named, NAMES]));
     await title(page);
@@ -70,15 +85,14 @@ browserTest(
       "Whoever has the link sees the flight, with: " +
         "D-EXXX Pilot 91 kg Front Passenger 78 kg Baggage 12 kg",
     );
-    await tap(page, "share-link");
-    const shared = await page.evaluate(() => globalThis.shared);
-    assert.equal(shared.title, "EDKB-EDFE");
-    assert.ok(shared.url.startsWith(url + "#open="), shared.url);
-    assert.match(shared.url.slice(url.length), /^#open=[\w-]+$/);
+    const sent = await shared(page);
+    assert.equal(sent.title, "EDKB-EDFE");
+    assert.ok(sent.url.startsWith(url + "#open="), sent.url);
+    assert.match(sent.url.slice(url.length), /^#open=[\w-]+$/);
 
     // Another tab has nothing of this one.
     const other = await page.context().newPage();
-    await other.goto(shared.url);
+    await other.goto(sent.url);
     await title(other);
     await settled(other);
     assert.equal(await textOf(other.locator(".legs")), legs);
@@ -93,6 +107,82 @@ browserTest(
     assert.equal(figures(mine)[0], "Time 42 min");
     assert.deepEqual(figures(await answers(other)), figures(mine));
     await other.close();
+  },
+);
+
+browserTest(
+  "a trip sent as a link opens elsewhere with all its flights, on the one shown",
+  PHONE,
+  async ({ page, url }) => {
+    await fakeShare(page);
+    await page.goto(url);
+    await open(page, ROUTE, BACK);
+    await title(page);
+    await row(page, "6,500 ft").click();
+    await chip(page, "EDFE-EDKB").click();
+    await title(page, "EDFE-EDKB");
+    await settled(page);
+
+    await openSheet(page);
+    assert.match(
+      await textOf(page.locator(".seen")),
+      /^Whoever has the link sees both flights, with: D-EXXX Pilot 80 kg /,
+    );
+    assert.equal(
+      await textOf(act(page, "share-link")),
+      "Send as a link 2 flights",
+    );
+    await sheet(page).getByText("Flight plan of EDFE-EDKB").waitFor();
+    const sent = await shared(page);
+    assert.equal(sent.title, "EDKB-EDFE-EDKB");
+    await tap(page, "close");
+
+    const other = await page.context().newPage();
+    await other.goto(sent.url);
+    await title(other, "EDFE-EDKB");
+    await settled(other);
+    assert.equal(await both(other), await both(page));
+    assert.match(await both(other), /^Both: /);
+
+    // Tapped again, it goes back to that flight.
+    await chip(other, "EDKB-EDFE").click();
+    await title(other);
+    await follow(other, new URL(sent.url).hash);
+    await title(other, "EDFE-EDKB");
+    await other.close();
+  },
+);
+
+browserTest(
+  "of a trip too long for a link the flight shown is sent, and said to be",
+  PHONE,
+  async ({ page, url }) => {
+    await fakeShare(page);
+    // What no zip gets any smaller.
+    let noise = "";
+    for (let i = 0; i < 200; i++) {
+      noise += createHash("sha256").update(String(i)).digest("base64");
+    }
+    const long = await changed(BACK, (text) =>
+      text.replace("</PrimaryRoute>", `<Notes>${noise}</Notes>$&`),
+    );
+    await page.goto(url);
+    await open(page, ROUTE, long);
+    await title(page);
+    await openSheet(page);
+    await sheet(page)
+      .getByText("Only EDKB-EDFE: the 2 flights can't go in one link.")
+      .waitFor();
+    assert.equal(await textOf(act(page, "share-link")), "Send as a link");
+    const sent = await shared(page);
+    assert.equal(sent.title, "EDKB-EDFE");
+    assert.ok(sent.url.length < 8192, String(sent.url.length));
+    assert.deepEqual(
+      filesOf(new URL(sent.url).hash)
+        .map(({ name }) => name)
+        .filter((name) => name.endsWith(".flightplan")),
+      [ROUTE],
+    );
   },
 );
 

@@ -199,6 +199,14 @@ type TripArg struct {
 	Air   map[string]Air   `json:"air"`
 }
 
+// SendArg names the flight shown, with the picks of each by its ID, and the
+// trip to send with it, "" for the flight alone.
+type SendArg struct {
+	Flight string           `json:"flight"`
+	Trip   string           `json:"trip"`
+	Picks  map[string]Picks `json:"picks"`
+}
+
 // Air is the forecast a flight is counted in, and when it leaves.
 type Air struct {
 	Winds     string `json:"winds"`
@@ -1349,11 +1357,12 @@ type FlightPlan struct {
 	Aboard           *int     `json:"aboard"`
 }
 
-// SentFlight is a flight to send as a link.
+// SentFlight is a flight, or a trip, to send as a link.
 type SentFlight struct {
-	Aboard        []Load `json:"aboard"`
-	Registration  string `json:"registration"`
-	WholeAircraft bool   `json:"wholeAircraft"`
+	Flights       int      `json:"flights"`
+	Aboard        []Load   `json:"aboard"`
+	Registrations []string `json:"registrations"`
+	WholeAircraft bool     `json:"wholeAircraft"`
 }
 
 // The units of a Value besides those of fuel, see

@@ -185,7 +185,7 @@ const isList = (value, isOne) =>
  * What one is called: "EDKB-EDFE", a trip by its airfields, e.g.
  * "EDKB-EDFE-EDKB", others that belong together by the first ones.
  *
- * @param {Pick<LastFlight, "flights">} last
+ * @param {{ flights: Pick<LastFlight["flights"][number], "title" | "from" | "to">[] }} last
  */
 export function titleOf({ flights }) {
   const [first] = flights;

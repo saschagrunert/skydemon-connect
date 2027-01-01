@@ -71,6 +71,19 @@ export function filesOf(hash) {
 }
 
 /**
+ * Which of the flights in the files of an address is the one to show, from 1,
+ * as the comment of a trip's zip says it: 0 where that says nothing.
+ *
+ * @param {string} hash one that filesOf reads
+ */
+export function shownIn(hash) {
+  const zip = decoded(hash.slice(OPEN.length));
+  const comment = zip.subarray(endOf(zip) + END.size);
+  const written = new TextDecoder().decode(comment.subarray(0, 4));
+  return /^\d{1,3}$/.test(written) ? Number(written) : 0;
+}
+
+/**
  * The bytes of Base64, also as an address has it.
  *
  * @param {string} written
@@ -94,6 +107,35 @@ function decoded(written) {
 }
 
 /**
+ * Whether a zip has a record of a kind there.
+ *
+ * @param {Uint8Array<ArrayBuffer>} zip
+ * @param {number} at
+ * @param {{ mark: number, size: number }} kind
+ */
+const isAt = (zip, at, { mark, size }) =>
+  at >= 0 &&
+  at + size <= zip.length &&
+  new DataView(zip.buffer).getUint32(at, true) === mark;
+
+/**
+ * Where the end of a zip's list of files is, which its comment stands behind.
+ *
+ * @param {Uint8Array<ArrayBuffer>} zip
+ */
+function endOf(zip) {
+  let end = zip.length - END.size;
+  const first = Math.max(0, end - END.comment);
+  while (end >= first && !isAt(zip, end, END)) {
+    end--;
+  }
+  if (!isAt(zip, end, END)) {
+    throw new Error("no zip");
+  }
+  return end;
+}
+
+/**
  * The files of a zip, each unpacked as it is read.
  *
  * @param {Uint8Array<ArrayBuffer>} zip
@@ -101,24 +143,12 @@ function decoded(written) {
  */
 function unzipped(zip) {
   const view = new DataView(zip.buffer);
-  const isAt = (
-    /** @type {number} */ at,
-    /** @type {{ mark: number, size: number }} */ { mark, size },
-  ) => at >= 0 && at + size <= zip.length && view.getUint32(at, true) === mark;
-
-  let end = zip.length - END.size;
-  const first = Math.max(0, end - END.comment);
-  while (end >= first && !isAt(end, END)) {
-    end--;
-  }
-  if (!isAt(end, END)) {
-    throw new Error("no zip");
-  }
+  const end = endOf(zip);
   /** @type {Source[]} */
   const files = [];
   let at = view.getUint32(end + 16, true);
   for (let left = view.getUint16(end + 10, true); left > 0; left--) {
-    if (!isAt(at, ENTRY)) {
+    if (!isAt(zip, at, ENTRY)) {
       throw new Error("no whole zip");
     }
     const method = view.getUint16(at + 10, true);
@@ -148,7 +178,7 @@ function unzipped(zip) {
       // SkyDemon makes them as they are shared.
       saved: Date.now(),
       read: async () => {
-        if (!isAt(head, HEAD)) {
+        if (!isAt(zip, head, HEAD)) {
           throw new Error("no whole zip");
         }
         const from =

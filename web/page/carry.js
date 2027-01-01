@@ -90,7 +90,8 @@ export function carryOver({ state, planner }, now, versions) {
         air,
         departure,
         isStill,
-        isMoved: own !== routeOf(to, plan).offBlocks,
+        // Only where so: Keep may store this before a draw has checkAir drop it.
+        ...(own !== routeOf(to, plan).offBlocks && { isMoved: true }),
         simbrief: isSame ? simbrief : null,
         skydemon: isSame ? skydemon : null,
       };

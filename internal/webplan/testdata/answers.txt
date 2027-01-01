@@ -870,7 +870,15 @@ flightPlan {"aboard":2,"departure":1781964000000,"enduranceMin":217,"message":"(
 send.aboard[0] {"kg":80,"name":"Pilot"}
 send.aboard[1] {"kg":78,"name":"Front Passenger"}
 send.aboard[2] {"kg":12,"name":"Baggage"}
-send.registration "D-EYYY"
+send.flights 1
+send.registrations ["D-EYYY"]
+send.wholeAircraft true
+
+send.aboard[0] {"kg":80,"name":"Pilot"}
+send.aboard[1] {"kg":78,"name":"Front Passenger"}
+send.aboard[2] {"kg":12,"name":"Baggage"}
+send.flights 2
+send.registrations ["D-EYYY","D-EXXX"]
 send.wholeAircraft true
 
 trip.burned 26.6
@@ -1169,7 +1177,8 @@ flightPlan {"aboard":2,"departure":1781964000000,"enduranceMin":228,"message":"(
 send.aboard[0] {"kg":80,"name":"Pilot"}
 send.aboard[1] {"kg":80,"name":"Front Passenger"}
 send.aboard[2] {"kg":10,"name":"Baggage"}
-send.registration "D-EXXX"
+send.flights 1
+send.registrations ["D-EXXX"]
 send.wholeAircraft true
 
 starter.empty ["climb","descent","seat-arms","tank-arms","limits","ceiling","fuel-type"]
@@ -1587,7 +1596,7 @@ flightPlan.missing ["wake category (L)","equipment (N)","speed (N0000)"]
 flightPlan.vatsim "https://my.vatsim.net/pilots/flightplan?aircraft=BE36&wake_category=&equipment=&transponder=&altitude=33000&speed=&enroute_time=0200&fuel_time=&alternate=KCCC&rmk=&pbn=&nav=&com=&code=&raw=%28FPL-N123AB-IG%0A-BE36%2FL-N%2FN%0A-KAAA1315%0A-N0000F330+DCT%0A-KBBB0200+KCCC%0A-DOF%2F260620+REG%2FN123AB%29&route=DCT+BRAVO+DCT+CHRLY+DCT+DELTA"
 flightPlan.withoutAlternate false
 
-send {"aboard":[],"registration":"","wholeAircraft":false}
+send {"aboard":[],"flights":1,"registrations":[],"wholeAircraft":false}
 
 starter.error {"code":"no-fuel-flow","detail":"no burn or no airspeed in cruise","file":"","max":null}
 
