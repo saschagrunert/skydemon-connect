@@ -775,7 +775,8 @@ typings, oxipng and their dependencies in `tools/js/package-lock.json`,
 but for Playwright, and go-winres, govulncheck and actionlint in
 `tools/go.mod`, with the dependencies they require. A Prettier bump may
 format some files anew: run `make format` and push that to Dependabot's
-pull request. GitHub turns off scheduled workflows after 60 days without
+pull request. An ESLint bump that recommends a new rule fails `make lint-js`
+until `eslint.config.mjs` has it. GitHub turns off scheduled workflows after 60 days without
 activity in the repository; re-enable the weekly `ci`, `pins` and `pages`
 runs in the Actions tab if they were.
 

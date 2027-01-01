@@ -2,7 +2,8 @@
 // simulated flights, and for the planner's page, see make lint-js. ESLint,
 // of tools/js, is installed outside the checkout, where this can't import
 // its packages, so it imports nothing: the rules are those of
-// eslint:recommended, by name, and a few more the code follows.
+// eslint:recommended, by name, which tools/js/recommended.test.mjs holds
+// against ESLint's, and a few more the code follows.
 const rules = {
   // eslint:recommended
   "constructor-super": "error",
@@ -403,7 +404,8 @@ export default [
     rules,
   },
   {
-    files: ["eslint.config.mjs"],
+    // This, and the test of its rules, which node runs.
+    files: ["eslint.config.mjs", "tools/js/*.mjs"],
     languageOptions: { ecmaVersion: "latest", sourceType: "module" },
     rules,
   },

@@ -519,9 +519,8 @@ func TestRunTrayClosesLog(t *testing.T) {
 
 			return &startedChild{done: make(chan struct{})}, nil
 		}
-		// Quit for an update that is gone by then: started again.
 		a := appupdate.New(cfg)
-		a.QuitForUpdate()
+		a.RestartAtEnd()
 
 		return a
 	}
@@ -529,7 +528,7 @@ func TestRunTrayClosesLog(t *testing.T) {
 	code := runTrayWith(c, exe, env)
 
 	if code != 0 || moved != nil ||
-		!strings.Contains(testutil.ReadFile(t, dir, logfile.Previous), "none to install now") {
+		!strings.Contains(testutil.ReadFile(t, dir, logfile.Previous), "update: starting again") {
 		t.Errorf("code %d, moved: %v\n%s", code, moved, testutil.ReadFile(t, dir, logfile.Previous))
 	}
 }
@@ -678,12 +677,15 @@ func TestRunTrayStartAgainFails(t *testing.T) {
 	conn := testutil.ListenUDP(t)
 	c := flags(t, "-udp", conn.LocalAddr().String())
 
+	var boxed []string
+
 	env := testTray(t, dir, func(*tray.Options) error { return nil })
 	env.updates = func(cfg *appupdate.Config) *appupdate.Updates {
 		cfg.Release = func() {}
 		cfg.Start = func(string, []string) (update.Child, error) { return nil, errSim }
+		cfg.ShowError = func(text string) { boxed = append(boxed, text) }
 		a := appupdate.New(cfg)
-		a.QuitForUpdate()
+		a.RestartAtEnd()
 
 		return a
 	}
@@ -694,10 +696,10 @@ func TestRunTrayStartAgainFails(t *testing.T) {
 	bye := " " + logfile.ByeLine + "\n"
 
 	lines := strings.SplitAfter(strings.TrimSuffix(got, "\n"), "\n")
-	if code != 0 || strings.Count(got, "update: start again: ") != 1 ||
+	if code != 0 || len(boxed) != 1 || strings.Count(got, "update: start again: ") != 1 ||
 		!strings.HasSuffix(got, bye) || len(lines) < 2 ||
 		strings.HasSuffix(lines[len(lines)-2], bye) {
-		t.Errorf("code %d, log:\n%s", code, got)
+		t.Errorf("code %d, boxed %q, log:\n%s", code, boxed, got)
 	}
 }
 

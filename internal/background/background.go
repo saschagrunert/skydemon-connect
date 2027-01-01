@@ -68,10 +68,6 @@ func (b *Work) RunNow(work func()) bool {
 	return true
 }
 
-// Wait returns once the work running is done, without closing, e.g. for
-// a test.
-func (b *Work) Wait() { b.work.Wait() }
-
 // WaitFor waits until work is done, at most for wait, or endWait once
 // ending is closed, as Windows ends the session, whichever ends first,
 // and reports whether work is done.

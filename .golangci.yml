@@ -35,6 +35,7 @@ linters:
     # open for a moment, also through an os.Root or under another name of
     # os; os.OpenFile also for a write, which says why it isn't one. Not
     # caught: fs.ReadFile, or an Open, of an os.DirFS, see fileio.OpenFS.
+    # And fileio.SkipSyncs, a switch of the tests.
     forbidigo:
       analyze-types: true
       forbid:
@@ -43,6 +44,8 @@ linters:
           msg: read files with internal/fileio, which waits for a file another program has open
         - pattern: ^os\.Root\.(Open|OpenFile|ReadFile)$
           msg: read files with internal/fileio, which waits for a file another program has open
+        - pattern: ^fileio\.SkipSyncs$
+          msg: only tests may have internal/fileio not sync, as the app's files outlast a power cut
     depguard:
       rules:
         main:
