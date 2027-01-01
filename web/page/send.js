@@ -426,8 +426,8 @@ const notesOf = ({ missing }, { procedures }) => [
 // ---- As a route
 
 /**
- * The route as text for Navigraph Charts, which a flight without a
- * registration has too.
+ * The route for Navigraph Charts, as a link and as text, which a flight without
+ * a registration has too.
  *
  * @param {App} app
  * @param {Flight} flight
@@ -444,18 +444,22 @@ function routePart(app, flight, plan) {
       "section",
       null,
       headingOf(app, flight, "Route"),
+      button("charts", "Open in Navigraph Charts", () => {}, {
+        href: made.url,
+        small: "makes a flight there",
+      }),
       button(
         "copy-route",
-        copyWords("route", "Copy for Navigraph Charts", "Route copied"),
+        copyWords("route", "Copy the route", "Route copied"),
         () => void copy(app, "route", made.text, "Route copied"),
-        { small: "in Charts, paste it with the pen" },
+        { small: "to paste in Charts, with the pen" },
       ),
       !made.coded &&
         h(
           "p",
           { class: "fine look" },
           dot(),
-          "Charts may not take it without an ICAO code at both ends.",
+          "Charts may not take it, as an end has no code.",
         ),
       plan.procedures.length > 0 &&
         h(

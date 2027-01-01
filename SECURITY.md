@@ -678,7 +678,9 @@ ask it for anything.
   VATSIM** opens VATSIM's form (`my.vatsim.net`) with the flight in its
   address: the route, its times and its endurance, the callsign, and the
   aircraft with its equipment and, where SkyDemon has it, its Mode S address,
-  but not who is aboard. Neither is told the page's address. As you tap
+  but not who is aboard. **Open in Navigraph Charts** opens Charts' page
+  (`charts.navigraph.com`) with the route, its altitude and its first alternate
+  in its address. None is told the page's address. As you tap
   **Add forecast**, **Get this forecast**, **Get the newest** or **Try
   again**, the page asks Open-Meteo (`api.open-meteo.com`) for the wind,
   the clouds and the height of 0 °C, and for the air and the rain at the

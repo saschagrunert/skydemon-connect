@@ -1981,7 +1981,7 @@ browserTest(
     assert.match(await words(), /drop your files, from Documents, SkyDemon /);
     assert.match(
       await words(),
-      /Only when you click, SimBrief gets .* its aircraft, load and time, and VATSIM the flight plan, not who is aboard\. For the forecast, Open-Meteo gets your airfields and alternates, places near the route, the altitudes and the time: first when you click, from then on for each flight you open, until you turn that off\. With it, for a flight within 30 hours, metars\.eu gets the codes of your airfields and alternates, and of airports near them and your route\. The chart on the map comes from open flightmaps, by itself until you turn it off there, so that one can tell about where the flight goes\./,
+      /Only when you click, SimBrief gets .* its aircraft, load and time, VATSIM the flight plan, not who is aboard, and Navigraph Charts the route\. For the forecast, Open-Meteo gets your airfields and alternates, places near the route, the altitudes and the time: first when you click, from then on for each flight you open, until you turn that off\. With it, for a flight within 30 hours, metars\.eu gets the codes of your airfields and alternates, and of airports near them and your route\. The chart on the map comes from open flightmaps, by itself until you turn it off there, so that one can tell about where the flight goes\./,
     );
     assert.match(
       await words(),

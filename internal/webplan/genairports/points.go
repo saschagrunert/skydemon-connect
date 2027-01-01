@@ -28,21 +28,36 @@ const (
 	pointDecimals = 4
 	// maxJSON is far more than either of openAIP's lists here has.
 	maxJSON = 256 << 20
+	// axes are those of a position.
+	axes = 2
 )
 
-// openaipItem is a reporting point or an airport of openAIP's.
+// openaipItem is a reporting point, an airport or a radio aid of openAIP's.
 type openaipItem struct {
 	ID   string `json:"_id"`
 	Name string `json:"name"`
 	// Airports are the IDs of those a reporting point is for.
 	Airports []string `json:"airports"`
 	// ICAO and Other are an airport's codes, "" for none.
-	ICAO     string `json:"icaoCode"`
-	Other    string `json:"altIdentifier"`
+	ICAO  string `json:"icaoCode"`
+	Other string `json:"altIdentifier"`
+	// Ident and Type are a radio aid's, see vorsOf.
+	Ident    string `json:"identifier"`
+	Type     int    `json:"type"`
 	Geometry struct {
 		// At is the longitude and the latitude.
 		At []float64 `json:"coordinates"`
 	} `json:"geometry"`
+}
+
+// at is the latitude and the longitude of i, not ok without.
+func (i *openaipItem) at() (float64, float64, bool) {
+	where := i.Geometry.At
+	if len(where) < axes || !position.ValidLatLon(where[1], where[0]) {
+		return 0, 0, false
+	}
+
+	return where[1], where[0], true
 }
 
 // pointsOf are openAIP's reporting points in folder, and how many were left out.
@@ -145,10 +160,8 @@ func nameOf(text string, codes map[string]string) (string, string, string) {
 // see pointsOf. It is not ok without a position or a name, also where that is a
 // mere number, as the page has for a point without one.
 func pointOf(raw *openaipItem, codes map[string]string) (place, bool) {
-	const axes = 2
-
-	where := raw.Geometry.At
-	if len(where) < axes || !position.ValidLatLon(where[1], where[0]) {
+	lat, lon, ok := raw.at()
+	if !ok {
 		return place{}, false
 	}
 
@@ -165,7 +178,7 @@ func pointOf(raw *openaipItem, codes map[string]string) (place, bool) {
 	slices.Sort(fields)
 
 	return place{
-		kind: kindReporting, code: code, name: name, lat: where[1], lon: where[0],
+		kind: kindReporting, code: code, name: name, lat: lat, lon: lon,
 		elevation: "", ident: "", runways: cmp.Or(strings.Join(fields, " "), beside), rank: 0,
 	}, strings.Trim(code, "0123456789 .") != ""
 }

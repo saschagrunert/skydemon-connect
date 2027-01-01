@@ -912,7 +912,7 @@ simbriefLink.url "https://dispatch.simbrief.com/options/custom?orig=EDKB&dest=ED
 
 flightPlan {"aboard":2,"departure":1781964000000,"enduranceMin":217,"message":"(FPL-DEYYY-VG\n-C172/L-SDGLOVY/S\n-EDKB1400\n-N0112VFR DCT 5042N00719E DCT SGB DCT 5003N00833E\n-EDFE0042\n-DOF/260620 REG/DEYYY)","missing":[],"vatsim":"https://my.vatsim.net/pilots/flightplan?aircraft=C172&wake_category=L&equipment=SDGLOVY&transponder=S&altitude=6500&speed=112&enroute_time=0042&fuel_time=0337&alternate=&rmk=&pbn=&nav=&com=&code=&raw=%28FPL-DEYYY-VG%0A-C172%2FL-SDGLOVY%2FS%0A-EDKB1400%0A-N0112VFR+DCT%0A-EDFE0042%0A-DOF%2F260620+REG%2FDEYYY%29&route=DCT+5042N00719E+DCT+SGB+DCT+5003N00833E","withoutAlternate":false}
 
-chartsRoute {"coded":true,"text":"EDKB DCT 504149N0071833E DCT SGB DCT 500317N0083236E DCT EDFE"}
+chartsRoute {"coded":true,"text":"EDKB DCT 504149N0071833E DCT SGB DCT 500317N0083236E DCT EDFE","url":"https://charts.navigraph.com/flights/import?route=EDKB%20DCT%20504149N0071833E%20DCT%20SGB%20DCT%20500317N0083236E%20DCT%20EDFE&cruisingAltitude=6500&rules=VFR"}
 
 send.aboard[0] {"kg":80,"name":"Pilot"}
 send.aboard[1] {"kg":78,"name":"Front Passenger"}
@@ -1224,7 +1224,7 @@ simbriefLink.url "https://dispatch.simbrief.com/options/custom?orig=EDKB&dest=ED
 
 flightPlan {"aboard":2,"departure":1781964000000,"enduranceMin":228,"message":"(FPL-DEXXX-VG\n-DA40/L-SDGLOVY/S\n-EDKB1400\n-N0115VFR DCT SGB\n-EDFE0041 EDFM\n-DOF/260620 REG/DEXXX)","missing":[],"vatsim":"https://my.vatsim.net/pilots/flightplan?aircraft=DA40&wake_category=L&equipment=SDGLOVY&transponder=S&altitude=4500&speed=115&enroute_time=0041&fuel_time=0348&alternate=EDFM&rmk=&pbn=&nav=&com=&code=&raw=%28FPL-DEXXX-VG%0A-DA40%2FL-SDGLOVY%2FS%0A-EDKB1400%0A-N0115VFR+DCT%0A-EDFE0041+EDFM%0A-DOF%2F260620+REG%2FDEXXX%29&route=DCT+SGB","withoutAlternate":false}
 
-chartsRoute {"coded":true,"text":"EDKB DCT SGB DCT EDFE"}
+chartsRoute {"coded":true,"text":"EDKB DCT SGB DCT EDFE","url":"https://charts.navigraph.com/flights/import?route=EDKB%20DCT%20SGB%20DCT%20EDFE&alternates=EDFM&cruisingAltitude=4500&rules=VFR"}
 
 send.aboard[0] {"kg":80,"name":"Pilot"}
 send.aboard[1] {"kg":80,"name":"Front Passenger"}
@@ -1651,7 +1651,7 @@ flightPlan.missing ["wake category (L)","equipment (N)","speed (N0000)"]
 flightPlan.vatsim "https://my.vatsim.net/pilots/flightplan?aircraft=BE36&wake_category=&equipment=&transponder=&altitude=33000&speed=&enroute_time=0200&fuel_time=&alternate=KCCC&rmk=&pbn=&nav=&com=&code=&raw=%28FPL-N123AB-IG%0A-BE36%2FL-N%2FN%0A-KAAA1315%0A-N0000F330+DCT%0A-KBBB0200+KCCC%0A-DOF%2F260620+REG%2FN123AB%29&route=DCT+BRAVO+DCT+CHRLY+DCT+DELTA"
 flightPlan.withoutAlternate false
 
-chartsRoute {"coded":true,"text":"KAAA DCT BRAVO DCT CHRLY DCT DELTA DCT KBBB"}
+chartsRoute {"coded":true,"text":"KAAA DCT BRAVO DCT CHRLY DCT DELTA DCT KBBB","url":"https://charts.navigraph.com/flights/import?route=KAAA%20DCT%20BRAVO%20DCT%20CHRLY%20DCT%20DELTA%20DCT%20KBBB&alternates=KCCC&cruisingAltitude=33000&rules=IFR"}
 
 send {"aboard":[],"flights":1,"registrations":[],"wholeAircraft":false}
 

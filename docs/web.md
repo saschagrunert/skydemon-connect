@@ -667,15 +667,19 @@ tell, and the page says so. What the form has otherwise is in
 
 ### In Navigraph Charts
 
-**Copy for Navigraph Charts** copies the route as text, e.g.
-`EDKB DCT 503338N0071029E DCT EDFE`. In Charts, open or make a flight, tap the
-pen at the top right of its route, paste the text in place of what is there,
+**Open in Navigraph Charts** makes a flight of the route there, VFR or IFR, with
+its altitude and its first alternate. You have to be signed in to Charts.
+
+**Copy the route** copies it as text, e.g.
+`EDKB DCT 503338N0071029E DCT NVO DCT EDFE`, for a flight you have in Charts: tap
+the pen at the top right of its route, paste the text in place of what is there,
 and press **Done**.
 
-Your reporting points, towns and own waypoints are positions there, without
-their names: tap one in Charts to keep it as a user waypoint with a name. The
-altitudes don't go along. Charts wants an ICAO code at both ends: the page says
-where one has none.
+Airfields, radio aids and fixes go by their codes. Your reporting points, towns
+and own waypoints are positions there, without their names: tap one in Charts to
+keep it as a user waypoint with a name. So are an NDB and a closed VOR, unless a
+file from SkyDemon or a SimBrief plan you opened names them. Charts wants a code
+at both ends: the page says where one has none.
 
 ## Aircraft
 
@@ -745,6 +749,8 @@ What it sends, and to whom:
 - **File on VATSIM** opens VATSIM's form with the flight in its address: the
   route, its altitude, departure and times, and the aircraft with its
   registration, equipment and Mode S address, not who is aboard.
+- **Open in Navigraph Charts** opens Charts' page with the route in its address,
+  with its altitude and first alternate.
 - **Send as a link** and **Copy the link** send nothing themselves: the
   [link](#send-it-as-a-link) goes where you send it, with who is aboard.
 - **The forecast** asks [Open-Meteo](https://open-meteo.com) for the wind, the
@@ -804,8 +810,8 @@ exact rules are in [The web planner](rules.md#the-web-planner).
 
 Waypoints are called as in the files and SimBrief plans you
 [opened](#names-of-waypoints). Else the names of airfields and radio aids come
-from [OurAirports](https://ourairports.com), those of reporting points from
-[openAIP](https://www.openaip.net), © openAIP, under
+from [OurAirports](https://ourairports.com), those of reporting points and new
+VORs from [openAIP](https://www.openaip.net), © openAIP, under
 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), and those of
 towns from [GeoNames](https://www.geonames.org), © GeoNames, under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The wind, the
