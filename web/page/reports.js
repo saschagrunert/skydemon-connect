@@ -54,6 +54,8 @@ let hasLine = false;
 /** The runways' part, while its page is shown, and what ends with that. */
 let section = /** @type {HTMLElement | null} */ (null);
 let ends = new AbortController();
+/** Has that looked at once more, whether it is in sight: see watchReports. */
+let lookAgain = () => {};
 
 /** Has what is above it count as in sight, too: else what is below it moves. */
 const ABOVE = "99999px 0px 0px 0px";
@@ -69,10 +71,18 @@ export function watchReports(app, runways) {
   ends = new AbortController();
   const { signal } = ends;
   const leaves = new IntersectionObserver(
-    ([{ isIntersecting }]) => !isIntersecting && show(app),
+    // The newest: a slow device tells of several at once.
+    (all) => !all.at(-1)?.isIntersecting && show(app),
     { rootMargin: ABOVE },
   );
   leaves.observe(runways);
+  // It tells of each change from one frame to the next: where the runways come
+  // and go between two of a slow device, of none. Anew, it tells of the next
+  // frame whatever that has.
+  lookAgain = () => {
+    leaves.unobserve(runways);
+    leaves.observe(runways);
+  };
   signal.addEventListener("abort", () => leaves.disconnect());
   // Of a sheet, which was over all of it.
   document.addEventListener("close", () => show(app), {
@@ -89,6 +99,7 @@ export function watchReports(app, runways) {
 export function leaveReports(app) {
   count(app);
   ends.abort();
+  lookAgain = () => {};
   section = null;
   hasLine = false;
 }
@@ -187,6 +198,9 @@ async function get(app, ask, isNewer) {
   askReports(app, flight, planOf(app, flight, null));
   if (coming.size === 0) {
     show(app);
+    if (held.length > 0) {
+      lookAgain();
+    }
   }
 }
 

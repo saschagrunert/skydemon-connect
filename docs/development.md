@@ -561,12 +561,20 @@ may edit at OurAirports. Of those it checks one large airport, and
 `measures.js` finds words that touch, are cut or faint, and buttons too
 small for a finger, by the page's elements.
 
+Of each of the first ten tests that failed, a folder in `build/web-failed`
+has its error, and a picture and the HTML of its pages. With
+`WEB_TRACE=1`, as in CI, it has Playwright's trace, too, each step with the
+page before and after it: open `trace.zip` at
+<https://trace.playwright.dev>, which reads it in the browser and sends it
+nowhere. CI keeps them for a week, on the run's page: what failed in
+`web-part (2)` at the first try is in `web-failed-2-1`.
+
 CI runs it when an input of the page changed, and on `main`, also once a
 week, but not again for a pull request merged with just the files its own
 run passed with (`tools/ci/tested.sh`), as for the screenshots. It takes
-six jobs beside each other, `web-part (1)` to `web-part (6)`, each with a
-part of the tests: `make test-web WEB_PART=2/6` runs the second of six,
-a sixth of each file's tests, where a test counts once for each browser,
+ten jobs beside each other, `web-part (1)` to `web-part (10)`, each with a
+part of the tests: `make test-web WEB_PART=2/10` runs the second of ten,
+a tenth of each file's tests, where a test counts once for each browser,
 and about as many of each browser.
 The check to require is `web`: it is there in every run, and passes when
 all parts did or weren't needed.

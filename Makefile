@@ -624,6 +624,14 @@ WEB_COVERAGE ?=
 WEB_COVERAGE_DIR := $(BUILD_DIR)/web-coverage
 WEB_COVERAGE_FLAGS = -e WEB_COVERAGE=/cov -v "$(CURDIR)/$(WEB_COVERAGE_DIR):/cov:rw,z"
 WEB_COVERAGE_MOUNT = $(if $(WEB_COVERAGE),$(WEB_COVERAGE_FLAGS))
+# What is kept of the first ten tests in a browser that failed, each in a
+# folder of its own there: a picture and the HTML of its pages, and with
+# WEB_TRACE=1, given to make, as CI does, Playwright's trace, which takes the
+# tests about a fifth longer, see web/test/failed.js.
+WEB_TRACE ?=
+WEB_FAILED_DIR := $(BUILD_DIR)/web-failed
+WEB_FAILED_MOUNT = -e WEB_FAILED=/failed -v "$(CURDIR)/$(WEB_FAILED_DIR):/failed:rw,z" \
+	$(if $(WEB_TRACE),-e WEB_TRACE=1)
 WEB_TOOL = $(call JS_TOOL,node,$(1),-e NODE_PATH=/tmp/js/node_modules -e DRAW_SWEEP -e WEB_PART $(2),$(PLAYWRIGHT_IMAGE_CHECKED))
 WEB_TESTS = $(if $(filter-out 1/%,$(WEB_PART)),,$(sort $(wildcard web/test/*.test.js))) \
 	$(sort $(wildcard web/test/*.browser.js))
@@ -652,7 +660,9 @@ test-web: web web-image ## Build the planner's page and test it in Chromium, Web
 		{ echo "ERROR: $(WEB_AIRPORTS) lacks the name, the position, the elevation or the runways of EDDF" >&2; exit 1; }
 	grep -E '^(airports|A|M)\b' $(WEB_EXAMPLE)/airports.txt > $(WEB_TEST_AIRPORTS)
 	$(if $(WEB_COVERAGE),rm -rf $(WEB_COVERAGE_DIR) && mkdir -p $(WEB_COVERAGE_DIR))
-	$(call WEB_TOOL,ro,$(WEB_TEST_MOUNT) $(WEB_COVERAGE_MOUNT)) $(RUN_JS_TESTS) $(WEB_TESTS)
+	rm -rf $(WEB_FAILED_DIR) && mkdir -p $(WEB_FAILED_DIR)
+	$(call WEB_TOOL,ro,$(WEB_TEST_MOUNT) $(WEB_COVERAGE_MOUNT) $(WEB_FAILED_MOUNT)) $(RUN_JS_TESTS) $(WEB_TESTS) || \
+		{ echo "ERROR: $(WEB_FAILED_DIR) has what is kept of the tests in a browser that failed, if any did" >&2; exit 1; }
 	$(if $(WEB_COVERAGE),$(if $(WEB_PART),,$(call WEB_TOOL,ro,$(WEB_COVERAGE_MOUNT)) web/test/coverage.js /cov /cov/lcov.info))
 
 # The committed pictures of the page, docs/images/web, which docs/web.md

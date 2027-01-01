@@ -444,13 +444,15 @@ jobs:
   # towns' lists change without us, but for a push whose files passed as a
   # pull request's just before. It uploads no coverage, as
   # codecov.yml waits for three. Not for a release, which has no page.
-  # In parts beside each other, as all tests take some 30 minutes: every
+  # In parts beside each other, as all tests take some 50 minutes: every
   # test's browsers go to the parts in turn, and each part gets about as
   # many of WebKit, which takes longer, so that these take about as long as
-  # each other, whatever is added, some six minutes now, and up to nine on
-  # a slow runner. Each
-  # builds the page itself, in less time than a job before them would take
-  # to start and hand it over.
+  # each other, whatever is added, on runners as fast as each other: one may
+  # take half as long again, nine minutes now. Add parts once the slowest
+  # takes more than ten, of the fifteen it has. Each builds the page itself,
+  # in less time than a job before them would take to start and hand it over.
+  # Of a test that failed the run's page has a picture, the page's HTML and
+  # a trace to download, see web/test/failed.js.
   web-part:
     needs: changes
     if: >-
@@ -462,7 +464,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6]
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -474,10 +476,17 @@ jobs:
           cache: false
       # -j builds the page's files, and gets the image, at once. Chromium
       # counts the lines of the page's scripts it runs, for web-coverage.
-      - run: make -j test-web WEB_COVERAGE=1
+      - run: make -j test-web WEB_COVERAGE=1 WEB_TRACE=1
         env:
           CONTAINER_RUNTIME: docker
           WEB_PART: ${{ matrix.part }}/${{ strategy.job-total }}
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-failed-${{ matrix.part }}-${{ github.run_attempt }}
+          path: build/web-failed/
+          if-no-files-found: ignore
+          retention-days: 7
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web-coverage-${{ matrix.part }}
