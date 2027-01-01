@@ -62,7 +62,7 @@ func (b *back) has(word string) bool { return b != nil && slices.Contains(b.Word
 type mark struct {
 	// Back is what is told of a way back, nil for any other route.
 	Back *back
-	// Direct is whether it is a direct line, see quick, Changed whether it is a
+	// Direct is whether it is a direct line, see paste, Changed whether it is a
 	// route changed here, see reroute, and Pasted whether it is made of a text, see
 	// paste: also the way back of one.
 	Direct, Changed, Pasted bool

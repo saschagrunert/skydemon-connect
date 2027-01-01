@@ -12,10 +12,10 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 )
 
-// A quick flight is the straight line between two airfields the pilot names
-// by their codes, in an aircraft that is here, to see about what it takes
-// before SkyDemon has a route. It is a file for open, as a way back is, so
-// that all the page has works with it. Nobody planned its way: it leads
+// A quick flight is a route the pilot types or pastes, see paste, most often the
+// straight line between two airfields, in an aircraft that is here, to see about
+// what it takes before SkyDemon has a route. It is a file for open, as a way back
+// is, so that all the page has works with it. Nobody planned its way: it leads
 // through any airspace, which a note says as long as it is that line.
 
 const (
@@ -32,51 +32,12 @@ const (
 	halfCircle = 180
 )
 
-// markDirectLine is behind the root's end of a quick flight, see markRE.
+// markDirectLine is behind the root's end of a direct line, see markRE.
 const markDirectLine = "\n<!-- SkyDemonConnect: direct line -->"
 
 // quickName is in the name of a direct line's file, so that it never takes the
 // place of the pilot's own route between the two.
 const quickName = "direct"
-
-// quickEnds answers quickEnds.
-func (p *Planner) quickEnds(arg QuickEndsArg) (QuickEnds, error) {
-	out := QuickEnds{}
-
-	from, dest := p.places.ends(arg.From, arg.To)
-	if from != nil {
-		field := p.airfield(from.point())
-		out.From = &field
-	}
-
-	if dest != nil {
-		field := p.airfield(dest.point())
-		out.To = &field
-	}
-
-	return out, nil
-}
-
-// quick answers quick.
-func (p *Planner) quick(arg QuickArg) (QuickFile, []byte, error) {
-	c, err := p.craftOf(arg.Aircraft)
-	if err != nil {
-		return QuickFile{}, nil, err
-	}
-
-	from, dest := p.places.ends(arg.From, arg.To)
-	if from == nil || dest == nil {
-		return QuickFile{}, nil, problem(ProblemGone, "airfields "+arg.From+", "+arg.To)
-	}
-
-	if near(from.point(), dest.point()) {
-		return QuickFile{}, nil, problem(ProblemBadCall, "too near")
-	}
-
-	line := p.quickRoute(c, []flightplan.Point{*from.point(), *dest.point()})
-
-	return p.quickMade(line, c, from.Code+"-"+dest.Code, mark{Direct: true})
-}
 
 // quickRoute is a VFR route by points in c, with the power picked last for it.
 func (p *Planner) quickRoute(c *craft, points []flightplan.Point) *flightplan.Route {
@@ -96,7 +57,7 @@ func (p *Planner) quickRoute(c *craft, points []flightplan.Point) *flightplan.Ro
 // kind says. Without an altitude it gets those of quickLevels.
 func (p *Planner) quickMade(
 	r *flightplan.Route, c *craft, title string, kind mark,
-) (QuickFile, []byte, error) {
+) (PastedFile, []byte, error) {
 	var files []string
 
 	if r.LevelFt == 0 {
@@ -116,14 +77,14 @@ func (p *Planner) quickMade(
 
 	data, err := quickFile(r, c, text)
 	if err != nil {
-		return QuickFile{}, nil, problem(ProblemInternal, err.Error())
+		return PastedFile{}, nil, problem(ProblemInternal, err.Error())
 	}
 
 	if c.Head.SimulatorOnly {
 		last += " " + simOnly
 	}
 
-	return QuickFile{Name: fileName(title, last, routeExt), Terrain: files}, data, nil
+	return PastedFile{Name: fileName(title, last, routeExt), Terrain: files}, data, nil
 }
 
 // quickFile is r, in c, as a .flightplan with all of c in it and text as its mark:
@@ -360,7 +321,7 @@ func (r *planned) unseenNote() []told {
 	case r.File.Changed:
 		return noted("", NoteDirect, "Changed here: not planned around airspace.", true)
 	case r.File.Pasted:
-		return noted("", NoteDirect, "Pasted here: check its airspace.", true)
+		return noted("", NoteDirect, "Text route: check its airspace.", true)
 	}
 
 	return nil

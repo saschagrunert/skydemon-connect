@@ -1,4 +1,4 @@
-/** What the start page says of a pasted route: see paste.js. */
+/** What the start page says of a route as text: see paste.js. */
 
 /** @import { RouteText } from "../planner.d.ts" */
 
@@ -14,14 +14,19 @@ const MOST_ROWS = 6;
 
 /**
  * What was read: "EDKB → TAU → E (EDFE) → EDFE, 75 NM", of a longer one its ends
- * alone, "" for nothing. A reporting point has the airfield it is for beside it,
- * as each has an E.
+ * alone, "" for nothing. Two places alone stand there by their names, as the
+ * codes say little of a wrong one. A reporting point has the airfield it is for
+ * beside it, as each has an E.
  *
  * @param {RouteText} read
  */
 export function readAs({ points, nm }) {
   const ids = points.map(({ id, kind, name }) =>
-    kind === "Reporting point" && name ? `${id} (${name})` : id,
+    kind === "Reporting point"
+      ? id + (name && ` (${name})`)
+      : points.length > 2
+        ? id
+        : name || id,
   );
   const shown =
     ids.length > MOST_POINTS
@@ -33,15 +38,21 @@ export function readAs({ points, nm }) {
 }
 
 /**
- * The words that are no point known here, "" for none.
+ * The words left out of it, as they are no point known here, "" for none. Of one
+ * without its first or its last place nothing is made, and that may just not be
+ * typed yet: see wrongOf.
  *
  * @param {RouteText} read
  */
-export function unknownAs({ unknown }) {
+export const unknownAs = ({ unknown, whole }) =>
+  whole && unknown.length > 0 ? `Not known, left out: ${wordsOf(unknown)}` : "";
+
+/** @param {string[]} unknown */
+function wordsOf(unknown) {
   const more = unknown.length - MOST_WORDS;
-  const shown =
-    more > 1 ? [...unknown.slice(0, MOST_WORDS), `${more} more`] : unknown;
-  return unknown.length > 0 ? `Not known, left out: ${listed(shown)}` : "";
+  return listed(
+    more > 1 ? [...unknown.slice(0, MOST_WORDS), `${more} more`] : unknown,
+  );
 }
 
 /**
@@ -53,10 +64,13 @@ export function wrongOf(read) {
   if (!read) {
     return "Which route?";
   }
-  if (!read.whole) {
-    return "It has to start and end at a place known here.";
+  const { points, unknown, whole } = read;
+  if (!whole) {
+    return unknown.length > 0
+      ? `Not known: ${wordsOf(unknown)}. A route starts and ends at a place known here.`
+      : "Which route?";
   }
-  return read.points.length < 2 ? "A route needs two places." : "";
+  return points.length < 2 ? "A route needs two places." : "";
 }
 
 /**

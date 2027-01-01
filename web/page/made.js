@@ -1,6 +1,6 @@
 /**
- * What the quick flight and the pasted route have in common: both are made by
- * the Go part in one of the pilot's aircraft, and opened as a file.
+ * A route as text becomes a flight: made by the Go part in one of the pilot's
+ * aircraft, and opened as a file.
  */
 
 /** @import { Aircraft } from "../planner.d.ts" */
@@ -157,26 +157,21 @@ export async function goToMade(app, { busy, open, onBadCall, failed }) {
  * Makes it in the aircraft picked and opens it, and gives its Flight.id, "" for
  * none without an aircraft.
  *
- * @template {"quick" | "paste"} Name
  * @param {App} app
  * @param {Planner} planner
- * @param {Name} call
- * @param {Omit<import("../planner.d.ts").Calls[Name]["arg"], "aircraft">} what
+ * @param {string} text
  */
-export async function openMade(app, planner, call, what) {
+export async function openMade(app, planner, text) {
   const craft = craftOf(app.state.list.aircraft);
   if (!craft) {
     return "";
   }
-  const arg = /** @type {import("../planner.d.ts").Calls[Name]["arg"]} */ ({
-    ...what,
-    aircraft: craft.id,
-  });
-  let made = planner.make(call, arg);
+  const arg = { text, aircraft: craft.id };
+  let made = planner.make("paste", arg);
   if (made.answer.terrain.length > 0) {
     // Its altitude goes by the ground, but doesn't wait for that for long.
     await app.loadGround(made.answer.terrain);
-    made = planner.make(call, arg);
+    made = planner.make("paste", arg);
   }
   const { opened, wrong } = await app.open(
     [sourceOf(made.answer.name, made.bytes)],

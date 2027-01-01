@@ -1,9 +1,13 @@
 /**
- * The pasted route, below the quick flight: a route another program has as
- * text, such as Navigraph Charts or a flight plan, opened in an aircraft kept
- * on this device. The Go part reads the text and makes the file. The page says
- * what it read before it opens that, and which words it left out, as nobody
- * would see afterwards that a point is missing.
+ * The route as text, on the start page: two airfields, for the direct line
+ * between them, to see about what it takes before SkyDemon has a route, or all
+ * of a route, typed or as another program has it, such as Navigraph Charts or a
+ * flight plan. It is opened in an aircraft kept on this device. The Go part
+ * reads the text and makes a file of it, as of a way back, so it is kept and
+ * closed as any other. The page says what it read before it opens that, and
+ * which words it left out, as nobody would see afterwards that a point is
+ * missing. It isn't planned around airspace: that stands here, and as a note
+ * with the flight, see Route.direct and Route.pasted.
  */
 
 /** @import { RouteText } from "../planner.d.ts" */
@@ -17,7 +21,7 @@ import { readAs, rowsOf, unknownAs, wrongOf } from "./pastewords.js";
 /** How long nobody types until the text is read, in ms. */
 const PAUSE = 250;
 
-/** What the pilot has pasted, for as long as the page is open. */
+/** What the pilot has typed or pasted, for as long as the page is open. */
 const paste = {
   text: "",
   /** What the page read in that, null until it did. */
@@ -53,8 +57,8 @@ function made(app) {
     h(
       "form",
       {
-        class: "quick paste",
-        "aria-label": "Pasted route",
+        class: "quick",
+        "aria-label": "Route as text",
         onfocusin: () => void use(app),
         /** @param {Event} event */
         onsubmit: (event) => {
@@ -64,9 +68,9 @@ function made(app) {
       },
       h("textarea", {
         id: "paste-text",
-        "aria-label": "Route as text, e.g. EDKB TAU EDFE",
+        "aria-label": "Route, e.g. EDKB EDFE or EDKB TAU EDFE",
         "aria-describedby": "paste-is paste-unknown",
-        placeholder: "Or paste a route",
+        placeholder: "Route, e.g. EDKB EDFE",
         rows: 1,
         autocomplete: "off",
         autocapitalize: "characters",
@@ -87,7 +91,7 @@ function made(app) {
       h(
         "button",
         { class: "btn", type: "submit", "data-do": "paste" },
-        h("span", null, "Open route"),
+        h("span", null, "Plan route"),
       ),
       h("p", { class: "is", id: "paste-is", role: "status" }),
       h("p", { class: "is wrong", id: "paste-unknown", role: "status" }),
@@ -99,7 +103,7 @@ function made(app) {
           "p",
           { class: "fine" },
           dot("open"),
-          h("span", null, "Pasted route: check its airspace"),
+          h("span", null, "Check its airspace"),
         ),
       ),
     )
@@ -114,6 +118,7 @@ function made(app) {
  */
 function write(app, form) {
   const { text, read, wrong } = paste;
+  const unknown = read && !wrong ? unknownAs(read) : "";
   const field = fieldOf(form);
   if (field.value !== text) {
     field.value = text;
@@ -123,7 +128,7 @@ function write(app, form) {
   const place = find("#paste-is", form);
   place.classList.toggle("wrong", wrong !== "");
   refill(place, wrong || (read && readAs(read)) || null);
-  refill(find("#paste-unknown", form), (read && unknownAs(read)) || null);
+  refill(find("#paste-unknown", form), unknown || null);
   form.classList.toggle("touched", paste.isUsed);
   writeCraft(app, find(".in", form), "paste-aircraft");
 }
@@ -133,8 +138,8 @@ const fieldOf = (form) =>
   /** @type {HTMLTextAreaElement} */ (find("#paste-text", form));
 
 /**
- * Has the pilot's own aircraft there as soon as the field is used, as the quick
- * flight has.
+ * Has the pilot's own aircraft there as soon as the field is used: an example
+ * open behind the start page is closed by that.
  *
  * @param {App} app
  */
@@ -196,20 +201,18 @@ async function fly(app) {
   paste.isBusy = true;
   const isSeen = paste.read !== null;
   const isThere = await goToMade(app, {
-    busy: "Opening the pasted route",
+    busy: "Planning the route",
     open: async () => {
       const planner = await look(app);
       const { text, read } = paste;
       paste.wrong = wrongOf(read);
       const isNew = !isSeen && (read?.unknown.length ?? 0) > 0;
-      return paste.wrong || isNew
-        ? ""
-        : openMade(app, planner, "paste", { text });
+      return paste.wrong || isNew ? "" : openMade(app, planner, text);
     },
     onBadCall: () => {
       paste.wrong = "Too near for a flight";
     },
-    failed: "The pasted route couldn't be opened.",
+    failed: "The route couldn't be planned.",
   });
   paste.isBusy = false;
   if (isThere) {

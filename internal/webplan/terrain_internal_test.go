@@ -434,8 +434,8 @@ func TestTerrainOfFarthestWay(t *testing.T) {
 			p.ground[corner] = hills
 		}
 
-		made, data, err := p.quick(QuickArg{
-			From: tc.from, To: tc.to, Aircraft: p.listing().Aircraft[0].ID,
+		made, data, err := p.paste(PasteArg{
+			Text: tc.from + " " + tc.to, Aircraft: p.listing().Aircraft[0].ID,
 		})
 		if err != nil {
 			t.Fatal(err)

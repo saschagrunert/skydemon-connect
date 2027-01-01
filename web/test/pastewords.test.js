@@ -1,4 +1,4 @@
-/** What the start page says of a pasted route, see web/page/pastewords.js. */
+/** What the start page says of a route as text, see web/page/pastewords.js. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readAs, rowsOf, unknownAs, wrongOf } from "../page/pastewords.js";
@@ -13,6 +13,7 @@ test("a route read is there by its points, a long one by its ends", () => {
     ["EDKB SGB EDFE", "EDKB → SGB → EDFE, 74\u00a0NM"],
     ["A B C D E", "A → B → C → D → E, 74\u00a0NM"],
     ["A B C D E F", "A → 4 points → F, 74\u00a0NM"],
+    ["EDKB EDFE", "EDKB → EDFE, 74\u00a0NM"],
     ["EDKB", "EDKB"],
     ["", ""],
   ]) {
@@ -29,6 +30,17 @@ test("a reporting point has its airfield beside it", () => {
   assert.equal(
     readAs(read("", { points })),
     "EDKB → E (EDFE EDFH) → Siegen Nord, 74\u00a0NM",
+  );
+});
+
+test("two places alone have their names", () => {
+  const points = [
+    { id: "EDKB", kind: "Aerodrome", name: "Bonn-Hangelar" },
+    { id: "503338N0071029E", kind: "Waypoint", name: "" },
+  ];
+  assert.equal(
+    readAs(read("", { points })),
+    "Bonn-Hangelar → 503338N0071029E, 74\u00a0NM",
   );
 });
 
@@ -50,13 +62,18 @@ test("the words left out are all there, but of very many", () => {
   }
 });
 
+test("nothing is left out of what may not be typed yet", () => {
+  assert.equal(unknownAs(read("EDKB", { unknown: ["ED"], whole: false })), "");
+});
+
 test("a text that is no flight says why", () => {
   for (const [what, text] of [
     [null, "Which route?"],
     [
-      read("", { whole: false }),
-      "It has to start and end at a place known here.",
+      read("EDKB", { unknown: ["KUMIK", "QQQQ"], whole: false }),
+      "Not known: KUMIK and QQQQ. A route starts and ends at a place known here.",
     ],
+    [read("", { whole: false }), "Which route?"],
     [read("EDKB"), "A route needs two places."],
     [read("EDKB EDFE"), ""],
   ]) {

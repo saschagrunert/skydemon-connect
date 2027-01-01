@@ -16,11 +16,11 @@ func quickPlanner(tb testing.TB) *Planner {
 }
 
 // openQuick opens the direct line from an airfield to EDFE in p's first aircraft.
-func openQuick(tb testing.TB, p *Planner, from string) (*opened, QuickFile) {
+func openQuick(tb testing.TB, p *Planner, from string) (*opened, PastedFile) {
 	tb.Helper()
 
-	made, data, err := p.quick(QuickArg{
-		From: from, To: "EDFE", Aircraft: p.listing().Aircraft[0].ID,
+	made, data, err := p.paste(PasteArg{
+		Text: from + " EDFE", Aircraft: p.listing().Aircraft[0].ID,
 	})
 	if err != nil {
 		tb.Fatal(err)
@@ -171,8 +171,8 @@ func TestQuickBackLevel(t *testing.T) {
 			continue
 		}
 
-		_, data, err := p.quick(QuickArg{
-			From: "EDFE", To: "EDKB", Aircraft: p.listing().Aircraft[0].ID,
+		_, data, err := p.paste(PasteArg{
+			Text: "EDFE EDKB", Aircraft: p.listing().Aircraft[0].ID,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -280,8 +280,8 @@ func TestQuickBackCeiling(t *testing.T) {
 	}
 
 	// It gets to 16,400 ft: the level to the west above that is 16,500 ft.
-	made, data, err := p.quick(QuickArg{
-		From: "LOW", To: "TOP", Aircraft: p.listing().Aircraft[0].ID,
+	made, data, err := p.paste(PasteArg{
+		Text: "LOW TOP", Aircraft: p.listing().Aircraft[0].ID,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -357,8 +357,8 @@ func TestQuickInAnother(t *testing.T) {
 	p := quickPlanner(t)
 	was, _ := openQuick(t, p, "EDKB")
 
-	made, data, err := p.quick(QuickArg{
-		From: "EDKB", To: "EDFE", Aircraft: p.listing().Aircraft[1].ID,
+	made, data, err := p.paste(PasteArg{
+		Text: "EDKB EDFE", Aircraft: p.listing().Aircraft[1].ID,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -377,29 +377,22 @@ func TestQuickProblems(t *testing.T) {
 	craft := p.listing().Aircraft[0].ID
 
 	for _, tc := range []struct {
-		arg  QuickArg
+		arg  PasteArg
 		want ProblemCode
 	}{
-		{QuickArg{From: "EDKB", To: "EDFE", Aircraft: "a"}, ProblemGone},
-		{QuickArg{From: "EDKB", To: "XXXX", Aircraft: craft}, ProblemGone},
-		{QuickArg{From: "", To: "EDFE", Aircraft: craft}, ProblemGone},
-		// A radio aid is no airfield.
-		{QuickArg{From: "SGB", To: "EDFE", Aircraft: craft}, ProblemGone},
-		{QuickArg{From: "EDKB", To: "edkb", Aircraft: craft}, ProblemBadCall},
+		{PasteArg{Text: "EDKB EDFE", Aircraft: "a"}, ProblemGone},
+		{PasteArg{Text: "EDKB XXXX", Aircraft: craft}, ProblemBadCall},
+		{PasteArg{Text: "EDFE", Aircraft: craft}, ProblemBadCall},
+		{PasteArg{Text: "EDKB edkb", Aircraft: craft}, ProblemBadCall},
 	} {
-		_, _, err := p.quick(tc.arg)
+		_, _, err := p.paste(tc.arg)
 		if got := problemOf(err); err == nil || got.Code != tc.want {
 			t.Errorf("%+v: %v", tc.arg, err)
 		}
 	}
-
-	_, _, err := New("dev").quick(QuickArg{From: "EDKB", To: "EDFE"})
-	if err == nil {
-		t.Error("no problem without airports")
-	}
 }
 
-func TestQuickEnds(t *testing.T) {
+func TestEnds(t *testing.T) {
 	t.Parallel()
 
 	p := New("dev")
@@ -414,12 +407,12 @@ func TestQuickEnds(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	nameOf := func(a *Airfield) string {
-		if a == nil {
+	nameOf := func(one *place) string {
+		if one == nil {
 			return "-"
 		}
 
-		return a.ID + " " + a.Name
+		return one.Code + " " + one.Name
 	}
 
 	for _, tc := range []struct{ from, to, want string }{
@@ -428,8 +421,8 @@ func TestQuickEnds(t *testing.T) {
 		{"nope", "ROOF", "-, ROOF Alone"},
 		{"", "", "-, -"},
 	} {
-		got, err := p.quickEnds(QuickEndsArg{From: tc.from, To: tc.to})
-		if text := nameOf(got.From) + ", " + nameOf(got.To); err != nil || text != tc.want {
+		from, dest := p.places.ends(tc.from, tc.to)
+		if text := nameOf(from) + ", " + nameOf(dest); text != tc.want {
 			t.Errorf("%s-%s: %s, want %s", tc.from, tc.to, text, tc.want)
 		}
 	}
@@ -464,7 +457,9 @@ func TestQuickLevelOfFields(t *testing.T) {
 		{"LOW", "TOP", 15500},
 		{"TOP", "LOW", 15000},
 	} {
-		_, data, err := p.quick(QuickArg{From: tc.from, To: tc.to, Aircraft: craft})
+		_, data, err := p.paste(PasteArg{
+			Text: tc.from + " " + tc.to, Aircraft: craft,
+		})
 		if err != nil {
 			t.Fatal(err)
 		}

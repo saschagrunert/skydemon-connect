@@ -89,8 +89,6 @@ func calls() map[string]handler {
 		"skydemon":  writes((*Planner).skydemon),
 		"send":      writes((*Planner).send),
 		"wayBack":   writes((*Planner).wayBack),
-		"quickEnds": plain((*Planner).quickEnds),
-		"quick":     writes((*Planner).quick),
 		"sketch":    plain((*Planner).sketch),
 		"reroute":   writes((*Planner).reroute),
 		"find":      plain((*Planner).find),

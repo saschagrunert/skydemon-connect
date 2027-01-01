@@ -13,9 +13,9 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 )
 
-// A pasted route is a text of another program's, as Navigraph Charts has it or a
-// flight plan: EDKB DCT 503338N0071029E DCT EDFE. It becomes a file for open as
-// a quick flight does, by the points the page knows: airfields, radio aids,
+// A route as text is what a pilot types, EDKB EDFE, or pastes of another program,
+// as Navigraph Charts has it or a flight plan: EDKB DCT 503338N0071029E DCT EDFE.
+// It becomes a file for open, see quickMade, by the points the page knows: airfields, radio aids,
 // reporting points and positions. It has neither airways nor the waypoints of
 // instrument flight, and tells which words it didn't know, as nobody would see
 // a point left out.
@@ -85,15 +85,15 @@ func (p *Planner) routeText(arg RouteTextArg) (RouteText, error) {
 }
 
 // paste answers paste.
-func (p *Planner) paste(arg PasteArg) (QuickFile, []byte, error) {
+func (p *Planner) paste(arg PasteArg) (PastedFile, []byte, error) {
 	c, err := p.craftOf(arg.Aircraft)
 	if err != nil {
-		return QuickFile{}, nil, err
+		return PastedFile{}, nil, err
 	}
 
 	read := p.readText(arg.Text)
 	if n := len(read.Points); !read.Whole || n < minPoints || n > maxPoints {
-		return QuickFile{}, nil, problem(ProblemBadCall, strconv.Itoa(n)+" points")
+		return PastedFile{}, nil, problem(ProblemBadCall, strconv.Itoa(n)+" points")
 	}
 
 	points := make([]flightplan.Point, len(read.Points))
@@ -107,7 +107,7 @@ func (p *Planner) paste(arg PasteArg) (QuickFile, []byte, error) {
 
 	if len(points) == minPoints {
 		if near(&points[0], &points[1]) {
-			return QuickFile{}, nil, problem(ProblemBadCall, "too near")
+			return PastedFile{}, nil, problem(ProblemBadCall, "too near")
 		}
 
 		kind = mark{Direct: true}

@@ -138,31 +138,21 @@ export interface Calls {
    */
   wayBack: { arg: WayBackArg; answer: WayBackFile };
   /**
-   * Which airfields two codes are, once the airports are read. Of several with
-   * one code it is the two nearest to each other.
-   */
-  quickEnds: { arg: QuickEndsArg; answer: QuickEnds };
-  /**
-   * The direct line between two airfields, as a file for open, bytes out: VFR,
-   * with all of the aircraft in it, its power picked last and its usual load, at
-   * the lowest cruising level of its direction that is 1,000 ft above the ground
-   * within 5 NM and 2,000 ft above the airfields. Problems: gone, of the
-   * aircraft or an airfield, and bad-call for two less than 2 NM apart.
-   */
-  quick: { arg: QuickArg; answer: QuickFile };
-  /**
    * What a route as text says, as Navigraph Charts has one or a flight plan:
    * which points the page knows, and which words it doesn't. None without the
    * airports, but for positions.
    */
   routeText: { arg: RouteTextArg; answer: RouteText };
   /**
-   * The route of a text as a file for open, in an aircraft, bytes out, as quick
-   * makes one: by the points that are known, at the altitudes the text has, else
-   * all of it at quick's. Two points alone are a quick flight. Problems: gone for
-   * the aircraft, and bad-call for a text that isn't whole, see RouteText.
+   * The route of a text as a file for open, in an aircraft, bytes out: VFR, with
+   * all of the aircraft in it, its power picked last and its usual load, by the
+   * points that are known, at the altitudes the text has. Without one all of it
+   * is at the lowest cruising level of its direction that is 1,000 ft above the
+   * ground within 5 NM and 2,000 ft above the airfields. Two points alone are a
+   * direct line. Problems: gone for the aircraft, and bad-call for a text that
+   * isn't whole, see RouteText, and for two points less than 2 NM apart.
    */
-  paste: { arg: PasteArg; answer: QuickFile };
+  paste: { arg: PasteArg; answer: PastedFile };
   /**
    * A route by other points, or at other altitudes, to show what it takes before
    * it is made. Problems: as reroute's.
@@ -359,28 +349,8 @@ export interface WayBackArg {
   departure: number | null;
 }
 
-export interface QuickEndsArg {
-  /** Codes as typed, e.g. "edkb". */
-  from: string;
-  to: string;
-}
-
-/** The airfields of two codes, null for one that nobody knows. */
-export interface QuickEnds {
-  from: Airfield | null;
-  to: Airfield | null;
-}
-
-export interface QuickArg {
-  /** As in QuickEndsArg. */
-  from: string;
-  to: string;
-  /** Aircraft.id. */
-  aircraft: string;
-}
-
 export interface RouteTextArg {
-  /** E.g. "EDKB DCT 503338N0071029E DCT EDFE", or a whole flight plan. */
+  /** E.g. "EDKB EDFE", "EDKB DCT 503338N0071029E DCT EDFE", or a flight plan. */
   text: string;
 }
 
@@ -2861,8 +2831,8 @@ export interface WayBackFile {
   name: string;
 }
 
-/** A quick flight, its content beside it. */
-export interface QuickFile {
+/** The route of a text, its content beside it. */
+export interface PastedFile {
   /** E.g. "EDKB-EDFE direct.flightplan", as SkyDemonFile.name is. */
   name: string;
   /**

@@ -226,11 +226,10 @@ browserTest(
     await isAsBefore(page, device, "asked for a last flight");
     await way(page, "Not now");
     await stays("no last flight");
-    await page.locator("#quick-from").fill("EDKB");
-    await page.locator("#quick-to").fill("EDFE");
-    await page.locator("#quick-to").press("Enter");
+    await page.locator("#paste-text").fill("EDKB EDFE");
+    await page.locator("#paste-text").press("Enter");
     await title(page, "EDKB-EDFE");
-    await stays("a quick flight");
+    await stays("a route typed");
     await goTo(page, "");
     await tap(page, "import");
     await importAs(page, "pilot");

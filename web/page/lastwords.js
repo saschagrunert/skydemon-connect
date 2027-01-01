@@ -208,8 +208,8 @@ export function titleOf({ flights }) {
 /**
  * What stands below that: the aircraft it is flown in, how far or by how
  * many routes, and the day its file is of, e.g.
- * "D-EXXX, 74 NM, saved yesterday": a quick flight has "direct line", and
- * a route of a text "pasted route".
+ * "D-EXXX, 74 NM, saved yesterday": the line between two airfields has "direct
+ * line", and another route of a text "text route".
  *
  * @param {LastFlight} last
  * @param {number} now
@@ -237,7 +237,7 @@ export function aboutOf({ flights, did, crafts, files }, now) {
     whole(isSimulator && "simulator only"),
     listed([...new Set(names)].filter(Boolean)),
     routes.every(({ direct }) => direct) && whole("direct line"),
-    routes.every(({ pasted }) => pasted) && whole("pasted route"),
+    routes.every(({ pasted }) => pasted) && whole("text route"),
     routes.length === 1 && distance(routes[0].nm),
     whole(routes.length > 1 && !isPlan && counted(routes.length, "route")),
     days && `${isPlan ? "made" : "saved"}\u00a0${days}`,

@@ -400,7 +400,7 @@ browserTest(
     await page.goto(url);
     await open(page, ROUTE);
     await page.locator(".facts").waitFor();
-    // Before it is, the page comes back without the quick flight.
+    // Before it is, the page comes back without the field for a route.
     await aircraftStored(page, "D-EXXX");
 
     let release = await comeBack();

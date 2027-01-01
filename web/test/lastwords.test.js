@@ -248,7 +248,7 @@ test("a route the page made of a text says so", () => {
   const flight = part("EDKB", "EDFE", route("a.1", { pasted: true }));
   assert.equal(
     plain(aboutOf(last([flight]), NOW)),
-    "D-EXXX, pasted route, 74 NM, saved yesterday",
+    "D-EXXX, text route, 74 NM, saved yesterday",
   );
 });
 

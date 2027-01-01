@@ -128,97 +128,14 @@
   display: none;
 }
 
-/* A quick flight: two codes and the button in a line, below each code whose it
-   is, and below that what else there is to it, once a field was used. */
+/* A route as text: a field of a line or more and the button, below them what
+   was read, and below that what else there is to it, once the field was used. */
 .quick {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
-  gap: 4px 6px;
-  align-items: center;
-  margin-top: 8px;
-}
-
-.quick input {
-  width: 100%;
-  height: 52px;
-  padding: 0 8px;
-  border: 1px solid var(--outline);
-  border-radius: 12px;
-  background: var(--raised);
-  text-transform: uppercase;
-}
-
-.quick input::placeholder {
-  color: var(--dim);
-  text-transform: none;
-}
-
-.quick input[aria-invalid="true"] {
-  border-color: var(--amber);
-}
-
-.quick .on {
-  color: var(--dim);
-}
-
-.quick .btn {
-  min-height: 52px;
-  padding-inline: 10px;
-}
-
-.quick .is {
-  min-width: 0;
-  color: var(--dim);
-  font-size: var(--t6);
-  overflow-wrap: anywhere;
-}
-
-.quick .is.wrong {
-  color: inherit;
-  font-weight: 600;
-}
-
-/* The triangle every other wrong field has, see .dot. */
-.quick .is.wrong::before {
-  content: "";
-}
-
-#quick-from-is {
-  grid-column: 1 / 3;
-}
-
-#quick-to-is {
-  grid-column: 3 / -1;
-}
-
-.quick .is:empty {
-  display: none;
-}
-
-.quick .more {
-  display: none;
-  grid-column: 1 / -1;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 16px;
-  min-height: 44px;
-  color: var(--dim);
-  font-size: var(--t5);
-}
-
-.quick.touched .more {
-  display: flex;
-}
-
-/* Safari zooms the page for a smaller one. */
-.quick select {
-  font-size: 1rem;
-}
-
-/* The same of a pasted route: a text of a line or more, and the button. */
-.quick.paste {
   grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 6px;
   align-items: start;
+  margin-top: 8px;
 }
 
 .quick textarea {
@@ -245,23 +162,61 @@
   border-color: var(--amber);
 }
 
-.paste .is {
-  grid-column: 1 / -1;
+.quick .btn {
+  min-height: 52px;
+  padding-inline: 10px;
 }
 
-/* A narrow phone, or a large text on one: the button beside them would leave
-   the two codes no room, so it stands below them and what is said of them. */
+.quick .is {
+  grid-column: 1 / -1;
+  min-width: 0;
+  color: var(--dim);
+  font-size: var(--t6);
+  overflow-wrap: anywhere;
+}
+
+.quick .is.wrong {
+  color: inherit;
+  font-weight: 600;
+}
+
+/* The triangle every other wrong field has, see .dot. */
+.quick .is.wrong::before {
+  content: "";
+}
+
+.quick .is:empty {
+  display: none;
+}
+
+.quick .more {
+  display: none;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  min-height: 44px;
+  color: var(--dim);
+  font-size: var(--t5);
+}
+
+.quick.touched .more {
+  display: flex;
+}
+
+/* Safari zooms the page for a smaller one. */
+.quick select {
+  font-size: 1rem;
+}
+
+/* A narrow phone, or a large text on one: the button beside it would leave the
+   field no room, so it stands below that and what is said of it. */
 @media (max-width: 22em) {
   .quick {
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  }
-
-  .quick.paste {
     grid-template-columns: minmax(0, 1fr);
   }
 
   .quick .btn {
-    grid-column: 1 / -1;
     order: 1;
   }
 

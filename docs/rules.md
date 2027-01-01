@@ -837,13 +837,13 @@ What it compares:
    doesn't get there or a VFR flight would come above FL100. Altitudes in feet
    stay, but those of a direct line not changed get the level of their
    direction, where the ground was known.
-5. A quick flight is at the lowest VFR cruising level of the true track, odd
-   thousands and 500 ft to the east, even ones to the west, 1,000 ft above the
-   highest ground within 5 NM and 2,000 ft above the airfields, as far as the
-   ceiling allows. So is each leg of a pasted route without altitudes, above its
-   own ground, the lower airfield and the one it starts or ends at. It climbs
-   before a higher leg and descends after it, but not for less than 20 NM
-   between two higher ones.
+5. A route typed or pasted without altitudes is at the lowest VFR cruising
+   level of the true track, odd thousands and 500 ft to the east, even ones to
+   the west, 1,000 ft above the highest ground within 5 NM and 2,000 ft above
+   the airfields, as far as the ceiling allows: each leg above its own ground,
+   the lower airfield and the one it starts or ends at. It climbs before a
+   higher leg and descends after it, but not for less than 20 NM between two
+   higher ones.
 6. **Since** tells changes from 2 minutes or 2 L on.
 
 What it counts:
@@ -928,7 +928,7 @@ A point to put into a route:
 20. Five are offered, none of which makes the way over 500 NM longer. It goes
     in where the way gets least longer, at the altitude of the leg there.
 
-A pasted route:
+A route typed or pasted:
 
 21. A word is a position, a code, or a whole name, also of up to three words. Of
     those alike airfields without runways come last. Then a reporting point for

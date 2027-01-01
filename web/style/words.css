@@ -54,8 +54,8 @@
 
 /* What stands before a text, each of a shape of its own: an amber triangle
    says look, a red disc with a cross that it isn't enough, or beyond a limit,
-   an open ring only tells. --cut is what is behind them. What the quick
-   flight says of a wrong code is filled by its script, so its triangle is
+   an open ring only tells. --cut is what is behind them. What the start
+   page says of a wrong route is filled by its script, so its triangle is
    drawn here. */
 .dot,
 .quick .is.wrong::before {
