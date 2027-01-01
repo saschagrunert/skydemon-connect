@@ -340,6 +340,9 @@ export const forgetAll = async (page) => {
 /** What the page says of what isn't counted or checked. */
 export const limitsOf = (page) => allOf(page.locator(".limits"));
 
+/** Whose the data is, as the line at the page's foot opens. */
+export const whoseOf = (page) => allOf(page.locator('[data-part="sources"]'));
+
 /**
  * What is said of the runways above the drawing, and with which mark: in a
  * line, or aloud by the tile a smaller screen has.

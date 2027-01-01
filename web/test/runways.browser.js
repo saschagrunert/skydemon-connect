@@ -136,7 +136,7 @@ browserTest(
     assert.equal(await picture(page, 0).locator("u").count(), 0);
     assert.match(
       await sourcesOf(page),
-      /^By the DA40 D's handbook, revision 5\. Runways by OurAirports\. A guide: your handbook and the AIP decide\.$/,
+      /^By the DA40 D's handbook, revision 5\. A guide: your handbook and the AIP decide\.$/,
     );
     // How much is left is that of the lanes below. Rain is forecast.
     const leftAt = async (i) => /([\d,]+) m left/.exec(await says(page, i))[1];
@@ -369,7 +369,7 @@ browserTest(
         document.documentElement.scrollTop = 0;
         // The right column is as high as the page, but what is in it isn't.
         const all =
-          ".plan > *:not(.side, .runways, .notams, .sends), .side > *";
+          ".plan > *:not(.side, .runways, .notams, .sends, .sources), .side > *";
         return [...document.querySelectorAll(all)]
           .map((one) => one.getBoundingClientRect())
           .map(({ x, y, width, height }) =>

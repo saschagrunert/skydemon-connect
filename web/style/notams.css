@@ -75,6 +75,16 @@
   display: none;
 }
 
+/* A part of a long group, as far in as the NOTAMs beside it. */
+.kind {
+  border-top: 1px solid var(--rule);
+}
+
+.kind summary {
+  min-height: 44px;
+  color: var(--pale);
+}
+
 /* As far to the right as those that open. */
 .group.none {
   padding-right: 25px;
@@ -103,7 +113,7 @@
   transform: rotate(45deg);
 }
 
-.group[open] summary::after {
+:is(.group, .kind)[open] > summary::after {
   margin-top: 4px;
   transform: rotate(-135deg);
 }

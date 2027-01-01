@@ -83,7 +83,7 @@ browserTest(
     assert.equal(await spaces(page).count(), 4);
     assert.match(
       (await limitsOf(page)).replaceAll("\u00a0", " "),
-      /Not checked: [^.]*obstacles\. Airspace: a hint\..* Airspace by openAIP, without NOTAMs\./,
+      /Not checked: [^.]*obstacles\. Airspace: a hint\. The airspace is without NOTAMs\./,
     );
 
     for (const [name, words, isOn] of [

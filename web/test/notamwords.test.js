@@ -8,6 +8,7 @@ import {
   lookWords,
   mayHold,
   notamsOf,
+  partsOf,
   timeWords,
 } from "../page/notamwords.js";
 import { AREAS, SOME, briefing, notam } from "./notams.js";
@@ -183,6 +184,38 @@ test("one that is over, or not yet, as the flight is there comes second", () => 
   const [from] = groupsOf(all, plan, true, day);
   assert.deepEqual(numbers(from), ["A2/26", "A1/26"]);
   assert.equal(from.items[0].look, "Runway closed");
+});
+
+test("a long group on the way is in parts, by what they are about", () => {
+  const codes = (/** @type {string[]} */ ...all) => {
+    const { all: notams } = notamsOf([
+      said(all.map((code, i) => notam(`B${i}/26`, "EDGG", "x", { code }))),
+    ]);
+    const way = groupsOf(notams, planOf([5500], "EDKB", "EDFE"), true).at(-1);
+    return partsOf(way);
+  };
+  const few = ["QRRCA", "QWPLW", "QOBCE", "QOLAS", "QICAS", "QARCA", "QSTAH"];
+  const short = codes(...few, "QAFXX", "");
+  assert.equal(short.first.length, 9);
+  assert.deepEqual(short.kinds, []);
+
+  // Of none of them it isn't told what it is.
+  const long = codes(...few, "QAFXX", "", "QRTCN", "QRDCA");
+  assert.deepEqual(
+    long.first.map(({ notam }) => notam.code),
+    ["QRRCA", "QRDCA"],
+  );
+  assert.deepEqual(
+    long.kinds.map(({ id, items }) => `${id} ${items.length}`),
+    [
+      "areas 1",
+      "activities 1",
+      "obstacles 2",
+      "airspace 2",
+      "radio 2",
+      "others 1",
+    ],
+  );
 });
 
 test("whether a NOTAM may hold", () => {

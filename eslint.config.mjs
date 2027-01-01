@@ -373,6 +373,8 @@ export default [
         "error",
         { max: 80, skipBlankLines: true, skipComments: true },
       ],
+      // As many as the branchiest has, see complexity above.
+      complexity: ["error", 35],
     },
   },
   {

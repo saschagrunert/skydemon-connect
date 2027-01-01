@@ -203,15 +203,15 @@ test("each airfield says whose forecast it has", () => {
   assert.deepEqual(rows(D2, null), [way, "At EDKB: ICON-D2, 2 km, by the DWD"]);
 
   const credit = (...airs) => creditWords(fields(...airs));
-  assert.equal(credit(D2, D2), ": GFS on the way, ICON-D2 at the airfields.");
+  assert.equal(credit(D2, D2), ": GFS on the way, ICON-D2 at the airfields");
   assert.equal(
     credit(D2, EU),
-    ": GFS on the way, ICON-D2 at EDKB, ICON-EU at EDFE.",
+    ": GFS on the way, ICON-D2 at EDKB, ICON-EU at EDFE",
   );
-  assert.equal(credit(D2, null), ": GFS on the way, ICON-D2 at EDKB.");
-  assert.equal(credit(FAR, FAR), ": GFS.");
-  assert.equal(credit(FAR, GFS), ": GFS.");
-  assert.equal(credit(null, null), ": GFS.");
+  assert.equal(credit(D2, null), ": GFS on the way, ICON-D2 at EDKB");
+  assert.equal(credit(FAR, FAR), ": GFS");
+  assert.equal(credit(FAR, GFS), ": GFS");
+  assert.equal(credit(null, null), ": GFS");
 
   assert.equal(farWords(fields(D2, GFS)), "");
   assert.equal(

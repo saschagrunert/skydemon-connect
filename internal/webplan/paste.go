@@ -334,14 +334,16 @@ func (t *textReader) pointAt(text string, i, n int) *candidate {
 	if ok {
 		return &candidate{
 			Point: filePoint(lat, lon, PointWaypoint), Kind: PointWaypoint, Ident: text,
-			Match: matchCode, Small: false, Fields: "", At: 0, MoreNM: 0, Here: false,
+			Match: matchCode, Small: false, Shared: false,
+			Fields: "", At: 0, MoreNM: 0, Here: false,
 		}
 	}
 
 	if field := t.endAt(i, n); field != nil {
 		return &candidate{
 			Point: field.point(), Kind: PointAerodrome, Ident: field.Code,
-			Match: matchCode, Small: field.Small, Fields: "", At: 0, MoreNM: 0, Here: false,
+			Match: matchCode, Small: field.Small, Shared: false,
+			Fields: "", At: 0, MoreNM: 0, Here: false,
 		}
 	}
 
@@ -517,7 +519,7 @@ func (w *wantedTexts) want(text string) {
 func (w *wantedTexts) take(point *place) {
 	one := candidate{
 		Point: nil, Kind: point.Kind, Ident: cmp.Or(point.Code, point.Name), Match: matchCode,
-		Small: point.Small, Fields: point.Fields, At: 0, MoreNM: 0, Here: false,
+		Small: point.Small, Shared: false, Fields: point.Fields, At: 0, MoreNM: 0, Here: false,
 	}
 
 	code := strings.ToUpper(point.Code)

@@ -30,6 +30,11 @@ const (
 	// with to be offered. A whole code is one with a single letter, too, as E.
 	leastCode = 2
 	leastName = 3
+	// sharedWithinNM is how far off a whole code that many points share is still
+	// what is typed, see sharesCode: further off it may be the start of another.
+	sharedWithinNM = 50
+	// sharedLetters is how long the codes are that many radio aids share.
+	sharedLetters = 2
 )
 
 // match is how well a point is what is typed, the best first.
@@ -44,6 +49,16 @@ const (
 	noMatch
 )
 
+// from is m of a point that is nm off, or makes the way so much longer: a code
+// that many share is as the start of one there, unless it is near.
+func (m match) from(isShared bool, nm float64) match {
+	if isShared && nm > sharedWithinNM {
+		return max(m, matchCodeStart)
+	}
+
+	return m
+}
+
 // candidate is a point that may be what is typed.
 type candidate struct {
 	Point *flightplan.Point
@@ -54,6 +69,8 @@ type candidate struct {
 	// Small is whether it is an airfield without runways, which comes after the
 	// others that match as well.
 	Small bool
+	// Shared is whether its code is what is typed, and many points have that.
+	Shared bool
 	// Fields are as in place.
 	Fields string
 	// At, MoreNM and Here are as in FoundPoint.
@@ -72,6 +89,7 @@ func (p *Planner) find(arg FindPointsArg) (FoundPoints, error) {
 	for i := range all {
 		one := &all[i]
 		one.At, one.MoreNM = leastDetour(one.Point, arg.Points)
+		one.Match = one.Match.from(one.Shared, one.MoreNM)
 		one.Here = isAmong(arg.Points, &RoutePoint{
 			Own: nil, Lat: one.Point.Lat, Lon: one.Point.Lon, Kind: one.Kind,
 			ID: one.Ident, Coded: true, Name: "",
@@ -251,6 +269,7 @@ func (p *Planner) candidates(text string) []candidate {
 		out = append(out, candidate{
 			Point: filePoint(one.Lat, one.Lon, one.Kind), Kind: one.Kind,
 			Ident: cmp.Or(one.Code, one.Name), Match: how, Small: one.Small,
+			Shared: one.sharesCode() && strings.EqualFold(one.Code, want.Code),
 		})
 	})
 
@@ -346,6 +365,13 @@ func (s *sought) matchesFields(one *place) match {
 // isFor reports whether a is a reporting point for the airfield of the code.
 func (a *place) isFor(code string) bool {
 	return slices.Contains(strings.Fields(a.Fields), code)
+}
+
+// sharesCode reports whether many others have the code of a point, too: as each
+// airfield has its own E, and thousands of radio aids only two letters.
+func (a *place) sharesCode() bool {
+	return a.Kind == PointReportingPoint ||
+		a.Kind == PointRadioAid && len(a.Code) <= sharedLetters
 }
 
 // matchesName is how well the name alone is what is sought.

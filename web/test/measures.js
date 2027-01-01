@@ -195,7 +195,7 @@ function faultsIn({ touch = false, cuts = false }) {
         // A link in a sentence is as high as its line.
         const inSentence =
           element.matches("a:not(.btn, .link, .tab, .brand, .about a)") &&
-          element.closest("p, .limits");
+          element.closest("p, .sources");
         if (inLabel || inSentence || !seen(element) || element.closest(".fd")) {
           return [];
         }

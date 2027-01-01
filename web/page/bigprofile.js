@@ -23,7 +23,7 @@ import { away, nb } from "./parts.js";
 
 /** Whose airspace it is, and the licence they give it under. */
 export const OPENAIP = "https://www.openaip.net";
-const LICENCE = "https://creativecommons.org/licenses/by-nc/4.0/";
+export const LICENCE = "https://creativecommons.org/licenses/by-nc/4.0/";
 
 export class BigProfile {
   #look = WHOLE;

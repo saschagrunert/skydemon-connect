@@ -151,6 +151,10 @@ async function ask(app) {
   importing.stage = "busy";
   importing.failure = null;
   importing.url = "";
+  // While SimBrief answers, which it doesn't without a connection.
+  if (navigator.onLine) {
+    app.fetchNames();
+  }
   show(app);
   try {
     const planner = await app.ready();

@@ -38,15 +38,21 @@ export function tellChart(element, state, { far, there = "" }) {
   element.textContent = words;
 }
 
-/** Whose the chart is, in full, and what it isn't for. */
+/** Whose the chart is, in full. */
+export const chartOwners = () => [
+  "© ",
+  away(OWNER, "open flightmaps"),
+  ", © ",
+  away("https://www.openstreetmap.org/copyright", "OpenStreetMap"),
+  " contributors, NASA",
+];
+
+/** The same below the large map, and what it isn't for. */
 export const creditPart = () =>
   h(
     "p",
     { class: "fine credit" },
-    "© ",
-    away(OWNER, "open flightmaps"),
-    ", © ",
-    away("https://www.openstreetmap.org/copyright", "OpenStreetMap"),
-    " contributors, NASA. Not to navigate by. ",
+    chartOwners(),
+    ". Not to navigate by. ",
     away(MISTAKES, "Report a mistake"),
   );

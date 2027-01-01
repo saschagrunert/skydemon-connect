@@ -308,7 +308,7 @@ const again = (app, flight, plan, to) =>
  * @param {App} app
  * @param {Flight} flight
  * @param {Plan} plan
- * @param {boolean} isWindy see hasWindWords in plan.js
+ * @param {boolean} isWindy see hasWindWords in limits.js
  * @returns {string}
  */
 export function forSimBrief(app, flight, plan, isWindy) {

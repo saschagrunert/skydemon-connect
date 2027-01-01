@@ -354,6 +354,7 @@ const app = {
   },
   changeCurrency: (currency) => session.changeCurrency(currency),
 
+  fetchNames: () => void session.fetchNames(),
   fetchTerrain: (files) => void session.fetchTerrain(files),
   fetchAirspace: (files) => void session.fetchAirspace(files),
   loadGround: (files) => session.loadGround(files),
@@ -1268,8 +1269,8 @@ async function start() {
   }
   void recallLast(app);
   void drawn()
-    .then(() => session.fetchNames())
     // Once all is there that the page needs first.
+    .then(() => session.hasCome)
     .then(keepPage);
   const { flight } = history.state ?? {};
   if (wanted === "plan" && flight && state.flight && flight !== state.flight) {

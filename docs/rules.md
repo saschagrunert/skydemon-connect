@@ -927,6 +927,9 @@ A point to put into a route:
     airfields without runways come last, then what the route has, then the
     longer way. The code of an airfield is as a whole name of its reporting
     points, and with one of theirs, e.g. `E EDFE`, as their code.
+    Many share the code of a reporting point, or one of two letters of a radio
+    aid: where such a point makes the way over 50 NM longer, its code counts as
+    the start of one.
 20. Five are offered, none of which makes the way over 500 NM longer. It goes
     in where the way gets least longer, at the altitude of the leg there. On
     the map one dragged goes to the nearest point up to 24 px from the finger,
@@ -944,7 +947,8 @@ A route typed or pasted:
     Of a word being typed, from two characters of a code or three of a name on,
     four at most are suggested that the text is read with then: as the first
     point airfields first, then those that add at most 500 NM, then by rule 19,
-    the shorter way first. Of those further off only codes are.
+    the shorter way first: with its 50 NM from the point before, and what it
+    adds from there. Of those further off only codes are.
 22. What looks like an airway, e.g. `Z850`, is none but for a reporting point of
     an airfield in the text. `DCT`, `VFR`, `IFR`, speeds and the runway behind
     an airfield are passed over.
@@ -968,7 +972,10 @@ NOTAMs:
     begins with `QF` or `QM`, unless an airfield of yours has no code. Apart are
     those for IFR only, unless a part of your route is IFR, and those that begin
     1,000 ft or more above your highest altitude. Flight levels count as
-    altitudes. Neither these nor those you pass have a triangle.
+    altitudes. Neither these nor those you pass have a triangle. Of more than
+    eight on the way without one they are sorted by the subject of their Q-code:
+    `QR`, `QW`, `QOB` and `QOL`, `QA`, radio and services (`QC`, `QG`, `QI`, `QN`,
+    `QS`), airfields (`QF`, `QL`, `QM`), and others.
 27. The triangle goes by the NOTAM's Q-code: at your airfields `QFALC`, `QFAAU`,
     `QFALV`, `QFALN`, `QFAAH` and `QFAAP`, `QMRLC` and `QMRAU`, `QFULC` and
     `QFUAU`; anywhere `QRRCA` and `QRDCA`, and all of `QRP` and `QRT` but those

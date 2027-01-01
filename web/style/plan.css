@@ -48,6 +48,28 @@
   line-height: 1.38;
 }
 
+/* Whose the data is, the last of the page. */
+.sources {
+  margin-top: 28px;
+  color: var(--dim);
+  font-size: var(--t6);
+  line-height: 1.38;
+  /* Of the NOTAMs it is as long as EasyVFR has it. */
+  overflow-wrap: anywhere;
+}
+
+.sources a {
+  white-space: normal;
+}
+
+.sources dl {
+  margin-top: 6px;
+}
+
+.sources dl > div {
+  display: contents;
+}
+
 .terrain {
   display: flex;
   margin-top: 8px;
@@ -66,10 +88,11 @@
 }
 
 @media (min-width: 64em) {
-  /* The last row has what the right column is higher than the left one. */
+  /* The last row but one has what the right column is higher than the left
+     one. */
   .plan {
     display: grid;
-    grid-template-rows: auto auto auto auto auto 1fr;
+    grid-template-rows: auto auto auto auto auto 1fr auto;
     grid-template-columns: minmax(0, 1fr) var(--side);
     column-gap: var(--gap);
   }
@@ -98,6 +121,10 @@
   .plan .side {
     grid-area: 2 / 2 / 7 / 3;
     margin-top: 24px;
+  }
+
+  .plan .sources {
+    grid-area: 7 / 1 / 8 / 3;
   }
 
   .head:has(.trip) ~ .hero,
@@ -175,7 +202,6 @@
 }
 
 @media (max-width: 17em) {
-  .limits a,
   .limits .nb {
     white-space: normal;
   }

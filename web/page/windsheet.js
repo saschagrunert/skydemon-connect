@@ -60,6 +60,8 @@ import {
 
 /** Where the forecast is from. */
 export const OPEN_METEO = "https://open-meteo.com/";
+/** The licence of its data, and of others'. */
+export const CC_BY = "https://creativecommons.org/licenses/by/4.0/";
 
 /** What the sheet is called. */
 const LABEL = "Departure and forecast";
@@ -781,7 +783,7 @@ const sourceWords = ({ got, places }, { fields, asks }, now) => [
     "Weather data by ",
     away(OPEN_METEO, "Open-Meteo.com"),
     ", ",
-    away("https://creativecommons.org/licenses/by/4.0/", "CC\u00a0BY\u00a04.0"),
+    away(CC_BY, "CC\u00a0BY\u00a04.0"),
     `, got ${agoWords(got, now)}, counted for your route.`,
   ),
   h(

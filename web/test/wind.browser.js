@@ -14,8 +14,8 @@ import {
   PHONE,
   PLAN,
   act,
-  answered,
   answerOf,
+  answered,
   answers,
   changed,
   forgetAll,
@@ -23,7 +23,6 @@ import {
   headline,
   importAs,
   kept,
-  limitsOf,
   open,
   row,
   savedBy,
@@ -31,6 +30,7 @@ import {
   sourcesOf,
   tap,
   textOf,
+  whoseOf,
 } from "./pilot.js";
 import {
   BACK,
@@ -63,9 +63,11 @@ import {
 
 /** What a runway's line says of its wind, and of whose it is. */
 const blows = async (page, i) => textOf(page.locator(".breeze > div").nth(i));
-/** Whose forecast counts, below the drawing. */
+/** Whose forecast counts, at the page's foot. */
 const credit = async (page) =>
-  /Weather data by Open-Meteo\.com(.*?\.)/.exec(await limitsOf(page))?.[1];
+  /Weather data Open-Meteo\.com(.*?), CC BY 4\.0/.exec(
+    (await whoseOf(page)).replaceAll("\u00a0", " "),
+  )?.[1];
 /** The models in the sheet. */
 const models = (page) => textOf(sheet(page).locator(".models"));
 
@@ -130,7 +132,7 @@ windTest(
       await drawn(page.locator(".fd-foot").last()),
       /^Wind for 14:00Z/,
     );
-    assert.match(await limitsOf(page), /Open-Meteo/);
+    assert.match(await whoseOf(page), /Open-Meteo/);
 
     // Nothing that is picked then asks again.
     for (const question of ["Power", "Route", "Aircraft", "Altitude"]) {
@@ -381,7 +383,7 @@ windTest(
       );
       assert.equal(
         await credit(page),
-        ": GFS on the way, ICON-D2 at EDKB, ICON-EU at EDFE.",
+        ": GFS on the way, ICON-D2 at EDKB, ICON-EU at EDFE",
       );
       await openSheet(page);
       assert.equal(
@@ -412,7 +414,7 @@ windTest(
       assert.match(await blows(page, 0), / ICON-EU \d+ kt /);
       assert.equal(
         await credit(page),
-        ": GFS on the way, ICON-EU at the airfields.",
+        ": GFS on the way, ICON-EU at the airfields",
       );
     };
     await check();
@@ -451,7 +453,7 @@ windTest(
         /^\d+° \d+ kt, gusts not known GFS \d+ kt headwind(, \d+ from the \w+)? asphalt/,
         i,
       );
-      assert.equal(await credit(page), ": GFS.", i);
+      assert.equal(await credit(page), ": GFS", i);
       assert.match(
         await sourcesOf(page),
         /^The wind of GFS is for a place up to 20 NM off\. /,

@@ -43,10 +43,9 @@ export class LoadError extends Error {
  * The browser's answer for a file of the page. It throws a LoadError.
  *
  * @param {string} name
- * @param {RequestInit} [options]
  */
-export async function loaded(name, options) {
-  const response = await fetch(addressOf(name), options).catch((error) => {
+export async function loaded(name) {
+  const response = await fetch(addressOf(name)).catch((error) => {
     throw new LoadError(name, "lost", error);
   });
   if (!response.ok) {
@@ -63,10 +62,8 @@ export async function loaded(name, options) {
  * The content of a file of the page.
  *
  * @param {string} name
- * @param {RequestInit} [options]
  */
-export const load = async (name, options) =>
-  bytesOf(await loaded(name, options));
+export const load = async (name) => bytesOf(await loaded(name));
 
 /**
  * As load, of a file of gzip: ungzipped where the browser can, by itself

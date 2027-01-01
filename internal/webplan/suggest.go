@@ -168,6 +168,7 @@ func (p *Planner) likeliest(want *sought, from, onward []RoutePoint) []suggestio
 			IsField: len(from) == 0 && one.Kind == PointAerodrome,
 		}
 		p.place(&s, from, onward)
+		s.Match = how.from(how == matchCode && one.sharesCode(), s.Away)
 
 		if !s.IsFar || how == matchCode || how == matchCodeStart {
 			all = append(all, s)

@@ -165,6 +165,7 @@ async function use(app) {
     return;
   }
   paste.isUsed = true;
+  app.fetchNames();
   app.draw();
   // Where the Go part didn't start app.js says so.
   await app.own().catch(() => {});

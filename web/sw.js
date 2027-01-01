@@ -15,10 +15,10 @@ const PATIENCE = 3000;
 /** The list of a folder's files. Kept last, it says that all are there. */
 const SUMS = "SHA256SUMS";
 /**
- * Large, and for some routes only: kept once a page asked for it, and of the
- * versions after that too.
+ * Large, and for flights alone, some for some routes only: kept once a page
+ * asked for it, and of the versions after that too.
  */
-const LATER = /^(?:places\.bin\.gz$|(?:terrain|airspace)\/)/;
+const LATER = /^(?:airports\.txt$|places\.bin\.gz$|(?:terrain|airspace)\/)/;
 
 /** The page's address, and that of its folders. */
 const PAGE = new URL("./", worker.location.href).href;

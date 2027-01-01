@@ -336,33 +336,33 @@
   font-size: var(--t6);
 }
 
-/* Who gets it beside what they get. */
-.who-sees dl {
+/* Who gets it beside what they get, and what it is beside whose: on the plan
+   page, too. */
+:is(.who-sees, .sources) dl {
   display: grid;
   grid-template-columns: 10em minmax(0, 1fr);
 }
 
-.who-sees dt,
-.who-sees dd {
+:is(.who-sees, .sources) :is(dt, dd) {
   padding: 5px 0;
   border-top: 1px solid var(--rule);
 }
 
-.who-sees dt {
+:is(.who-sees, .sources) dt {
   color: var(--ink);
 }
 
 /* On a narrow phone one is below the other. */
 @media (max-width: 22em) {
-  .who-sees dl {
+  :is(.who-sees, .sources) dl {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .who-sees dt {
+  :is(.who-sees, .sources) dt {
     padding-bottom: 0;
   }
 
-  .who-sees dd {
+  :is(.who-sees, .sources) dd {
     padding-top: 0;
     border-top: 0;
   }

@@ -182,8 +182,7 @@ button:enabled {
 .sending .fine a,
 .credit a,
 .on-way + .fine a,
-.radio-by a,
-.limits a {
+.sources a {
   color: inherit;
   text-underline-offset: 3px;
   white-space: nowrap;
@@ -242,6 +241,7 @@ button:enabled {
 }
 
 .limits .unfold,
+.sources .unfold,
 .runways .guide .unfold {
   justify-content: flex-start;
   min-height: 44px;

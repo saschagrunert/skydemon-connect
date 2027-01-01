@@ -1,7 +1,8 @@
 /**
  * The parts of the plan page that a phone and an upright tablet have folded:
  * of each what matters stands, and the rest opens at a tap. A big screen has
- * all of it open, and so has paper, see .folded in style/buttons.css.
+ * all of it open but for what hardly anybody reads, and paper has all, see
+ * .folded in style/buttons.css.
  */
 
 /** @import { App } from "./types.d.ts" */
@@ -24,9 +25,10 @@ const opened = /** @type {Set<string>} */ (new Set());
  * @param {(open: (words: Child) => Child) => Child} part.head what stands on
  *   it: open makes a button of the words that open the rest
  * @param {Child} part.more
+ * @param {boolean} [part.isAlways] whether a big screen has it folded, too
  */
-export function fold(app, name, { tag, of, head, more }) {
-  if (app.room.big) {
+export function fold(app, name, { tag, of, head, more, isAlways = false }) {
+  if (app.room.big && !isAlways) {
     return h(tag, { class: of, "data-part": name }, head(plain), more);
   }
   const isOpen = opened.has(name);

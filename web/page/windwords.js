@@ -58,23 +58,20 @@ function oneModel(fields) {
     : null;
 }
 
-/** What creditWords mostly says, to keep its place. */
-export const USUAL_CREDIT = `: ${WAY.model} on the way, ICON-D2 at the airfields.`;
-
 /**
- * Whose models count, behind "Weather data by Open-Meteo.com".
+ * Whose models count, behind "Open-Meteo.com".
  *
  * @param {Fields} fields
  */
 export function creditWords(fields) {
   if (airs(fields).every(({ model }) => model === WAY.model)) {
-    return `: ${WAY.model}.`;
+    return `: ${WAY.model}`;
   }
   const one = oneModel(fields);
   const there = one
     ? [`${one.model} at the airfields`]
     : byModel(fields).map(({ air, names }) => `${air.model} at ${names}`);
-  return `: ${WAY.model} on the way, ${there.join(", ")}.`;
+  return `: ${WAY.model} on the way, ${there.join(", ")}`;
 }
 
 /**

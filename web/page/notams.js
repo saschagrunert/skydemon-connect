@@ -42,6 +42,7 @@ import {
   limitWords,
   notamsOf,
   onWay,
+  partsOf,
   timeWords,
 } from "./notamwords.js";
 import { away, button, dot, link, nb } from "./parts.js";
@@ -80,7 +81,7 @@ let asking = /** @type {{ key: string, stop: AbortController } | null} */ (
 let next = /** @type {{ key: string, timer: number } | null} */ (null);
 /** Whether the pilot's licence has today's alone, as it said. */
 let isTodayAlone = false;
-/** The groups opened, for this visit: whichever flight is shown. */
+/** The groups and their parts opened, for this visit: whichever flight is shown. */
 const opened = /** @type {Set<string>} */ (new Set());
 
 /**
@@ -411,6 +412,16 @@ export const notamsRead = (items, ids) =>
     ),
   );
 
+/**
+ * Whose those of a flight are, null where there are none.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
+ */
+export const notamsSource = (app, flight, plan) =>
+  gotFor(app, flight, plan)?.notams.source ?? null;
+
 /** Whose they are, where they are drawn. */
 export const notamsCredit = () => [
   "NOTAMs © ",
@@ -524,32 +535,71 @@ function listPart(app, flight, plan, { notams, isToday }) {
       `Within ${NEAR}\u00a0NM of the route`,
       !Number.isNaN(checked) && `, as of ${zulu(checked)}`,
       ". The simulator doesn't know them. ",
-      page && [away(page, "All on the map"), " "],
-      away(source.url, source.text),
+      // Theirs are to be named, which the page's foot has in full.
+      page
+        ? away(page, "All on NOTAMbriefing.com")
+        : away(source.url, "NOTAMbriefing.com"),
     ),
   ];
 }
 
 /** @param {Group} group */
-function groupPart({ id, name, items, looks }) {
+function groupPart(group) {
+  const { id, name, items, looks } = group;
   const head = [
     h("b", null, name),
     looks.length > 0 &&
       h("span", { class: "looks" }, dot(), h("span", null, looks.join(", "))),
-    h(
-      "span",
-      { class: "count" },
-      h("span", { "aria-hidden": "true" }, items.length),
-      h("span", { class: "sr" }, counted(items.length, "NOTAM")),
-    ),
+    countPart(items),
   ];
   if (items.length === 0) {
     return h("div", { class: "group none" }, head);
   }
-  return h(
+  const { first, kinds } = partsOf(group);
+  return folding(id, "group", head, [
+    first.length > 0 &&
+      h(
+        "ul",
+        null,
+        first.map((item) => notamPart(item, id)),
+      ),
+    kinds.map((kind) =>
+      folding(
+        `${id}-${kind.id}`,
+        "kind",
+        [h("span", null, kind.name), countPart(kind.items)],
+        h(
+          "ul",
+          null,
+          kind.items.map((item) => notamPart(item, id)),
+        ),
+      ),
+    ),
+  ]);
+}
+
+/** @param {Item[]} items */
+const countPart = ({ length }) =>
+  h(
+    "span",
+    { class: "count" },
+    h("span", { "aria-hidden": "true" }, length),
+    h("span", { class: "sr" }, counted(length, "NOTAM")),
+  );
+
+/**
+ * What a tap opens, which stays so as the page is drawn anew.
+ *
+ * @param {string} id
+ * @param {string} of its class
+ * @param {Child} head
+ * @param {Child} more
+ */
+const folding = (id, of, head, more) =>
+  h(
     "details",
     {
-      class: "group",
+      class: of,
       open: opened.has(id),
       /** @param {Event} event */
       ontoggle({ target }) {
@@ -558,13 +608,8 @@ function groupPart({ id, name, items, looks }) {
       },
     },
     h("summary", { "data-do": "notams-" + id }, head),
-    h(
-      "ul",
-      null,
-      items.map((item) => notamPart(item, id)),
-    ),
+    more,
   );
-}
 
 /**
  * @param {Item} item
