@@ -31,7 +31,7 @@ import { clock, counted, listed, weight, zulu, zuluOfDay } from "./text.js";
 const LABEL = "Send or file";
 
 /** What can be copied in the sheet. */
-/** @typedef {"link" | "plan" | "route"} Copied */
+/** @typedef {"link" | "plan"} Copied */
 
 /** What was done in the sheet since it was opened. */
 let did = nothing();
@@ -44,6 +44,8 @@ function nothing() {
     said: "",
     /** Whether the browser refused to copy. */
     isRefused: false,
+    /** Whether Charts' app, which a tap is to open, didn't come. */
+    isAppless: false,
   };
 }
 
@@ -425,9 +427,50 @@ const notesOf = ({ missing }, { procedures }) => [
 
 // ---- As a route
 
+const CHARTS = "Open in Navigraph Charts";
+
+/** How long a device gets to open an app, and how late a timer may be. */
+const APP_MS = 2000;
+const LATE_MS = 5000;
+
 /**
- * The route for Navigraph Charts, as a link and as text, which a flight without
- * a registration has too.
+ * Sees whether Charts' app opens, as a page can't ask if there is one: then the
+ * page is out of sight, or its timer late, as the device had stopped it. Else
+ * the sheet gets the way without the app. It may come while the browser still
+ * asks whether to open the app, and goes as that opens.
+ *
+ * @param {App} app
+ */
+function waitForApp(app) {
+  const mine = did;
+  const since = performance.now();
+  /** @param {boolean} isAppless */
+  const show = (isAppless) => {
+    // The sheet may be closed by now, or opened anew.
+    if (mine === did && did.isAppless !== isAppless) {
+      did.isAppless = isAppless;
+      did.said = isAppless ? "Not opened" : "";
+      app.draw();
+    }
+  };
+  const timer = setTimeout(() => {
+    if (!document.hidden && performance.now() - since < APP_MS + LATE_MS) {
+      show(true);
+    }
+  }, APP_MS);
+  document.addEventListener(
+    "visibilitychange",
+    () => {
+      clearTimeout(timer);
+      show(false);
+    },
+    { once: true },
+  );
+}
+
+/**
+ * The route for Navigraph Charts, which a flight without a registration has
+ * too.
  *
  * @param {App} app
  * @param {Flight} flight
@@ -444,23 +487,22 @@ function routePart(app, flight, plan) {
       "section",
       null,
       headingOf(app, flight, "Route"),
-      button("charts", "Open in Navigraph Charts", () => {}, {
-        href: app.room.touch ? made.app : made.url,
-        small: app.room.touch ? "its app" : "in the browser",
-      }),
-      button(
-        "copy-route",
-        copyWords("route", "Copy the route", "Route copied"),
-        () => void copy(app, "route", made.text, "Route copied"),
-        { small: "to paste in Charts, with the pen" },
-      ),
-      h(
-        "p",
-        { class: "fine" },
-        app.room.touch
-          ? ["Without the app, ", away(made.url, "open it in the browser"), "."]
-          : ["Or ", h("a", { href: made.app }, "open it in Charts' app"), "."],
-      ),
+      app.room.touch
+        ? button("charts", CHARTS, () => waitForApp(app), {
+            href: made.app,
+            small: "its app",
+          })
+        : button("charts", CHARTS, () => {}, {
+            href: made.url,
+            small: "in the browser",
+          }),
+      did.isAppless &&
+        h(
+          "p",
+          { class: "fine" },
+          "Not opened? ",
+          away(made.url, "Open it in the browser"),
+        ),
       !made.coded &&
         h(
           "p",

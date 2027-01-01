@@ -2987,8 +2987,6 @@ export interface FlightPlan {
 
 /** A flight's route for Navigraph Charts. */
 export interface ChartsRoute {
-  /** To paste there, e.g. "EDKB DCT 503338N0071029E DCT NVO DCT EDFE". */
-  text: string;
   /** Charts' page, which makes a flight of it, with its altitude and alternate. */
   url: string;
   /** The same in Charts' app, which the page doesn't hand it on to. */

@@ -1583,7 +1583,6 @@ type FlightPlan struct {
 
 // ChartsRoute is a flight's route for Navigraph Charts.
 type ChartsRoute struct {
-	Text  string `json:"text"`
 	URL   string `json:"url"`
 	App   string `json:"app"`
 	Coded bool   `json:"coded"`

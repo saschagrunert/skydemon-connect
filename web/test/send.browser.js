@@ -216,7 +216,7 @@ browserTest(
 );
 
 browserTest(
-  "the link, the flight plan and the route are copied, VATSIM's form and Charts are links",
+  "the link and the flight plan are copied, VATSIM's form and Charts are links",
   PC,
   async ({ page, url }) => {
     await fakeClipboard(page);
@@ -232,13 +232,7 @@ browserTest(
     await act(page, "copy-plan")
       .getByText("type in endurance 3 h 36 min and 2 aboard")
       .waitFor();
-    await tap(page, "copy-route");
-    await act(page, "copy-route").getByText("Route copied 12:00Z").waitFor();
-    const [link, plan, route] = await copied(page);
-    assert.equal(
-      route,
-      "EDKB DCT 504149N0071833E DCT 502703N0074818E DCT 500317N0083236E DCT EDFE",
-    );
+    const [link, plan] = await copied(page);
     assert.equal(await sheet(page).getByText("Charts may not").count(), 0);
     const charts = act(page, "charts");
     await charts.getByText("Open in Navigraph Charts").waitFor();
@@ -249,16 +243,12 @@ browserTest(
     );
     assert.deepEqual(Object.fromEntries(flight.searchParams), {
       cruisingAltitude: "4500",
-      route,
+      route:
+        "EDKB DCT 504149N0071833E DCT 502703N0074818E DCT 500317N0083236E DCT EDFE",
       rules: "VFR",
     });
     assert.equal(await charts.getAttribute("target"), "_blank");
     assert.match(await charts.getAttribute("rel"), /noreferrer/);
-    const inApp = sheet(page).getByText("open it in Charts' app");
-    assert.match(
-      await inApp.getAttribute("href"),
-      /^navigraph-charts:\/\/flights\/import\?route=EDKB%20DCT%20/,
-    );
     assert.ok(link.startsWith(url + "#open="), link);
     assert.equal(
       plan,
@@ -324,20 +314,37 @@ browserTest(
       /^navigraph-charts:\/\/flights\/import\?route=EDKB%20DCT%20/,
     );
     assert.equal(await charts.getAttribute("target"), null);
-    const inBrowser = sheet(page).getByText("open it in the browser");
+    assert.equal(await textOf(page.locator(".seen li").first()), "Pilot 80 kg");
+
+    // Where the app doesn't open there is the browser, until one does.
+    await page.evaluate(() => {
+      document.addEventListener("click", (event) => event.preventDefault());
+    });
+    const inBrowser = sheet(page).getByText("Open it in the browser");
+    assert.equal(await inBrowser.count(), 0);
+    await tap(page, "charts");
+    await inBrowser.waitFor();
     assert.match(
       await inBrowser.getAttribute("href"),
       /^https:\/\/charts\.navigraph\.com\/flights\/import\?route=/,
     );
-    assert.equal(await textOf(page.locator(".seen li").first()), "Pilot 80 kg");
+    const leave = () =>
+      page.evaluate(() =>
+        document.dispatchEvent(new globalThis.Event("visibilitychange")),
+      );
+    await leave();
+    await inBrowser.waitFor({ state: "detached" });
+    await tap(page, "charts");
+    await leave();
+    await page.waitForTimeout(2500);
+    assert.equal(await inBrowser.count(), 0);
   },
 );
 
 browserTest(
-  "a route from a field without a code is copied, and said to be one",
+  "a route from a field without a code goes to Charts, and is said to be one",
   PHONE,
   async ({ page, url }) => {
-    await fakeClipboard(page);
     const field = await changed(ROUTE, (text) =>
       text.replace(/Start="[^"]*"/, 'Start="N503000.00 E0073500.00"'),
     );
@@ -346,9 +353,10 @@ browserTest(
     await page.locator(".facts").waitFor();
     await openSheet(page);
     await sheet(page).getByText("an end has no code").waitFor();
-    await tap(page, "copy-route");
-    await act(page, "copy-route").getByText("Route copied 12:00Z").waitFor();
-    assert.match((await copied(page)).join(), /^503000N0073500E DCT .* EDFE$/);
+    assert.match(
+      await act(page, "charts").getAttribute("href"),
+      /\?route=503000N0073500E%20DCT%20.*%20EDFE&/,
+    );
   },
 );
 

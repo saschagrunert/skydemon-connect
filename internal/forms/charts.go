@@ -11,8 +11,8 @@ import (
 // chartsImport is where Navigraph Charts makes a flight of a route in its
 // address, as its changelog has it for v8.29.0, with the parameters its page
 // reads: route, rules, VFR or else IFR, cruisingAltitude in feet, and
-// alternates, with a comma between them. It is on chartsPage, and by Charts' own
-// script also in its app, whose addresses begin with chartsApp: the page itself
+// alternates, with a comma between them. It is on chartsPage, and, CONFIRMED on an
+// iPhone, in Charts' app, whose addresses begin with chartsApp: the page itself
 // hands a SimBrief plan's address on to that, but not this one.
 const (
 	chartsImport = "flights/import?route="
@@ -22,8 +22,6 @@ const (
 
 // ChartsRoute is a route for Navigraph Charts.
 type ChartsRoute struct {
-	// Text is the route, for a pilot to paste there.
-	Text string
 	// URL is chartsImport of it on Charts' page, and App in its app. No limit is
 	// set to them: a browser opens them, and servers take addresses of 8,000
 	// characters, or some 350 positions.
@@ -32,8 +30,8 @@ type ChartsRoute struct {
 	Coded bool
 }
 
-// Charts is r as the text Navigraph Charts has a flight's route as, its points
-// by codes, as Draft takes them, else by their positions:
+// Charts is r for Navigraph Charts, in the text that has a flight's route there:
+// its points by codes, as Draft takes them, else by their positions:
 //
 //	EDKB DCT 503338N0071029E DCT NVO DCT EDFE
 //
@@ -56,13 +54,11 @@ func Charts(r *flightplan.Route, codes []string) (ChartsRoute, error) {
 		names = append(names, pt.name)
 	}
 
-	text := strings.Join(append(names, destination), " DCT ")
-
-	flight := chartsFlight(r, text, codeAt(codes, len(r.Points)))
+	flight := chartsFlight(r, strings.Join(append(names, destination), " DCT "),
+		codeAt(codes, len(r.Points)))
 
 	return ChartsRoute{
-		Text: text, URL: chartsPage + flight, App: chartsApp + flight,
-		Coded: isFromCode && isToCode,
+		URL: chartsPage + flight, App: chartsApp + flight, Coded: isFromCode && isToCode,
 	}, nil
 }
 

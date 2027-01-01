@@ -630,9 +630,10 @@ function checkFiled(desk, flight, { picks, flown }) {
 function checkCharts(desk, flight, picks) {
   const said = `${flight.title} ${JSON.stringify(picks)}, for Charts`;
   const arg = { flight: flight.id, picks };
-  const { text, url, app, coded } = desk.ask("chartsRoute", arg);
+  const { url, app, coded } = desk.ask("chartsRoute", arg);
+  const { origin, pathname, searchParams } = new URL(url);
   const POSITION = /^\d{6}[NS]\d{7}[EW]$/;
-  const points = text.split(" DCT ");
+  const points = searchParams.get("route").split(" DCT ");
   const ends = [points[0], points.at(-1)];
   assert.ok(points.length > 1, said);
   for (const point of points) {
@@ -644,13 +645,11 @@ function checkCharts(desk, flight, picks) {
     url,
     said,
   );
-  const { origin, pathname, searchParams } = new URL(url);
   assert.equal(
     origin + pathname,
     "https://charts.navigraph.com/flights/import",
     said,
   );
-  assert.equal(searchParams.get("route"), text, said);
   assert.match(searchParams.get("rules"), /^[IV]FR$/, said);
 }
 

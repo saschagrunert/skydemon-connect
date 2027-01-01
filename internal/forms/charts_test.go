@@ -1,6 +1,7 @@
 package forms_test
 
 import (
+	"net/url"
 	"testing"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
@@ -75,7 +76,7 @@ func TestCharts(t *testing.T) {
 			r.Points[0].Aerodrome, r.Points[len(r.Points)-1].Aerodrome = true, !tc.toFix
 
 			got, err := forms.Charts(&r, tc.codes)
-			if err != nil || got.Text != tc.want || got.Coded != tc.coded {
+			if err != nil || routeIn(t, got.URL) != tc.want || got.Coded != tc.coded {
 				t.Errorf("%+v, %v, want %q, %t", got, err, tc.want, tc.coded)
 			}
 		})
@@ -85,6 +86,18 @@ func TestCharts(t *testing.T) {
 	if err == nil {
 		t.Error("a route without points")
 	}
+}
+
+// routeIn is the route in an address of Charts'.
+func routeIn(t *testing.T, address string) string {
+	t.Helper()
+
+	u, err := url.Parse(address)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return u.Query().Get("route")
 }
 
 // Charts' page and its app get what is known of the route beside it.
