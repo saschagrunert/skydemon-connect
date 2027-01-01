@@ -5,6 +5,7 @@ import {
   levelOf,
   levelText,
   moved,
+  movedTo,
   putIn,
   typedPoint,
 } from "../page/routewords.js";
@@ -85,6 +86,14 @@ test("the altitudes stay with the legs as points come and go", () => {
     "D 4000 4,000",
   ]);
   assert.deepEqual(moved(stops, 1, 1), moved(stops, 2, -1));
+  assert.deepEqual(said(movedTo(stops, 1, 3)), [
+    "A 0 ",
+    "C 2000 25",
+    "D 3000 3,000 at its end",
+    "B 4000 4,000",
+  ]);
+  assert.deepEqual(movedTo(movedTo(stops, 1, 3), 3, 1), stops);
+  assert.deepEqual(movedTo(stops, 2, 2), stops);
   const added = { id: "X", ...ft(0), levelAtEnd: false };
   assert.deepEqual(said(putIn(stops, 2, "X", added)), [
     "A 0 ",

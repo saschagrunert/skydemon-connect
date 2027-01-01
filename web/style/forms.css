@@ -439,6 +439,30 @@
   border-radius: 12px;
 }
 
+/* Above the legs as it is dragged, but not above what stays in sight. */
+.stops {
+  isolation: isolate;
+}
+
+.stop.mobile {
+  user-select: none;
+  -webkit-user-select: none;
+  transition: translate 0.15s;
+}
+
+.stop .hold {
+  color: var(--pale);
+  touch-action: none;
+}
+
+.stop.taken {
+  position: relative;
+  z-index: 1;
+  background: var(--picked);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 35%);
+  transition: none;
+}
+
 .stop:focus {
   outline: 0;
   background: var(--picked);
@@ -504,6 +528,43 @@
   flex-basis: 100%;
   color: var(--ink);
   font-size: var(--t6);
+}
+
+/* Apply and Undo stay in sight below a long route, where there is the room. */
+@media (min-height: 30em) {
+  .route-form .stay {
+    position: sticky;
+    z-index: 1;
+    bottom: 0;
+    margin: 0 -16px calc(-18px - env(safe-area-inset-bottom));
+    padding: 10px 16px calc(18px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--rule);
+    background: var(--raised);
+  }
+
+  @media (min-width: 64em) {
+    .route-form .stay {
+      margin: 0 -24px -24px;
+      padding: 12px 24px 20px;
+    }
+  }
+
+  /* Nor is a field behind them that the keys go to. */
+  .pane:has(.route-form) {
+    scroll-padding: 9rem 0 6.5rem;
+  }
+}
+
+@media (pointer: fine) {
+  .stop.mobile,
+  .stop .hold {
+    cursor: grab;
+  }
+
+  .stop.taken,
+  .stop.taken .hold {
+    cursor: grabbing;
+  }
 }
 
 @media (hover: hover) {

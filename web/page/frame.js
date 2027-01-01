@@ -294,6 +294,7 @@ export function openSheet(label, make, closed = () => {}, hear = () => "") {
   const { box } = parts();
   freeSheet();
   open = { label, make, closed, hear };
+  isStill = false;
   box.setAttribute("aria-label", label);
   drawSheet();
   if (!box.isConnected) {
@@ -309,9 +310,22 @@ export function openSheet(label, make, closed = () => {}, hear = () => "") {
   }
 }
 
+/** Whether something in the sheet is being dragged, see stillSheet. */
+let isStill = false;
+
+/**
+ * Has the sheet not be drawn anew while something in it is dragged, which would
+ * be lost to the finger. Who lets go of it draws.
+ *
+ * @param {boolean} is
+ */
+export function stillSheet(is) {
+  isStill = is;
+}
+
 /** Makes what the open sheet holds anew. */
 export function drawSheet() {
-  if (open) {
+  if (open && !isStill) {
     const { heard, held } = parts();
     fill(held, open.make());
     refill(heard, open.hear());
