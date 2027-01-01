@@ -119,7 +119,7 @@ const hasFlight = ({ isOwn, state: { list } }) =>
 
 /**
  * Has the page be that of a pilot who was here before, or, without rows,
- * that of one who wasn't, see .again in style.css.
+ * that of one who wasn't, see .again in style/start.css.
  *
  * @param {Element[]} rows
  * @param {Element | null} quick the form of the quick flight, below the ways in

@@ -1,0 +1,75 @@
+/* Contrast themes, e.g. of Windows: they take every background, so
+   what is picked has the theme's own colour for it, and what only a colour
+   tells keeps its own. */
+@media (forced-colors: active) {
+  :root {
+    --page: Canvas;
+    --card: Canvas;
+    --wb-in: Canvas;
+    --raised: Canvas;
+    --ink: CanvasText;
+    --pale: CanvasText;
+    --dim: CanvasText;
+    --outline: CanvasText;
+    --idle: CanvasText;
+    --picked: Canvas;
+  }
+
+  .tab[aria-current],
+  .leg:has(:checked),
+  .chip:has(:checked) {
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+
+  .leg:has(:checked) *,
+  .chip:has(:checked) * {
+    color: inherit;
+  }
+
+  .tabs,
+  .card,
+  .last,
+  .need,
+  .told,
+  .pane {
+    border: 1px solid CanvasText;
+  }
+
+  /* A tile has the frame of a button, which it is wherever it has a card, and
+     its bar tells by how much of it is filled. */
+  .tile {
+    border: 1px solid ButtonText;
+  }
+
+  .meter {
+    border: 1px solid CanvasText;
+  }
+
+  .legs tbody tr.on {
+    outline: 2px solid Highlight;
+  }
+
+  .strip-of:has(:checked) {
+    outline: 2px solid Highlight;
+  }
+
+  .segs,
+  .meter,
+  .gauge > i,
+  .key,
+  .dot,
+  .quick .is.wrong::before,
+  .ground,
+  .needs svg,
+  .compass,
+  .now-key i {
+    forced-color-adjust: none;
+  }
+
+  .gauge em {
+    forced-color-adjust: auto;
+  }
+}

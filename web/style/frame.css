@@ -1,0 +1,656 @@
+/* The frame: the head, the bar at the foot and its tabs, and what the page
+   says above and over all else. */
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 44px;
+  padding: env(safe-area-inset-top) var(--right) 0 var(--left);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: inherit;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.within .brand,
+.top .tabs,
+.top .wide {
+  display: none;
+}
+
+.from {
+  color: var(--dim);
+  font-size: var(--t5);
+}
+
+/* Nothing is to be pressed there. */
+.within .top {
+  min-height: 28px;
+}
+
+main {
+  flex: 1;
+  width: 100%;
+  padding: 0 var(--right) 32px var(--left);
+}
+
+/* One row on every page: the tabs, which never move, and beside them what
+   there is to do, one or two alike. What has no room, e.g. of a very large
+   text, and what was done stand above it. */
+.bar {
+  position: sticky;
+  z-index: 5;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap-reverse;
+  gap: 8px;
+  padding: 7px var(--right) calc(8px + env(safe-area-inset-bottom)) var(--left);
+  border-top: 1px solid var(--hairline);
+  background: var(--raised);
+  /* An iPhone's Safari shows a strip of the page below its end. */
+  box-shadow: 0 2rem var(--raised);
+}
+
+:root:has(.bar .done) {
+  --bar: 7rem;
+}
+
+/* What the bar holds is never below it. */
+.bar * {
+  scroll-margin-bottom: calc(var(--bar) * -1);
+}
+
+.acts {
+  display: contents;
+}
+
+.bar .done {
+  order: 1;
+}
+
+.bar .tabs {
+  flex: 0 0 9.25rem;
+}
+
+/* Below a sign, for a glance, as its words are small. */
+.bar .tab {
+  flex-direction: column;
+  gap: 1px;
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.bar .tab svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.bar .tab[aria-disabled="true"] {
+  color: var(--dim);
+  cursor: default;
+}
+
+.bar .tab[aria-disabled="true"] svg {
+  opacity: 0.4;
+}
+
+.bar .btn {
+  padding: 3px;
+}
+
+.bar .tab {
+  font-size: 0.6875rem;
+  line-height: 1.2;
+}
+
+.bar .btn {
+  font-size: var(--t5);
+}
+
+/* A name as long as the pilot likes it leaves the bar as high as it is. */
+.bar small {
+  overflow: hidden;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The shape of the drawing's switch, see .fd-questions in ../draw.css:
+   the frame belongs to the tab, 44 px for a finger. */
+.tabs {
+  display: flex;
+  padding: 2px;
+  border-radius: 12px;
+  background: var(--seg);
+}
+
+.tab {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  border-radius: 10px;
+  color: var(--pale);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.tab::before {
+  position: absolute;
+  inset: -2px;
+  content: "";
+}
+
+.tab[aria-current] {
+  background: var(--tab);
+  color: var(--ink);
+}
+
+@media (hover: hover) {
+  .tab:hover {
+    color: var(--ink);
+  }
+}
+
+.tab:active {
+  color: var(--ink);
+}
+
+/* A phone's tabs are as wide as their words need, and each of two buttons
+   has a short name beside the other. With a very large text each has a row
+   of its own, see below. */
+@media (min-width: 17.01em) and (max-width: 44.99em) {
+  .bar .tab {
+    flex: auto;
+  }
+
+  .bar:has(.btn + .btn) .fl {
+    display: none;
+  }
+
+  .bar:has(.btn + .btn) .sl {
+    display: inline;
+  }
+}
+
+/* What was done, above the button that comes next. */
+.done {
+  flex: 1 0 100%;
+  font-size: var(--t5);
+  line-height: 1.36;
+}
+
+.done p {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.done .next {
+  display: block;
+  color: var(--pale);
+}
+
+.done .called {
+  color: var(--ink);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.done .again {
+  justify-content: flex-end;
+  margin: -13px 0 -13px auto;
+}
+
+/* What went wrong, and what the page waits for. */
+.heard:empty {
+  display: none;
+}
+
+.told {
+  margin: 4px 0 12px;
+  padding: 12px 14px 2px;
+  border-radius: 12px;
+  background: var(--need);
+}
+
+/* What only confirms lies over the page, and leaves by itself: it moves
+   nothing. */
+.told.brief {
+  position: fixed;
+  z-index: 6;
+  right: var(--right);
+  bottom: calc(var(--bar) + 4px + env(safe-area-inset-bottom));
+  left: var(--left);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 16px;
+  max-width: 36rem;
+  margin: 0 auto;
+  padding: 6px 14px;
+  border: 1px solid var(--idle);
+  background: var(--raised);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 35%);
+  animation: rises 0.2s ease-out;
+}
+
+@keyframes rises {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.told.brief p {
+  flex: 1 1 12rem;
+  font-size: var(--t5);
+}
+
+.told.brief p.then {
+  flex-basis: 100%;
+  order: 1;
+  font-size: var(--t6);
+}
+
+.told.brief .ways {
+  margin: 0;
+}
+
+.told p,
+.need p,
+.notes p,
+.said p {
+  display: flex;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.told .dot,
+.need .dot,
+.notes .dot,
+.said .dot,
+.terrain .dot {
+  margin-top: 0.42em;
+}
+
+.told p.then,
+.said p.then {
+  display: block;
+  padding-left: 17px;
+  color: var(--pale);
+  font-size: var(--t5);
+}
+
+.ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
+  padding-left: 17px;
+}
+
+.told:not(:has(.amber)) {
+  background: var(--card);
+}
+
+.busy,
+.opening {
+  padding: 8px 0;
+  color: var(--pale);
+  overflow-wrap: anywhere;
+}
+
+/* What index.html says of a page that didn't start comes without a script,
+   as those are what fails, and app.js takes it away. */
+.stuck {
+  visibility: hidden;
+  overflow: hidden;
+  height: 0;
+  padding: 0 var(--pad);
+  animation: stuck 0s var(--late) forwards;
+}
+
+@keyframes stuck {
+  to {
+    visibility: visible;
+    height: auto;
+  }
+}
+
+/* Nor is anything being opened any more. */
+.opening {
+  animation: over 0s var(--late) forwards;
+}
+
+@keyframes over {
+  to {
+    visibility: hidden;
+  }
+}
+
+/* See index.html: an address of a page inside shows its line instead of
+   the start page, which app.js then draws over. */
+.opening:not(:target),
+.opening:target ~ .start {
+  display: none;
+}
+
+.drop {
+  position: fixed;
+  z-index: 20;
+  inset: 14px;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border: 3px dashed var(--sky);
+  border-radius: 18px;
+  background: var(--page);
+  font-size: var(--t2);
+  font-weight: 700;
+  opacity: 0.96;
+  pointer-events: none;
+}
+
+.drop.on {
+  display: flex;
+}
+
+.drop small {
+  color: var(--pale);
+  font-size: var(--t5);
+  font-weight: 400;
+}
+
+/* A second tap isn't for what came under the finger, see settleTaps. */
+.settling .bar > *,
+.settling .pane > *,
+.settling .ask > *,
+.settling .way > *,
+.settling.anew :is(.tiles, .outlook) > *,
+.settling .last,
+.settling .try,
+.settling .told.linked button,
+.settling [data-do^="close-"] {
+  pointer-events: none;
+}
+
+@media (min-width: 45em) {
+  .told {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    padding: 12px 16px 12px 14px;
+  }
+
+  .told > p {
+    grid-column: 1;
+  }
+
+  .told .ways {
+    grid-row: 1 / span 9;
+    grid-column: 2;
+    align-self: center;
+    margin: -8px 0;
+  }
+
+  .bar {
+    gap: 8px 16px;
+  }
+
+  .bar .tabs {
+    flex-basis: 15rem;
+    margin-right: auto;
+  }
+
+  /* As wide as its words, but for the main one, or as there is room. */
+  .bar .btn {
+    max-width: max-content;
+    padding: 3px 16px;
+  }
+
+  .bar .btn.main {
+    max-width: 18.75rem;
+  }
+
+  .bar .btn {
+    font-size: var(--t4);
+  }
+}
+
+@media (min-width: 45em) and (max-width: 50em) {
+  /* So the second button has room for the names of three picks. */
+  .bar .btn {
+    padding-inline: 8px;
+  }
+
+  .bar .tabs {
+    flex-basis: 13.5rem;
+  }
+}
+
+@media (min-width: 64em) {
+  .from,
+  .bar,
+  .within .way {
+    display: none;
+  }
+
+  /* The tabs are right above it. */
+  .stuck .told {
+    margin-top: 12px;
+  }
+
+  .top,
+  main {
+    width: 100%;
+    max-width: 1560px;
+    margin: 0 auto;
+  }
+
+  .top {
+    justify-content: flex-start;
+    gap: 24px;
+    padding: 14px var(--pad) 0;
+  }
+
+  .within .brand {
+    display: flex;
+  }
+
+  .top .tabs {
+    display: flex;
+    width: 14.5rem;
+  }
+
+  .top .way {
+    margin-left: auto;
+  }
+
+  .within .wide {
+    display: flex;
+    gap: 8px;
+    margin-left: auto;
+  }
+
+  .top .wide .btn {
+    flex: none;
+    min-height: 44px;
+    padding: 4px 16px;
+    font-size: var(--t5);
+    font-weight: 400;
+  }
+
+  main {
+    padding-top: 20px;
+    padding-bottom: 48px;
+  }
+}
+
+/* A low window of a PC. */
+@media (min-width: 64em) and (max-height: 52em) {
+  main {
+    padding-top: 10px;
+  }
+}
+
+/* What a tick says. */
+@media (max-width: 28em) {
+  .bar .once-more {
+    display: none;
+  }
+}
+
+@media (max-width: 26.8em) {
+  /* Two buttons beside three tabs. */
+  :root .bar .btn small {
+    font-size: 0.75rem;
+  }
+
+  /* "To" of the longer name, or the bar gets higher. */
+  .bar .acts:has([data-do="to-skydemon"]) .btn > span .mx {
+    display: none;
+  }
+}
+
+/* The route's name, which the page begins with. */
+@media (max-width: 24.3em) {
+  .bar .of-route {
+    display: none;
+  }
+}
+
+@media (max-width: 22em) {
+  .from {
+    font-size: var(--t6);
+    line-height: 1.25;
+  }
+
+  .bar .who {
+    display: none;
+  }
+
+  .bar .btn .ok {
+    width: 10px;
+    height: 10px;
+    margin-right: -1px;
+  }
+
+  .bar .tabs {
+    flex-basis: 8.5rem;
+  }
+
+  .bar .btn {
+    padding-inline: 2px;
+  }
+
+  .bar .btn {
+    font-size: var(--t6);
+  }
+}
+
+/* A larger text: what no longer fits beside the tabs stands above them. */
+@media (max-width: 19.99em) {
+  .bar .btn {
+    flex-basis: max-content;
+  }
+}
+
+@media (max-width: 17em) {
+  .top {
+    flex-wrap: wrap;
+    gap: 0 16px;
+  }
+
+  .bar {
+    position: static;
+    flex-wrap: wrap;
+    box-shadow: none;
+  }
+
+  .bar .done {
+    order: 0;
+  }
+
+  .bar .tabs,
+  .bar .btn {
+    flex: 1 0 100%;
+  }
+
+  .bar .btn {
+    font-size: var(--t5);
+  }
+
+  .bar small {
+    white-space: normal;
+  }
+
+  .told .nb {
+    white-space: normal;
+  }
+}
+
+/* A low window, e.g. of a phone on its side or a page made four times as
+   large, needs all its height for the page. */
+@media (max-height: 30em) {
+  .bar {
+    position: static;
+    box-shadow: none;
+  }
+}
+
+/* A phone on its side has room for a slim one. */
+@media (min-width: 35em) and (max-width: 63.99em) and (max-height: 30em) {
+  .bar {
+    position: sticky;
+    padding-block: 2px calc(2px + env(safe-area-inset-bottom));
+  }
+
+  .bar .btn {
+    padding-block: 0;
+  }
+
+  .bar .btn small {
+    display: none;
+  }
+
+  .bar .tab {
+    flex-direction: row;
+    gap: 5px;
+  }
+}
+
+@media (max-height: 30em), (min-width: 64em) {
+  :root:root:root {
+    --bar: 0px;
+  }
+}
+
+/* The slim one. */
+@media (min-width: 35em) and (max-width: 63.99em) and (max-height: 30em) {
+  :root:root:root {
+    --bar: 3.25rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* What confirms is there at once. The other animations are timers, and
+     move nothing. */
+  .told.brief {
+    animation: none;
+  }
+}

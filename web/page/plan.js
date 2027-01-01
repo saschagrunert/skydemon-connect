@@ -1517,7 +1517,7 @@ function fitTitle(head) {
 
 /**
  * Has the line of the runways in fewer words where they need more lines than
- * are kept free for it, see .strip-line in style.css.
+ * are kept free for it, see .strip-line in style/answers.css.
  *
  * @param {HTMLElement} head
  */

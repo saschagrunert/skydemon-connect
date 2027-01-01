@@ -1,5 +1,5 @@
 /* The aircraft page, and the parts of the import that only it has: small
-   screens first, as style.css, whose colours and sizes these are. */
+   screens first, as style/base.css, whose colours and sizes these are. */
 
 /* A difference: a dot, and filled for the one that matters for the flight,
    more weight than the aircraft may have. */
@@ -1114,7 +1114,7 @@ dialog .panel .btn.stay {
     margin-left: 12px;
   }
 
-  /* The line cuts what is too long for it, see .src in style.css: it is
+  /* The line cuts what is too long for it, see .src in style/head.css: it is
      higher than its words by the ring of the keys' focus around the link. */
   .air-head .src {
     margin-block: -5px -3px;

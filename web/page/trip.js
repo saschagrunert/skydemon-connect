@@ -139,7 +139,7 @@ function bothPart(app, flight, totals) {
  *
  * @param {App} app
  * @param {Flight} flight
- * @param {string} place its class, see .shut in style.css
+ * @param {string} place its class, see .shut in style/trip.css
  * @param {string} name what the flight is called where it goes alone
  */
 export const flightClose = (app, flight, place, name) =>

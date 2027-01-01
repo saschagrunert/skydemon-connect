@@ -167,7 +167,7 @@ const heading = (name, text) => h("th", { class: name, scope: "col" }, text);
 /**
  * The line of a point. data-u is the figure's unit, for a screen where the
  * table's head has no room, but for an altitude's, see inFeet, and data-name
- * what the second line begins with where the first cuts it, see style.css.
+ * what the second line begins with where the first cuts it, see style/legs.css.
  * What a point with a code is stands there only for a screen reader: its
  * symbol tells the others. The point is what each figure of the line is of.
  *
@@ -293,8 +293,8 @@ const windOf = ({ tail, ...wind }) => [
 
 /**
  * An altitude in feet, with its unit among flight levels where there is room,
- * and where the table's head has none, see style.css: there it is right behind
- * the figure, whatever stands below that.
+ * and where the table's head has none, see style/legs.css: there it is right
+ * behind the figure, whatever stands below that.
  *
  * @param {number} ft
  * @param {boolean} levels
@@ -307,7 +307,7 @@ const inFeet = (ft, levels) => [
 
 /**
  * What is left over a point, marked where there is nothing any more, and
- * without its tenths where there is no room for them, see style.css.
+ * without its tenths where there is no room for them, see style/legs.css.
  *
  * @param {number} left
  * @returns {Child}

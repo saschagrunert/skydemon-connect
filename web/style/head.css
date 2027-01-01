@@ -1,0 +1,522 @@
+/* The head of a page: which flight, its forecast and its aircraft. */
+
+.route {
+  font-size: var(--t1);
+  letter-spacing: -0.03em;
+  line-height: 1.08;
+  overflow-wrap: anywhere;
+}
+
+.route.less {
+  font-size: var(--t2);
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+}
+
+.name {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.name h1 {
+  min-width: 0;
+}
+
+/* No taller than the line it stands in: the page below stays as it comes. */
+.name .link,
+.craft .link,
+.over .link {
+  margin: -13px 0;
+}
+
+/* Its place is kept. */
+.unseen {
+  visibility: hidden;
+}
+
+/* A headline, and what to do with what is below it. */
+.over {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 26px 16px;
+}
+
+.over h2 {
+  margin-right: auto;
+}
+
+.only {
+  flex: none;
+  padding: 1px 8px;
+  border: 1px solid var(--outline);
+  border-radius: 6px;
+  font-size: var(--t6);
+}
+
+.facts {
+  margin-top: 4px;
+  color: var(--pale);
+  font-size: var(--t5);
+  line-height: 1.43;
+}
+
+/* One line, whatever is picked, and with a forecast: the drawing below begins
+   at one height. Only a large text needs another. */
+.facts .line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+/* On a phone, where the title has no room beside it. It reaches lower than the
+   words beside it, and has as much room below as they have. */
+.facts .only {
+  margin-bottom: 5px;
+  padding-block: 0;
+  color: var(--ink);
+}
+
+.leaves {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.lands .sign {
+  margin-left: 10px;
+}
+
+.leaves .off,
+.short .leaves .called {
+  display: none;
+}
+
+.short .leaves .off {
+  display: inline;
+}
+
+.ruleless .rules,
+.hourless .hour {
+  display: none;
+}
+
+/* For print alone. */
+.paper {
+  display: none;
+}
+
+.facts .trail:has(+ .leaves) {
+  flex: none;
+}
+
+.facts .trail {
+  overflow: hidden;
+  flex: 1 0 auto;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The alternate, in one line: without its name where that is too long. */
+.alternate {
+  white-space: nowrap;
+}
+
+.alternate .nb {
+  color: var(--ink);
+}
+
+.alternate.least {
+  white-space: normal;
+}
+
+.alternate.short .field,
+.alternate.least .takes {
+  display: none;
+}
+
+.plan:not(:has(:is(.alternate.short, .alternate.least))) .echo {
+  display: none;
+}
+
+/* The forecast: its button, and in one line what it has, or why there is
+   none. */
+.outlook {
+  display: flex;
+  align-items: center;
+  gap: 0 10px;
+  /* As far from the words above as from those below. */
+  padding-block: 11px;
+}
+
+/* The line that follows then, the aircraft's or on a big screen the
+   alternate's, has more room above its words. */
+.outlook:last-child {
+  padding-bottom: 9px;
+}
+
+.sky {
+  overflow: hidden;
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: var(--t6);
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.wind.on ~ .sky {
+  color: var(--ink);
+}
+
+.fewer .wordy,
+.fewest .in-qnh,
+.fewest .in-all,
+.barest .in-temp,
+.barest:has(~ .link) .in-rain,
+.barest:has(.in-why) {
+  display: none;
+}
+
+/* With a large text it stands below the button. */
+.outlook:has(.sky.wraps) {
+  flex-wrap: wrap;
+  row-gap: 8px;
+  padding-bottom: 4px;
+}
+
+.sky.wraps {
+  white-space: normal;
+}
+
+.outlook .link {
+  flex: none;
+  margin: -13px 0;
+}
+
+/* A finger has more of the button than there is to see, and whatever it
+   says, what stands beside it stays. */
+.wind {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  min-height: 44px;
+  margin: -12px 0;
+  color: var(--ink);
+  font-size: var(--t6);
+}
+
+.wind > span {
+  position: relative;
+  /* All that is seen is the button's: "Change" below it is higher than its
+     word, too. */
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 7.75rem;
+  min-height: 28px;
+  padding: 2px 10px 2px 8px;
+  border: 1px solid transparent;
+  border-radius: 99px;
+  background: var(--tonal);
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.wind.on > span {
+  background: var(--picked);
+}
+
+/* Of the size of the words, as large as they are. */
+.wind svg {
+  width: 1.32em;
+  height: 1.03em;
+}
+
+.wind path {
+  fill: none;
+  stroke: var(--sky);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+@media (hover: hover) {
+  .wind:hover > span {
+    background-image: linear-gradient(var(--hover), var(--hover));
+  }
+}
+
+.wind:active > span {
+  background-image: linear-gradient(var(--press), var(--press));
+}
+
+/* Around what there is to see: the rest lies on the lines beside it. */
+.wind:focus-visible {
+  outline: none;
+}
+
+.wind:focus-visible > span {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.craft {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 16px;
+  line-height: 1.5;
+}
+
+.craft p {
+  flex: 1 1 60%;
+  overflow-wrap: anywhere;
+}
+
+.craft .other {
+  flex: 0 0 100%;
+  color: var(--pale);
+  font-size: var(--t6);
+}
+
+.craft .other .link {
+  font-size: inherit;
+}
+
+.need {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--need);
+}
+
+.need.plain {
+  background: var(--card);
+}
+
+/* The aircraft of this device, one of which will do too. */
+.need .or {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 14px;
+  margin: 4px 0 -8px calc(0.5rem + 9px);
+}
+
+/* A phone shows the answers and the drawing without a scroll. */
+@media (max-width: 44.99em) {
+  .facts {
+    margin-top: 1px;
+  }
+
+  .outlook {
+    padding-block: 9px;
+  }
+
+  .outlook:last-child {
+    padding-bottom: 7px;
+  }
+}
+
+@media (min-width: 45em) {
+  .head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 0 24px;
+  }
+
+  .head > * {
+    grid-column: 1 / -1;
+  }
+
+  .head .name,
+  .head .facts,
+  .head .craft {
+    grid-column: 1;
+  }
+
+  .head .name,
+  .head .craft {
+    justify-content: flex-start;
+  }
+
+  .head .craft p:not(.other) {
+    flex: 0 1 auto;
+    max-width: calc(100% - 5.5rem);
+  }
+}
+
+/* With less between the answers the way back to the plan stands beside the
+   aircraft on a narrow tablet. */
+@media (min-width: 45em) and (max-width: 50em) {
+  .head {
+    column-gap: 16px;
+  }
+
+  .craft {
+    column-gap: 8px;
+  }
+
+  .craft:has([data-do="undo"]) .model {
+    display: none;
+  }
+}
+
+@media (min-width: 64em) {
+  .src {
+    display: block;
+    overflow: hidden;
+    padding: 0 24px 2px 0;
+    color: var(--dim);
+    font-size: var(--t5);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .facts .line {
+    flex-wrap: nowrap;
+    padding-block: 0;
+  }
+
+  .facts .trail {
+    flex: 0 1 auto;
+  }
+
+  .head {
+    grid-column: 1 / -1;
+    grid-template-columns:
+      minmax(0, 1fr) var(--num) calc(var(--num) + var(--gap))
+      var(--side);
+    align-items: baseline;
+    gap: 0;
+  }
+
+  .head .src {
+    grid-area: 1 / 1;
+  }
+
+  .head .name {
+    grid-area: 2 / 1;
+    padding-right: 24px;
+  }
+
+  .head .facts {
+    grid-area: 3 / 1;
+    margin-top: 6px;
+    padding-right: 16px;
+  }
+
+  .head .craft {
+    grid-area: 4 / 1 / 5 / 3;
+    justify-content: flex-start;
+    margin-top: 2px;
+    padding-right: 16px;
+    font-size: var(--t5);
+  }
+
+  .head .alternate {
+    grid-area: 4 / 1 / 5 / 3;
+    margin-top: 3px;
+    padding-right: 16px;
+    color: var(--pale);
+    font-size: var(--t5);
+  }
+
+  .head .alternate ~ .craft {
+    grid-row: 5;
+  }
+
+  /* Beside them is what the flight costs. */
+  .head:has(.num:first-child > .s + .s) :is(.craft, .alternate) {
+    grid-column-end: 2;
+  }
+
+  /* So what an aircraft is ends in dots before a pick takes a line more. */
+  .head:has(.num:first-child > .s + .s) .craft:not(:has(.other)) {
+    flex-wrap: nowrap;
+    gap: 0 12px;
+  }
+
+  .head:has(.num:first-child > .s + .s) .craft:not(:has(.other)) > p {
+    display: flex;
+    gap: 0.3em;
+    min-width: 0;
+    white-space: nowrap;
+  }
+
+  .head:has(.num:first-child > .s + .s) .craft:not(:has(.other)) bdi {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .head:has(.num:first-child > .s + .s) .craft > .link {
+    flex: none;
+  }
+
+  /* In a line of its own it is as far below the links above it as a finger
+     needs. */
+  .craft .other {
+    flex: none;
+    line-height: 2.1;
+  }
+
+  .need {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    padding: 14px 16px;
+  }
+
+  .need .btn {
+    flex: none;
+    width: calc(var(--side) - 16px);
+    margin-left: auto;
+  }
+}
+
+@media (min-width: 73.75em) {
+  .head .facts {
+    padding-right: 24px;
+  }
+}
+
+@media (min-width: 85em) {
+  .facts,
+  .head .alternate,
+  .head .craft {
+    font-size: var(--t4);
+  }
+}
+
+@media (min-width: 64em) and (max-height: 52em) {
+  .facts {
+    margin-top: 4px;
+  }
+}
+
+@media (max-width: 24.3em) {
+  .only {
+    padding: 1px 6px;
+  }
+}
+
+@media (max-width: 17em) {
+  .name {
+    flex-wrap: wrap;
+    gap: 0 16px;
+  }
+
+  .facts .trail,
+  .alternate .nb {
+    white-space: normal;
+  }
+}

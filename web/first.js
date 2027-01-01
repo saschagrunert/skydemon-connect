@@ -140,9 +140,10 @@
   }
 
   // Whoever was here before has their last flights in place of what is for
-  // the first time, see .again and .soon in style.css: how many page/store.js
-  // knows. From the start, so that nothing moves as the scripts come. Not
-  // once app.js has taken the notice away: it has taken .soon away, too.
+  // the first time, see .again and .soon in style/start.css: how many
+  // page/store.js knows. From the start, so that nothing moves as the scripts
+  // come. Not once app.js has taken the notice away: it has taken .soon away,
+  // too.
   try {
     const { classList, style } = document.documentElement;
     const key = "skydemonconnect.planner.flights";

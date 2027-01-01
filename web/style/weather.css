@@ -1,0 +1,316 @@
+/* The weather at the airfields, beside their runways. */
+
+/* The weather there that is below the pilot's minima. */
+.low-sky {
+  grid-column: 1 / -1;
+  margin: 6px 0 0;
+  color: var(--pale);
+  font-size: var(--t5);
+}
+
+.low-sky b {
+  color: var(--ink);
+}
+
+.low-sky .says {
+  display: block;
+}
+
+/* The wind at an airfield: a compass, and beside it what that says. */
+.breeze {
+  grid-column: 1 / -1;
+}
+
+.aired {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0 16px;
+}
+
+.breeze.aired {
+  margin-top: 6px;
+}
+
+/* No room beside the compass: a text twice as large on a phone. */
+@media (max-width: 17em) {
+  .aired {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.strips .aired {
+  margin: 10px 0 14px;
+}
+
+.strips .aired .lead {
+  margin: 2px 0 0;
+}
+
+.gale {
+  color: var(--ink);
+  font-size: var(--t5);
+}
+
+.gale .by {
+  color: var(--dim);
+  font-size: var(--t6);
+}
+
+.beside {
+  display: inline-block;
+}
+
+.gale .dot,
+.strip-of small .dot {
+  margin-right: 6px;
+}
+
+/* --behind is the ground's colour, for the halo of the wind and the aircraft. */
+.compass {
+  --behind: var(--page);
+
+  display: block;
+  overflow: visible;
+  width: 4.125rem;
+  height: 4.4rem;
+}
+
+.pane .compass {
+  --behind: var(--raised);
+}
+
+.compass .ring {
+  fill: none;
+  stroke: var(--idle);
+}
+
+.compass .gap {
+  stroke: var(--behind);
+  stroke-width: 3;
+}
+
+.compass text {
+  fill: var(--dim);
+  font-size: 11px;
+  text-anchor: middle;
+}
+
+.compass rect {
+  fill: var(--tar);
+}
+
+.compass .green rect {
+  fill: var(--grass);
+}
+
+.compass .mid {
+  stroke: #fff;
+  stroke-dasharray: 4 3;
+  opacity: 0.6;
+}
+
+.compass .keys {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.1;
+}
+
+.compass .green .mid,
+.compass .green .keys {
+  display: none;
+}
+
+.compass .plane,
+.compass .gust {
+  fill: var(--sky);
+  stroke: var(--behind);
+  stroke-linejoin: round;
+  stroke-width: 2.5;
+  paint-order: stroke;
+}
+
+.compass .gust {
+  fill: var(--ink);
+}
+
+.compass .gust.behind {
+  fill: var(--amber);
+}
+
+/* The models of a forecast. */
+.models {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 8px;
+  color: var(--pale);
+  font-size: var(--t5);
+}
+
+.models div {
+  display: grid;
+  grid-template-columns: 7.5rem minmax(0, 1fr);
+}
+
+.models dd {
+  margin: 0;
+}
+
+.models b {
+  color: var(--ink);
+}
+
+/* The reports of an airfield, below its compass: decoded, and at a tap as
+   they were sent. */
+.reports {
+  grid-column: 1 / -1;
+  margin-top: 4px;
+  color: var(--pale);
+  font-size: var(--t6);
+}
+
+/* All of it is to be tapped, so nothing of it is as high as a finger. */
+.reports summary {
+  min-height: 44px;
+  padding: 3px 0;
+  list-style: none;
+  cursor: pointer;
+}
+
+.reports summary::-webkit-details-marker {
+  display: none;
+}
+
+/* Only the first line has less room by it. */
+.reports summary::before {
+  float: right;
+  width: 7px;
+  height: 7px;
+  margin: 0.35em 5px 0 12px;
+  border: solid currentcolor;
+  border-width: 0 2px 2px 0;
+  content: "";
+  transform: rotate(45deg);
+}
+
+.reports[open] summary::before {
+  margin-top: 0.65em;
+  transform: rotate(225deg);
+}
+
+.reports summary > span:not(.sr) {
+  display: block;
+}
+
+.reports .where,
+.reports .which {
+  color: var(--dim);
+}
+
+/* Two texts of some lines are told apart. */
+.reports summary > span:not(.where) + span:not(.sr) {
+  margin-top: 3px;
+}
+
+/* Each fact by itself, to find one without reading the others. */
+.reports summary > .report:not(.sr) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.facts-now {
+  display: contents;
+}
+
+.fact {
+  padding: 1px 7px;
+  border-radius: 7px;
+  background: var(--seg);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* For a screen reader, and on paper. */
+.comma {
+  white-space: pre;
+}
+
+/* As sent, a line for each part, a wrapped one farther in. */
+.sent {
+  padding: 2px 0 6px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.sent p {
+  padding-left: calc(11px + 1em);
+  text-indent: -1em;
+}
+
+.sent p + p {
+  margin-top: 4px;
+}
+
+.sent span {
+  display: block;
+}
+
+/* What of the TAF applies: a shape, not only its colour. */
+.sent .now {
+  margin-left: calc(-11px - 1em);
+  padding-left: calc(8px + 1em);
+  border-left: 3px solid var(--sky);
+  color: var(--ink);
+}
+
+/* Its key, only while one is open. */
+.runways:not(:has(.reports[open] .now)) .now-key {
+  display: none;
+}
+
+.now-key i {
+  display: inline-block;
+  width: 3px;
+  height: 0.9em;
+  margin-right: 7px;
+  background: var(--sky);
+  vertical-align: -0.1em;
+}
+
+@media (hover: hover) {
+  .reports summary:hover {
+    color: var(--ink);
+  }
+}
+
+/* One line, whatever it says, so that nothing below it moves. */
+.reporting {
+  display: flex;
+  align-items: center;
+  height: 1.5em;
+  margin-top: 6px;
+  color: var(--pale);
+  font-size: var(--t6);
+}
+
+.reporting .link {
+  margin: -13px 0;
+  color: var(--ink);
+  font-size: inherit;
+}
+
+@media screen and (min-width: 45em) {
+  .breeze {
+    grid-area: 2 / 2;
+  }
+
+  .low-sky {
+    grid-area: 3 / 2 / auto / -1;
+  }
+
+  .reports {
+    grid-area: 4 / 2 / auto / -1;
+  }
+}

@@ -138,8 +138,9 @@ let settling = 0;
 
 /**
  * Has the buttons of the bar, of a sheet and of other places that a tap
- * changed take none for a moment, see style.css: the second of a quick two is
- * for the button that was there, not for the one that came under the finger.
+ * changed take none for a moment, see style/frame.css: the second of a quick
+ * two is for the button that was there, not for the one that came under the
+ * finger.
  *
  * @param {boolean} [isAnew] whether the page begins anew at its top, so that
  *   what is there takes none either

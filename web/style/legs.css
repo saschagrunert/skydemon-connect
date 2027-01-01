@@ -1,0 +1,557 @@
+/* The legs: a strip with the drawing's symbols. */
+
+.log {
+  margin-top: 32px;
+}
+
+.log .fine {
+  margin-top: 10px;
+}
+
+/* The way to the names, in the line where there is room. */
+.nameless {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 12px;
+}
+
+.nameless .link {
+  margin-block: -8px;
+  font-size: inherit;
+}
+
+.ic {
+  display: block;
+  overflow: visible;
+}
+
+.ic * {
+  fill: var(--page);
+  stroke: var(--ink);
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+}
+
+.ic .fd-full {
+  fill: var(--ink);
+  stroke: none;
+}
+
+.legs {
+  /* The size of its figures, for the widths of their columns. */
+  --fig: 1rem;
+
+  width: 100%;
+  margin-top: 8px;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  table-layout: fixed;
+}
+
+.legs th {
+  width: 11%;
+  padding: 4px 0;
+  color: var(--dim);
+  font-size: var(--t6);
+  font-weight: 400;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.legs th.point {
+  width: 35%;
+  padding-left: 28px;
+  text-align: left;
+}
+
+.legs th.alt {
+  width: 15%;
+}
+
+.legs th.since {
+  width: 24%;
+}
+
+/* Below each other only where the unit is two words. */
+.legs th.left {
+  width: 15%;
+  vertical-align: bottom;
+  white-space: normal;
+}
+
+.legs td {
+  position: relative;
+  padding: 6px 0;
+  line-height: 1.25;
+  text-align: right;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.legs td:first-child {
+  padding-left: 28px;
+  font-variant-numeric: normal;
+  text-align: left;
+}
+
+.legs td > b {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.legs td > .tenths {
+  display: inline;
+}
+
+.legs td > .whole {
+  display: none;
+}
+
+.legs td > span {
+  display: block;
+  color: var(--dim);
+  font-size: var(--t6);
+  line-height: 1.35;
+}
+
+/* The head of the table has it. */
+.legs .unit.headed {
+  display: none;
+}
+
+/* As on the leg before, so that a change stands out. */
+.legs .as-before {
+  color: var(--dim);
+}
+
+/* Clear of what stands below the point: it goes on to the right. */
+.legs .alt > span {
+  margin-left: 8px;
+}
+
+/* To the left of the altitude, which stays below the others. */
+.legs .alt .slope {
+  width: 0.65em;
+  height: 0.53em;
+  margin: 0 0.25em 0 -0.9em;
+  vertical-align: 0.06em;
+  fill: none;
+  stroke: var(--dim);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* A long name goes on below the figures of its line, unless there is
+   something, too. */
+.legs td:first-child > span:not(.sr) {
+  overflow: hidden;
+  width: max-content;
+  max-width: 300%;
+  text-overflow: ellipsis;
+}
+
+/* The elevation of the start, on the line of its name: as large as the
+   altitudes below it, but as quiet as what is only below them. */
+.legs tbody tr:first-child .field {
+  margin: 0;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+/* That of the destination is where a long name would go on to: that has only
+   what four digits leave of it. */
+.legs .at-field td:first-child > span:not(.sr) {
+  max-width: calc(100% + var(--fig) * 0.65);
+  overflow-wrap: break-word;
+  white-space: normal;
+}
+
+/* Clear of the altitude beside it. */
+.legs tr.clipped td:first-child > b {
+  margin-right: 8px;
+}
+
+/* There, too, a name goes on that is cut above, see fitNames in legs.js. */
+.legs .clipped td > span[data-name] {
+  overflow-wrap: anywhere;
+  text-transform: lowercase;
+  white-space: normal;
+}
+
+.legs .clipped td > span[data-name]::before {
+  content: attr(data-name) ", ";
+  /* A screen reader has read it above, where it isn't cut for it. */
+  content: attr(data-name) ", " / "";
+  text-transform: none;
+}
+
+.legs .ic {
+  position: absolute;
+  z-index: 1;
+  top: calc(0.625em - 3px);
+  left: 1px;
+}
+
+/* From symbol to symbol. */
+.legs td:first-child::after {
+  position: absolute;
+  top: calc(16px + 0.625em);
+  bottom: calc(3px - 0.625em);
+  left: 9.25px;
+  width: 1.5px;
+  background: var(--idle);
+  content: "";
+}
+
+.legs .end td:first-child::after {
+  display: none;
+}
+
+/* On the way of a SID or a STAR of SimBrief's plan, which the file for SkyDemon
+   hasn't got: dashed as in the EFB app, below a line that names it. */
+.legs .dashed > :first-child::after {
+  background: repeating-linear-gradient(var(--dim) 0 3px, transparent 3px 6px);
+}
+
+.legs .extra .ic {
+  opacity: 0.6;
+}
+
+.legs .extra td:first-child > b {
+  font-weight: 400;
+}
+
+.legs .by th {
+  position: relative;
+  width: auto;
+  padding: 7px 0 3px 28px;
+  text-align: left;
+  white-space: normal;
+}
+
+.legs .by b {
+  color: var(--ink);
+}
+
+.legs .by th::after {
+  position: absolute;
+  top: calc(0.625em - 3px);
+  bottom: calc(3px - 0.625em);
+  left: 9.25px;
+  width: 1.5px;
+  content: "";
+}
+
+.legs td::before {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 1px;
+  background: var(--rule);
+  content: "";
+}
+
+.legs td:first-child::before {
+  left: 28px;
+}
+
+.legs.full td:last-child {
+  font-weight: 700;
+}
+
+/* In the wind: how much of it a leg has, and an arrow the way that goes. */
+.legs.windy th.point {
+  width: auto;
+}
+
+.legs.windy th.alt {
+  width: 14%;
+}
+
+.legs.windy th.blows {
+  width: 12%;
+}
+
+.legs.windy th.nm {
+  width: 10%;
+}
+
+.legs.windy th.since {
+  width: 18%;
+}
+
+.legs.windy th.left {
+  width: 14%;
+}
+
+/* On a phone each figure has what it takes, and the points have the rest. */
+@media (max-width: 26.8em) {
+  .legs .unit {
+    display: none;
+  }
+
+  /* 10,500 beside 105 NM. */
+  .legs.high th.alt {
+    width: 18%;
+  }
+
+  .legs.high th.since {
+    width: 21%;
+  }
+
+  .legs.windy {
+    --fig: max(1rem, 4.4vw);
+  }
+
+  .legs.windy th.alt {
+    width: calc(var(--fig) * 3.2);
+  }
+
+  .legs.windy th.blows {
+    width: calc(var(--fig) * 2.55);
+  }
+
+  .legs.windy th.nm {
+    width: calc(var(--fig) * 1.8);
+  }
+
+  .legs.windy th.since {
+    width: calc(var(--fig) * 4.45);
+  }
+
+  .legs.windy th.left {
+    width: calc(var(--fig) * 2.8);
+  }
+
+  .legs.windy.low-levels th.alt {
+    width: calc(var(--fig) * 2.75);
+  }
+
+  /* Room for a code, of which the altitude beside it needs none. */
+  .legs.windy td:first-child > b {
+    margin-right: -2px;
+  }
+
+  /* 10,500 needs all of its column. */
+  .legs.windy.high td:first-child > b {
+    margin-right: 4px;
+  }
+
+  .legs.windy.long-nm th.nm {
+    width: calc(var(--fig) * 2.3);
+  }
+
+  .legs.windy.long-nm th.since {
+    width: calc(var(--fig) * 4.35);
+  }
+
+  .legs.windy.long-left th.left {
+    width: calc(var(--fig) * 3.45);
+  }
+}
+
+@media (max-width: 24.3em) {
+  /* A code of five letters needs the room of three digits' tenths. */
+  .legs.windy.long-left th.left {
+    width: calc(var(--fig) * 2.55);
+  }
+
+  .legs.windy.long-left .tenths {
+    display: none;
+  }
+
+  .legs.windy.long-left .whole {
+    display: inline;
+  }
+}
+
+/* What is below the wind goes on to its left. */
+.legs .blows > span:not(.sr) {
+  margin-left: -1.5em;
+}
+
+/* A long name goes on up to the wind alone, then below itself. */
+.legs.windy td:first-child > span {
+  max-width: calc(100% + var(--fig) * 1.8);
+  white-space: normal;
+}
+
+/* There is no wind at the first point. */
+.legs.windy tbody tr:first-child td:first-child > span {
+  max-width: calc(100% + var(--fig) * 9);
+}
+
+.legs.windy .alt > span {
+  margin: 1.35em 0 0 -32px;
+}
+
+.legs .blows svg {
+  width: 0.46em;
+  height: 0.59em;
+  margin-right: 0.25em;
+  /* In the middle of the figures, which are 0.73em high. */
+  vertical-align: 0.07em;
+  fill: var(--pale);
+}
+
+.legs .blows .tail {
+  fill: var(--green);
+}
+
+.legs tbody tr {
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .legs tbody tr:hover {
+    background: var(--hover);
+  }
+}
+
+.legs tbody tr.on {
+  background: var(--picked);
+  box-shadow: -3px 0 0 var(--sky);
+}
+
+.legs tr.on .ic {
+  --page: var(--picked);
+}
+
+@media (min-width: 45em) {
+  /* Beside the name. */
+  .legs.windy tbody td:first-child > span {
+    max-width: 150%;
+  }
+
+  .legs.windy .alt > span {
+    margin: 0 0 0 -32px;
+  }
+}
+
+@media (min-width: 64em) {
+  .log {
+    margin-top: 28px;
+  }
+
+  .legs th.point {
+    width: 40%;
+  }
+
+  .legs th.since,
+  .legs th.left {
+    width: 14%;
+  }
+}
+
+@media (max-width: 22em) {
+  .legs {
+    font-size: var(--t5);
+  }
+
+  .legs.windy {
+    --fig: var(--t5);
+  }
+
+  .legs.windy th {
+    font-size: 0.75rem;
+  }
+
+  .legs td:first-child,
+  .legs th:first-child {
+    padding-left: 25px;
+  }
+
+  .legs td:first-child::before {
+    left: 25px;
+  }
+}
+
+/* A larger text: the figures of a leg stand below its point. */
+@media (max-width: 19.99em) {
+  .legs,
+  .legs tbody {
+    display: block;
+  }
+
+  .legs thead {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+
+  .legs tr {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 12px;
+    padding: 6px 0 6px 28px;
+  }
+
+  .legs td {
+    position: static;
+    display: block;
+    padding: 0;
+    text-align: left;
+  }
+
+  .legs td:first-child {
+    flex: 0 0 100%;
+    padding: 0;
+  }
+
+  .legs .by th {
+    position: static;
+    padding: 0;
+  }
+
+  .legs td > b {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  .legs td:empty,
+  .legs td::before {
+    display: none;
+  }
+
+  .legs .ic {
+    top: calc(0.625em - 3px);
+    left: 1px;
+  }
+
+  .legs td:nth-child(n + 2)::after,
+  .legs .alt .unit {
+    color: var(--dim);
+    font-size: var(--t6);
+    font-weight: 400;
+  }
+
+  .legs td:nth-child(n + 2)::after {
+    content: attr(data-u);
+  }
+
+  .legs .alt .unit {
+    display: inline;
+  }
+
+  .legs .blows > span:not(.sr) {
+    display: inline;
+    margin-left: 6px;
+  }
+
+  .legs .alt > span,
+  .legs.windy .alt > span {
+    margin: 0;
+  }
+
+  .legs td:first-child::after {
+    top: calc(16px + 0.625em);
+    bottom: calc(3px - 0.625em);
+  }
+}

@@ -60,7 +60,7 @@ export function focusTitle() {
 
 /**
  * Has what the keys come to stand clear of the bar at the foot: Safari
- * heeds scroll-padding, see style.css, only where it is told to scroll.
+ * heeds scroll-padding, see style/base.css, only where it is told to scroll.
  */
 export function watchKeys() {
   document.addEventListener("focusin", ({ target }) => {

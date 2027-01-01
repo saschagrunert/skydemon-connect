@@ -484,7 +484,7 @@ for (const [where, device] of [
   );
 }
 
-for (const late of ["style.css", "draw.css"]) {
+for (const late of ["style/base.css", "draw.css"]) {
   browserTest(
     `a flight is drawn as ever where ${late} comes after the scripts`,
     PC,

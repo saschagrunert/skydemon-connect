@@ -98,7 +98,7 @@ export const away = (href, text) =>
 
 /**
  * The words of a button in full, and those for where it is one of two on a
- * phone, see .fl in style.css.
+ * phone, see .fl in style/frame.css.
  *
  * @param {Child} full
  * @param {Child} short
@@ -110,7 +110,7 @@ export const forms = (full, short) => [
 
 /**
  * Words that a small phone has no room for, and what it has in their place,
- * see .mx in style.css.
+ * see .mx in style/words.css.
  *
  * @param {string} words
  * @param {string} [less]
@@ -142,10 +142,10 @@ export const across = (name) => heard([roomy("To "), name], `To ${name}`);
 
 /**
  * The browser's own field to pick files with. It lies over a button's words,
- * see .file in style.css, and so is what a finger touches: it opens without
- * a script, as those of index.html do before one has run. A hidden one that
- * a script clicks may open nothing on an iPhone. watchPicks of files.js
- * opens what is picked.
+ * see .file in style/buttons.css, and so is what a finger touches: it opens
+ * without a script, as those of index.html do before one has run. A hidden
+ * one that a script clicks may open nothing on an iPhone. watchPicks of
+ * files.js opens what is picked.
  *
  * It asks for no endings: iOS can't pick a file at all whose ending no app
  * of the device has told it of.

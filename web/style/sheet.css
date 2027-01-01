@@ -1,0 +1,301 @@
+/* A sheet over the page: at the foot of a small screen, else in the
+   middle. */
+.pane {
+  --page: var(--raised);
+  width: 100%;
+  max-width: 35rem;
+  max-height: 94vh;
+  max-height: 94dvh;
+  overscroll-behavior: contain;
+  margin: auto auto 0;
+  padding: 0;
+  border: 0;
+  border-radius: 16px 16px 0 0;
+  background: var(--raised);
+  color: var(--ink);
+}
+
+.pane:focus {
+  outline: 0;
+}
+
+/* Not every browser hands a variable on to a backdrop. */
+.pane::backdrop {
+  background: rgb(10 12 16 / 72%);
+}
+
+@media (prefers-color-scheme: light) {
+  .pane::backdrop {
+    background: rgb(20 24 31 / 45%);
+  }
+}
+
+.pane .panel {
+  padding: 20px 16px calc(18px + env(safe-area-inset-bottom));
+}
+
+/* Its head stays as the rest scrolls, with the way out of it. */
+.pane .grip {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  display: flex;
+  justify-content: flex-end;
+  height: 56px;
+  margin-bottom: -56px;
+  padding: 9px 16px 0;
+}
+
+.pane h2 {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  margin: -20px -16px 0;
+  padding: 20px calc(16px + 4rem) 8px 16px;
+  background: var(--raised);
+}
+
+/* A finger draws it down there. */
+@media (pointer: coarse) and (max-width: 63.99em) {
+  .pane .grip {
+    touch-action: none;
+  }
+
+  .pane .grip::before {
+    content: "";
+    position: absolute;
+    top: 7px;
+    left: 50%;
+    width: 36px;
+    height: 4px;
+    margin-left: -18px;
+    border-radius: 2px;
+    background: var(--idle);
+  }
+}
+
+/* The page behind it stays where it is. */
+@media (pointer: coarse) {
+  :root:has(.pane[open]) {
+    overflow: hidden;
+  }
+}
+
+.panel .lead {
+  margin: 6px 0 14px;
+  font-size: var(--t5);
+}
+
+.panel .btn {
+  width: 100%;
+  min-height: 52px;
+}
+
+.panel .done {
+  margin: 12px 0;
+}
+
+.panel .fine {
+  margin-top: 12px;
+}
+
+/* The forecast's: when the flight leaves, and whose forecast it is. */
+.windy .when {
+  display: flex;
+  /* Below each other where one hasn't room for its words. */
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 14px 0;
+}
+
+.windy .when > * {
+  flex: 1 1 8rem;
+  min-width: 0;
+}
+
+.windy .when > :last-child {
+  flex: 1.4 1 10.8rem;
+}
+
+.windy .when span {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--pale);
+  font-size: var(--t6);
+}
+
+.windy select,
+.typed select {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 10px;
+  border: 1px solid var(--outline);
+  border-radius: 12px;
+  background: var(--raised);
+}
+
+.windy .failed,
+.windy .of,
+.windy .note {
+  margin: 0 0 14px;
+  font-size: var(--t5);
+  line-height: 1.5;
+}
+
+.windy .given {
+  margin-bottom: 14px;
+  border: 0;
+}
+
+.windy .note,
+.windy .failed p:first-child {
+  display: flex;
+  gap: 2px;
+}
+
+.windy .note .dot,
+.windy .failed .dot {
+  margin-top: 0.5em;
+}
+
+.windy .failed {
+  margin-top: 10px;
+}
+
+.windy .failed p + p {
+  margin-top: 6px;
+}
+
+.pane .two {
+  display: flex;
+  gap: 10px;
+}
+
+.pane .two .btn {
+  flex: 1;
+}
+
+/* Whether each flight gets it by itself. */
+.always {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--rule);
+  cursor: pointer;
+}
+
+.always span {
+  flex: 1;
+}
+
+.always small {
+  display: block;
+  margin-top: 2px;
+  color: var(--pale);
+  font-size: var(--t6);
+  line-height: 1.4;
+}
+
+.always input {
+  flex: none;
+  width: 48px;
+  height: 28px;
+  margin: 0;
+  border: 1px solid var(--outline);
+  border-radius: 99px;
+  appearance: none;
+  background: var(--raised);
+  cursor: pointer;
+}
+
+.always input::before {
+  content: "";
+  display: block;
+  width: 20px;
+  height: 20px;
+  margin: 3px;
+  border-radius: 50%;
+  background: var(--pale);
+}
+
+.always input:checked {
+  border-color: transparent;
+  background: var(--blue);
+}
+
+.always input:checked::before {
+  margin-left: 23px;
+  background: #fff;
+}
+
+@media (forced-colors: active) {
+  .always input::before {
+    background: CanvasText;
+  }
+
+  .always input:checked {
+    border-color: Highlight;
+  }
+
+  .always input:checked::before {
+    background: Highlight;
+  }
+}
+
+/* What its parts are called, and what there is to pick from in them. */
+.pane h3 {
+  margin: 18px 0 8px;
+  color: var(--pale);
+  font-size: var(--t6);
+  font-weight: 400;
+}
+
+.panel .chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (min-width: 64em) {
+  .pane {
+    margin: auto;
+    border-radius: 16px;
+  }
+
+  .pane .panel {
+    padding: 24px;
+  }
+
+  .pane h2 {
+    margin: -24px -24px 0;
+    padding: 24px calc(24px + 4rem) 8px 24px;
+  }
+}
+
+@media (max-width: 17em) {
+  .windy select {
+    padding: 0 4px;
+  }
+
+  .panel .nb {
+    white-space: normal;
+  }
+
+  .pane .grip {
+    position: static;
+    height: auto;
+    margin: 0;
+  }
+
+  .pane .panel {
+    padding-top: 4px;
+  }
+
+  .pane h2 {
+    position: static;
+    margin: 0;
+    padding: 0;
+  }
+}

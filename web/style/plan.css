@@ -1,0 +1,178 @@
+/* The page of a plan: the drawing, what it doesn't say, and where each part
+   is on a big screen. */
+
+.hero {
+  position: relative;
+  margin-top: 12px;
+}
+
+/* What to compare below the drawing is to be seen above a phone's bar. */
+@media (max-width: 44.99em) {
+  .hero {
+    margin-top: 10px;
+  }
+}
+
+/* As wide as the drawing and as high as the reader's text: its size alone
+   says when the page is to be fitted anew. */
+.ruler {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 1rem;
+  visibility: hidden;
+}
+
+/* The box above says what is missing, so the drawing needn't. Its line stays
+   free for the place it reads out. */
+.plan .fd-unknown {
+  margin-top: -12px;
+}
+
+.plan .fd-unknown .fd-say {
+  display: none;
+}
+
+.reads {
+  margin: 0;
+}
+
+.reads:empty {
+  display: none;
+}
+
+.limits {
+  color: var(--dim);
+  font-size: var(--t6);
+  line-height: 1.38;
+}
+
+.terrain {
+  display: flex;
+  margin-top: 8px;
+  font-size: var(--t6);
+  line-height: 1.38;
+}
+
+@media (min-width: 45em) {
+  .hero {
+    margin-top: 20px;
+  }
+
+  .limits {
+    text-wrap: balance;
+  }
+}
+
+@media (min-width: 64em) {
+  /* The last row has what the right column is higher than the left one. */
+  .plan {
+    display: grid;
+    grid-template-rows: auto auto auto auto 1fr;
+    grid-template-columns: minmax(0, 1fr) var(--side);
+    column-gap: var(--gap);
+  }
+
+  .plan .hero {
+    grid-area: 2 / 1;
+  }
+
+  .plan .map {
+    grid-area: 3 / 1;
+  }
+
+  .plan .log {
+    grid-area: 4 / 1;
+  }
+
+  .plan .runways {
+    grid-area: 5 / 1;
+    align-self: start;
+  }
+
+  .plan .side {
+    grid-area: 2 / 2 / 6 / 3;
+    margin-top: 24px;
+  }
+
+  .head:has(.trip) ~ .hero,
+  .head:has(.trip) ~ .side {
+    margin-top: 16px;
+  }
+
+  .hero {
+    margin-top: 24px;
+  }
+
+  .side .btn {
+    width: 100%;
+    min-height: 56px;
+  }
+
+  .go .done {
+    margin-bottom: 8px;
+  }
+
+  .go .done ~ .btn {
+    min-height: 44px;
+  }
+
+  /* With its two lines a bit higher, it would move the cards. */
+  .go .quiet {
+    min-height: 48px;
+    margin-top: 8px;
+    padding-block: 4px;
+  }
+
+  /* For two lines, or the three of a departure that is past. */
+  .slot {
+    min-height: 54px;
+    margin-top: 10px;
+    color: var(--dim);
+    font-size: var(--t6);
+    line-height: 1.38;
+  }
+
+  .slot:empty {
+    display: none;
+  }
+
+  /* As high as with a second button, which comes with the first pick, or
+     the cards would move down by it. */
+  .side .go:not(:has(.btn ~ .btn)) + .slot {
+    min-height: 110px;
+  }
+
+  /* And two more for how a saved file is opened. */
+  @media (pointer: coarse) {
+    .slot {
+      min-height: 90px;
+    }
+
+    .side .go:not(:has(.btn ~ .btn)) + .slot {
+      min-height: 146px;
+    }
+  }
+}
+
+@media (min-width: 64em) and (max-width: 73.74em) {
+  /* What a button is about fits below its name in the narrower column. */
+  .side .btn.main {
+    padding-inline: 6px;
+  }
+}
+
+@media (min-width: 64em) and (max-height: 52em) {
+  .hero,
+  .plan .side {
+    margin-top: 10px;
+  }
+}
+
+@media (max-width: 17em) {
+  .limits a,
+  .limits .nb {
+    white-space: normal;
+  }
+}

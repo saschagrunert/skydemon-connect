@@ -1,0 +1,317 @@
+/* The colours, the sizes and the plain elements of the planner's page, whose
+   parts have a sheet each beside this one, in the order of index.html: a
+   later one wins. ../draw.css has the drawing, ../aircraft.css the aircraft
+   page.
+
+   Small screens come first: a phone, from 45em on an upright tablet, from
+   64em on two columns without a bar, from 85em on a wide PC. All widths are
+   in em, so that a reader's large text gets the page of a smaller screen.
+   The smaller ones are these, for all parts alike:
+   - 28em: an upright phone, 26.8em: one narrower than 430 px
+   - 24.3em: one narrower than 390 px, 23em: than 375 px
+   - 22em: one narrower than 360 px
+   - 19.99em: a larger text there, 17em: a very large one. */
+
+@font-face {
+  font-family: Inter;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../fonts/Inter-Regular.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: Inter;
+  font-weight: 700;
+  font-display: swap;
+  src: url("../fonts/Inter-Bold.woff2") format("woff2");
+}
+
+/* The colours: blue is the action, sky what is picked and the fuel, green
+   what was really done, amber what to look at, red what isn't enough. */
+:root {
+  color-scheme: dark;
+  --page: #1a1d24;
+  --ink: #fff;
+  --pale: #c6ccd7;
+  --dim: #aab2c0;
+  --outline: #8b95a6;
+  --idle: #5b6575;
+  --rule: #3a404c;
+  --card: #2a2e37;
+  --wb-in: #323741;
+  --raised: #20242b;
+  /* The hairline around a card, and what a button that isn't the one to press
+     is filled with. */
+  --hairline: rgb(255 255 255 / 7%);
+  --tonal: rgb(255 255 255 / 10%);
+  /* A switch and its picked part, alike on the page, a card and the bar. */
+  --seg: rgb(255 255 255 / 7%);
+  --tab: rgb(255 255 255 / 17%);
+  /* What to press, and nothing else. */
+  --blue: #0b76c4;
+  --blue-hover: #0a6ab0;
+  --blue-press: #08568a;
+  /* What is picked, and what else can be pressed. */
+  --sky: #55b4f2;
+  --picked: #17405c;
+  --green: #3fcf8e;
+  --amber: #ffc24a;
+  /* Not enough, or beyond a limit. */
+  --red: #ff6b70;
+  --danger: #c22c3c;
+  --lack: #4a2730;
+  /* What is to spare. */
+  --fine: #24513a;
+  --need: #3f3520;
+  --rest: #2f6c98;
+  --way: #9bd3f8;
+  --hover: rgb(255 255 255 / 5%);
+  --press: rgb(255 255 255 / 10%);
+  --focus: #fff;
+
+  /* What a weight is made of. */
+  --w1: #687284;
+  --w2: #7d8798;
+  --w3: #b5bdca;
+  --w4: #99a3b3;
+  --w5: #6e7889;
+
+  /* What a runway is made of. */
+  --tar: #3c4350;
+  --grass: #35513f;
+  --mown: #3b5a46;
+
+  /* Six sizes and two weights, in rem: they follow the reader's own size. */
+  --t1: 2.25rem;
+  --t2: 1.75rem;
+  --t3: 1.125rem;
+  --t4: 1rem;
+  --t5: 0.875rem;
+  --t6: 0.8125rem;
+  --pad: 16px;
+  /* Beside the notch of a phone on its side. */
+  --left: max(var(--pad), env(safe-area-inset-left));
+  --right: max(var(--pad), env(safe-area-inset-right));
+
+  /* As high as the bar at the foot is, and a little more. */
+  --bar: 4.5rem;
+
+  /* When a page that didn't start says so, see .stuck: a slow line needs a
+     third of that from the first sight of the page on. */
+  --late: 8s;
+}
+
+:root:has(.stuck.at-once) {
+  --late: 0s;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --page: #f2f4f7;
+    --ink: #12161c;
+    --pale: #3a4350;
+    --dim: #535d6d;
+    --outline: #7b8595;
+    --idle: #8b95a3;
+    --rule: #d9dee6;
+    --card: #fff;
+    --wb-in: #f2f4f7;
+    --raised: #fff;
+    --hairline: rgb(18 22 28 / 9%);
+    --tonal: rgb(24 48 88 / 9%);
+    --seg: #e3e7ed;
+    --tab: #fff;
+    --sky: #0e6cb0;
+    --picked: #d9ebf9;
+    --green: #177a45;
+    --amber: #a66000;
+    --red: #b3122e;
+    --danger: #b3122e;
+    --lack: #fbe3e6;
+    --fine: #bfe6cd;
+    --need: #fff1cc;
+    --rest: #5b92bb;
+    --way: #135f94;
+    --hover: rgb(20 24 31 / 4.5%);
+    --press: rgb(20 24 31 / 8%);
+    --focus: #12161c;
+    --w1: #878f9d;
+    --w2: #6b7584;
+    --w3: #3f4855;
+    --w4: #59626f;
+    --w5: #7d8694;
+    --tar: #858e9c;
+    --grass: #86ab8c;
+    --mown: #92b698;
+  }
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+html {
+  background: var(--page);
+  color: var(--ink);
+  font-family: Inter, system-ui, sans-serif;
+  line-height: 1.4;
+  /* What the keys focus stays clear of the bar at the foot. */
+  scroll-padding-bottom: var(--bar);
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  display: flex;
+  overflow-x: hidden;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+  /* No last line of a word alone. */
+  text-wrap: pretty;
+}
+
+button,
+input,
+select {
+  color: inherit;
+  font: inherit;
+}
+
+button {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+/* No wait for a second tap, which would zoom the page. */
+a,
+button,
+input,
+select,
+label {
+  touch-action: manipulation;
+}
+
+h1,
+h2,
+h3 {
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+h2 {
+  font-size: var(--t3);
+  letter-spacing: -0.01em;
+}
+
+ul {
+  padding: 0;
+  list-style: none;
+}
+
+small {
+  font-size: inherit;
+}
+
+:focus-visible,
+:where(.file):has(:focus-visible) {
+  border-radius: 8px;
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Only where the page starts, see focusTitle, and where it asks: nothing to
+   press. */
+h1:focus,
+.told.linked:focus {
+  outline: none;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* What is second has a phone's reader near enough, but not on the smallest,
+   whose lines it wouldn't fit. */
+@media (min-width: 23.01em) and (max-width: 44.99em) {
+  :root {
+    --t6: 0.875rem;
+  }
+
+  /* Figures beside each other, and what a button is about, have no room for
+     that. */
+  :root .nums .s,
+  :root .btn small,
+  :root .both,
+  :root .pw small,
+  :root .legs small {
+    font-size: 0.8125rem;
+  }
+}
+
+@media (min-width: 45em) {
+  :root {
+    --t1: 2.75rem;
+    --t3: 1.25rem;
+    --pad: 32px;
+  }
+}
+
+/* How wide the right column and each answer are, and what is between. */
+@media (min-width: 64em) {
+  :root {
+    --side: 16.75rem;
+    --gap: 28px;
+    --num: 9.25rem;
+  }
+}
+
+@media (min-width: 73.75em) {
+  :root {
+    --side: 18.75rem;
+    --gap: 32px;
+    --t1: 3.75rem;
+    --t2: 2.75rem;
+    --num: 11rem;
+  }
+}
+
+@media (min-width: 85em) {
+  :root {
+    --pad: 40px;
+    --side: 20.625rem;
+    --gap: 40px;
+  }
+}
+
+/* The two large sizes are smaller, the rest stays. */
+@media (max-width: 24.3em) {
+  :root {
+    --t1: 2rem;
+    --t2: 1.5rem;
+  }
+}
+
+@media (max-width: 22em) {
+  :root {
+    --t1: 1.75rem;
+    --t2: 1.25rem;
+  }
+}
+
+@media (max-width: 17em) {
+  :root {
+    --pad: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}

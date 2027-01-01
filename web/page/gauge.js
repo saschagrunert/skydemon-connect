@@ -11,7 +11,7 @@ import { h } from "./dom.js";
  * A part of a bar.
  *
  * @typedef {object} Segment
- * @property {string} class its colour, see style.css
+ * @property {string} class its colour, see style/cards.css
  * @property {number} size in what the bar is of
  */
 

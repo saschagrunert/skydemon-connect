@@ -54,6 +54,10 @@ const SWEEP =
 async function draw(page, url, name, { width, ...options }) {
   const real = await (await fetch(url)).text();
   const [app] = real.match(/app-[0-9a-f]+\//);
+  // The page's own, but that of the aircraft page.
+  const sheets = real
+    .match(/<link rel="stylesheet"[^>]*>/g)
+    .filter((link) => !link.includes("aircraft.css"));
   const [policy] = real.match(/<meta\s+http-equiv="Content-Security[^>]*>/);
   await page.route(url + "drawing.html", (route) =>
     route.fulfill({
@@ -61,8 +65,7 @@ async function draw(page, url, name, { width, ...options }) {
       body:
         `<!doctype html><html lang="en"><head><meta charset="utf-8">${policy}` +
         '<meta name="viewport" content="width=device-width">' +
-        `<title>Drawing</title><link rel="stylesheet" href="${app}style.css">` +
-        `<link rel="stylesheet" href="${app}draw.css"></head>` +
+        `<title>Drawing</title>${sheets.join("")}</head>` +
         '<body><div id="drawing"></div></body></html>',
     }),
   );
