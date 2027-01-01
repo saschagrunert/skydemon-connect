@@ -1,10 +1,11 @@
 // Command genairports makes the file of airports the planner's page reads,
 // see internal/webplan's airports.go, of OurAirports' airports.csv,
 // navaids.csv and runways.csv, which are in the public domain, from
-// github.com/davidmegginson/ourairports-data, and of openAIP's reporting points
-// and VORs, in the folder that fetchopenaip fills, if it did:
+// github.com/davidmegginson/ourairports-data, of openAIP's reporting points and
+// radio aids, in the folder that fetchopenaip fills, and of DFS's waypoints and
+// radio aids, in that of fetchdfs, if they did:
 //
-//	genairports <airports.csv> <navaids.csv> <runways.csv> <folder> <airports.txt>
+//	genairports <airports.csv> <navaids.csv> <runways.csv> <openaip> <dfs> <airports.txt>
 //
 // SkyDemon's files name none of a route's points, only where they are and
 // whether one is an airfield or a radio aid. Of each airfield in use it
@@ -15,9 +16,10 @@
 // are more hospital roofs than airfields. Of two in one place, the bigger one
 // stays. Lines left out are counted. A large or medium airport with an ICAO
 // code has a kind of its own, as it is likely to have METARs and TAFs: no list
-// here says which has. So has a VOR in service, see aids.go. Of a reporting
+// here says which has. So has a radio aid in service, see aids.go. Of a reporting
 // point it keeps the name, the position and the airfields it is for, see
-// points.go.
+// points.go, and of a waypoint of instrument flight the code and the position, see
+// dfs.go.
 package main
 
 import (
@@ -43,14 +45,16 @@ import (
 )
 
 const (
-	// args is the program's name, the three lists, the folder and the file.
-	args      = 6
+	// args is the program's name, the three lists, the two folders and the file.
+	args      = 7
 	exitUsage = 2
 	// maxList is far more than either list has: airports.csv is 13 MB.
 	maxList = 64 << 20
 	// decimals are those of a position in the file, in degrees: to 60 m,
 	// as an airfield is looked for miles around.
 	decimals = 3
+	// degreesBits are those a position is read with.
+	degreesBits = 64
 )
 
 var (
@@ -61,14 +65,16 @@ var (
 func main() {
 	if len(os.Args) != args {
 		_, _ = fmt.Fprintln(os.Stderr,
-			"usage: genairports <airports.csv> <navaids.csv> <runways.csv> <folder> <airports.txt>")
+			"usage: genairports <airports.csv> <navaids.csv> <runways.csv> <openaip> <dfs> "+
+				"<airports.txt>")
 
 		os.Exit(exitUsage)
 	}
 
 	made, err := run(&lists{
 		Airports: os.Args[1], Navaids: os.Args[2], Runways: os.Args[3], Points: os.Args[4],
-	}, os.Args[5], time.Now().UTC())
+		DFS: os.Args[5],
+	}, os.Args[6], time.Now().UTC())
 	if err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, "genairports:", err)
 
@@ -78,8 +84,9 @@ func main() {
 	_, _ = fmt.Fprintln(os.Stdout, made)
 }
 
-// lists are the paths of OurAirports', and the folder of openAIP's.
-type lists struct{ Airports, Navaids, Runways, Points string }
+// lists are the paths of OurAirports', and the folders of openAIP's and of
+// DFS's.
+type lists struct{ Airports, Navaids, Runways, Points, DFS string }
 
 // run writes out of the lists, downloaded on the day, whole or not at all,
 // and returns what to tell of it.
@@ -106,13 +113,17 @@ func run(from *lists, out string, day time.Time) (string, error) {
 		return "", err
 	}
 
+	radio, fixes, err := from.withMore(aids.kept, theirs.Aids)
+	if err != nil {
+		return "", err
+	}
+
 	withCourses(fields.kept, runways.kept)
 	withRunways(fields.kept, runways.kept)
 	slices.SortStableFunc(fields.kept, func(a, b place) int { return cmp.Compare(a.lat, b.lat) })
 
 	single := withoutTwins(fields.kept)
-	radio := withVORs(aids.kept, theirs.VORs)
-	kept := slices.Concat(single, radio, theirs.Points)
+	kept := slices.Concat(single, radio, theirs.Points, fixes)
 	heard := withRadio(kept[:len(single)], theirs.Airports)
 
 	err = fileio.Write(out, fileOf(kept, theirs.Sectors, day))
@@ -122,8 +133,8 @@ func run(from *lists, out string, day time.Time) (string, error) {
 
 	return fmt.Sprintf(
 		"genairports: %d airfields, %d of them likely to have METARs, and "+
-			"%d radio aids, %d of them VORs in service, of %s, %d lines left out; "+
-			"%d runways, %d left out; %s; "+
+			"%d radio aids, %d of them in service, of %s, %d lines left out; "+
+			"%d runways, %d left out; %s; %d IFR waypoints; "+
 			"airports.csv SHA-256 %x, navaids.csv SHA-256 %x, runways.csv SHA-256 %x",
 		len(single),
 		ofKind(kept, "M"),
@@ -134,6 +145,7 @@ func run(from *lists, out string, day time.Time) (string, error) {
 		len(runways.kept),
 		runways.skipped,
 		theirs.told(heard),
+		len(fixes),
 		fields.sum,
 		aids.sum,
 		runways.sum,
@@ -180,7 +192,8 @@ func fileOf(kept []place, sectors []string, day time.Time) []byte {
 type place struct {
 	// kind is as webplan's placeKind reads it: A for an airfield, M for one
 	// likely to have METARs, H for a heliport or water aerodrome, N for a
-	// VOR in service, V for another radio aid, R for a reporting point.
+	// radio aid in service, V for another one, R for a reporting point, I for a
+	// waypoint of instrument flight.
 	kind, code, name string
 	lat, lon         float64
 	// elevation is in feet, "" where not known, or not needed.
@@ -213,7 +226,7 @@ func (p *place) line() string {
 
 // degrees is a half of p's position as the file has it.
 func (p *place) degrees(v float64) string {
-	if p.kind == kindReporting {
+	if p.kind == kindReporting || p.kind == kindFix {
 		return strconv.FormatFloat(v, 'f', pointDecimals, 64)
 	}
 
@@ -378,7 +391,7 @@ func placeOf(r row, kind, code, name string) (place, bool) {
 
 	return place{
 		kind: kind, code: code, name: name, lat: lat, lon: lon, elevation: "", ident: "",
-		runways: "", country: "", rank: 0, isVOR: false,
+		runways: "", country: "", radio: "", rank: 0, isVOR: false,
 	}, latErr == nil && lonErr == nil && position.ValidLatLon(lat, lon) && codeRE.MatchString(code)
 }
 

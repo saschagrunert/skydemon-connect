@@ -150,6 +150,8 @@ WEB_EXAMPLE = internal/webplan/testdata/example
 # pages.yml fetches it before, with the repository's secret OPENAIP_API_KEY: in a
 # step of its own, so that nothing else sees the key, see fetchopenaip.
 OPENAIP_DIR := $(BUILD_DIR)/openaip
+# DFS's waypoints and radio aids of Germany, likewise, which need no key.
+DFS_DIR := $(BUILD_DIR)/dfs
 
 # OurAirports' lists of airfields, radio aids and runways, in the public
 # domain, which name the points of SkyDemon's routes on the planner's page, as
@@ -401,17 +403,21 @@ web-wasm: ## Build the Go part of the planner's page, build/planner.wasm
 web-openaip: ## Fetch openAIP's data for the planner's page into build/openaip (needs OPENAIP_API_KEY)
 	$(HOST_GO) run ./internal/webplan/fetchopenaip $(OPENAIP_DIR)
 
+.PHONY: web-dfs
+web-dfs: ## Fetch DFS's data for the planner's page into build/dfs
+	$(HOST_GO) run ./internal/webplan/fetchdfs $(DFS_DIR)
+
 .PHONY: web-airports
 web-airports: $(WEB_AIRPORTS) ## Make the airports of the planner's page, build/airports.txt (needs curl)
 
-$(WEB_AIRPORTS): $$(WEB_AIRPORTS_SOURCES) $(wildcard $(OPENAIP_DIR)/reporting-points.json)
+$(WEB_AIRPORTS): $$(WEB_AIRPORTS_SOURCES) $(wildcard $(OPENAIP_DIR)/reporting-points.json $(DFS_DIR)/waypoints.xml)
 	@command -v curl >/dev/null || { echo "ERROR: make web-airports needs curl" >&2; exit 1; }
 	@mkdir -p $(BUILD_DIR)
 	$(DOWNLOAD) -o $(OURAIRPORTS_AIRPORTS) "$(OURAIRPORTS_URL)/airports.csv"
 	$(DOWNLOAD) -o $(OURAIRPORTS_NAVAIDS) "$(OURAIRPORTS_URL)/navaids.csv"
 	$(DOWNLOAD) -o $(OURAIRPORTS_RUNWAYS) "$(OURAIRPORTS_URL)/runways.csv"
 	$(HOST_GO) run ./internal/webplan/genairports $(OURAIRPORTS_AIRPORTS) $(OURAIRPORTS_NAVAIDS) \
-		$(OURAIRPORTS_RUNWAYS) $(OPENAIP_DIR) $@
+		$(OURAIRPORTS_RUNWAYS) $(OPENAIP_DIR) $(DFS_DIR) $@
 
 .PHONY: web-airspace
 web-airspace: $(WEB_AIRSPACE)/N40E000.gz ## Make the airspace of the planner's page, build/airspace

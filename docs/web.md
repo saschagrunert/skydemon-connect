@@ -187,9 +187,10 @@ there on instead.
   [the one on the way](rules.md#the-web-planner), and of reporting points those
   for an airfield in the text first: `EDKB TAU E EDFE` is by the E of EDFE. What
   it read stands below the field.
-- It knows no airways, SIDs, STARs or waypoints of instrument flight. Each
-  word it doesn't know stands below the field, and is left out. The first and
-  the last place have to be known.
+- It knows no airways, SIDs or STARs. Of the waypoints of instrument flight it
+  knows those of Germany, e.g. `TAKOR`, and those in files you opened, e.g. a
+  GPX. Each word it doesn't know stands below the field, and is left out. The
+  first and the last place have to be known.
 
 **Check its airspace** in SkyDemon: [what the page knows of it](#airspace) is a
 hint. Two airfields alone are the straight line between them, and the real way
@@ -204,10 +205,10 @@ above, in still air.
 
 - **Add a point** by a code, e.g. `TAU`, by a name, e.g. `Siegerland`, or by a
   position, e.g. `503338N0071029E` or `50.5605, 7.1747`. It knows airfields,
-  radio aids and reporting points, and the points that files you opened have
-  names for. An airfield's code finds its reporting points, too, and `E EDFE`
-  its E alone. Each one found says how much longer the way gets, and goes in
-  where that is least.
+  radio aids, reporting points and the waypoints of instrument flight of Germany,
+  and the points that files you opened have names for. An airfield's code finds
+  its reporting points, too, and `E EDFE` its E alone. Each one found says how
+  much longer the way gets, and goes in where that is least.
 - Drag a point to another place by its grip, or with the mouse anywhere on it.
   A tap on the grip has ways up and down instead. The cross removes a point.
   The altitudes stay with the legs.
@@ -731,9 +732,9 @@ it, a line below the button has the browser. You have to be signed in to Charts.
 
 Airfields, radio aids and fixes go by their codes. Your reporting points, towns
 and own waypoints are positions there, without their names: tap one in Charts to
-keep it as a user waypoint with a name. So are an NDB and a closed VOR, unless a
-file from SkyDemon or a SimBrief plan you opened names them. Charts wants a code
-at both ends: the page says where one has none.
+keep it as a user waypoint with a name. So are NDBs outside Germany and closed
+VORs, unless a file from SkyDemon or a SimBrief plan you opened names them.
+Charts wants a code at both ends: the page says where one has none.
 
 ## Aircraft
 
@@ -863,10 +864,13 @@ exact rules are in [The web planner](rules.md#the-web-planner).
 
 Waypoints are called as in the files and SimBrief plans you
 [opened](#names-of-waypoints). Else the names of airfields and radio aids come
-from [OurAirports](https://ourairports.com), those of reporting points and new
-VORs, as the frequencies, from [openAIP](https://www.openaip.net), © openAIP,
-under
-[CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), and those of
+from [OurAirports](https://ourairports.com), those of reporting points and newer
+radio aids, as the frequencies, from [openAIP](https://www.openaip.net),
+© openAIP, under
+[CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), those of
+Germany's radio aids and waypoints of instrument flight from
+[DFS](https://aip.dfs.de/datasets/), © DFS Deutsche Flugsicherung GmbH, under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and those of
 towns from [GeoNames](https://www.geonames.org), © GeoNames, under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The wind, the
 clouds and the height of 0 °C are

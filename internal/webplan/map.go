@@ -212,9 +212,17 @@ func (p *Planner) mapFields(f *flight, shown *frame) []MapField {
 
 		field := p.airfield(point)
 		x, y := shown.spot(point.Lat, point.Lon)
-		out = append(out, MapField{
+		one := MapField{
 			X: x, Y: y, ID: field.ID, Coded: field.Coded, Courses: coursesOf(field.Runways),
-		})
+		}
+
+		// A route as text may end at a waypoint.
+		if !field.Coded {
+			known := p.pointOf(point)
+			one.ID, one.Coded = known.ID, known.Coded
+		}
+
+		out = append(out, one)
 	}
 
 	return out

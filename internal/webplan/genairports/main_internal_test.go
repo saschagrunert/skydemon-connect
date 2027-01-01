@@ -55,6 +55,7 @@ func made(t *testing.T, airports, navaids, runways, folder string) (string, stri
 	from := &lists{
 		Airports: filepath.Join(dir, "a.csv"), Navaids: filepath.Join(dir, "n.csv"),
 		Runways: filepath.Join(dir, "r.csv"), Points: folder,
+		DFS: filepath.Join(filepath.Dir(folder), "none"),
 	}
 	out := filepath.Join(dir, "o")
 
@@ -116,7 +117,7 @@ func TestRun(t *testing.T) {
 			testRunway("EDXD", "2000", "GRS", "1", "18,,,", "36,,,")+
 			testRunway("EDXH", "50", "CON", "0", "H1,,,", ",,,"),
 		// South of the radio aid, but not by as many digits as it has.
-		withAids(t, openaipFolder(
+		putAids(t, openaipFolder(
 			t,
 			testPoint("NOVEMBER 1", "7.12344,50.44996", "a")+","+
 				testPoint("Made Up Town", "7.1,50.6")+","+testPoint("", "7.1,50.6"),
@@ -151,10 +152,10 @@ S	Probe Information	123.450	0	10000	50.000 7.000,51.000 7.000,51.000 8.000,50.00
 	}
 
 	if !strings.HasPrefix(told, "genairports: 6 airfields, 1 of them likely to have METARs, "+
-		"and 1 radio aids, 1 of them VORs in service, of 2026-06-20, "+
+		"and 1 radio aids, 1 of them in service, of 2026-06-20, "+
 		"11 lines left out; 3 runways, 2 left out; "+
 		"2 reporting points, 2 airfields with frequencies and 1 sectors of the FIS, "+
-		"3 left out; airports.csv SHA-256 ") {
+		"3 left out; 0 IFR waypoints; airports.csv SHA-256 ") {
 		t.Errorf("told %s", told)
 	}
 

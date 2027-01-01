@@ -312,19 +312,22 @@ func (p *Planner) byPlace(point *flightplan.Point, kind PointKind) pointName {
 // namedPlace is the place read that a point of the kind is, nil for none. A
 // reporting point that SkyDemon has as Unknown, as in a route made elsewhere, is
 // a waypoint else, and has to be at the point itself: another waypoint may be
-// beside one.
+// beside one. And it has a waypoint of instrument flight as a reporting point,
+// see byIdent.
 func (p *Planner) namedPlace(point *flightplan.Point, kind PointKind) *place {
 	known := p.places.at(point.Lat, point.Lon, kind)
-	if known != nil || kind != PointWaypoint {
+
+	switch {
+	case known != nil:
 		return known
+	case kind == PointWaypoint:
+		known = p.places.at(point.Lat, point.Lon, PointReportingPoint)
+	case kind == PointReportingPoint:
+		known = p.places.at(point.Lat, point.Lon, PointWaypoint)
 	}
 
-	// As the Windows app has it with openAIP's.
-	const withinM = 100
-
-	known = p.places.at(point.Lat, point.Lon, PointReportingPoint)
 	if known == nil ||
-		position.DistanceM(point.Lat, point.Lon, known.Lat, known.Lon) > withinM {
+		position.DistanceM(point.Lat, point.Lon, known.Lat, known.Lon) > fixWithinM {
 		return nil
 	}
 
@@ -347,7 +350,7 @@ func (p *Planner) byTown(point *flightplan.Point, kind PointKind) pointName {
 // for a town and the pilot's own waypoint: that of a fix for IFR of SkyDemon's
 // own files, or what a SimBrief plan had there, but not where SkyDemon's file
 // has something else, unless the plan has a reporting point's number, which
-// SkyDemon's files don't.
+// SkyDemon's files don't. Without either it is that of the places read.
 func (p *Planner) fixAt(point *flightplan.Point) string {
 	kind := pointKind(point)
 	if point.IsOwn() || kind == PointAerodrome {
@@ -363,7 +366,7 @@ func (p *Planner) fixAt(point *flightplan.Point) string {
 
 	switch {
 	case said == nil:
-		return ""
+		return p.fixRead(point, kind, exported)
 	case ident.VFR(said.Ident):
 		return said.Ident
 	case !said.Fix, exported != nil && exported.Ident != said.Ident:
@@ -371,6 +374,18 @@ func (p *Planner) fixAt(point *flightplan.Point) string {
 	}
 
 	return said.Ident
+}
+
+// fixRead is the ident of the waypoint of instrument flight that a point of the
+// kind is by the places read, "" for none, and where SkyDemon's file has a name
+// for it.
+func (p *Planner) fixRead(point *flightplan.Point, kind PointKind, exported *NamedPoint) string {
+	known := p.namedPlace(point, kind)
+	if known == nil || !known.Fix || exported != nil {
+		return ""
+	}
+
+	return known.Code
 }
 
 // pointKind is what SkyDemon has a point as. One of a type not known is a

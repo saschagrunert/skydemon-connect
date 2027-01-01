@@ -28,6 +28,10 @@ func pastePlanner(tb testing.TB) *Planner {
 		"A\tZ850\tNowhere\t50.40000\t8.02000\t900\t",
 		"V\tSGB\tElsewhere\t51.45089\t7.80507\t\t",
 		"V\tSGB\tFar away\t-33.00000\t18.00000\t\t",
+		// A radio aid in service, and waypoints of instrument flight.
+		"N\tQQV\tServed\t50.50000\t7.50000\t\t",
+		"I\tQQQQA\t\t50.3000\t7.9000\t\t",
+		"I\tQQQQB\t\t50.1000\t8.3000\t\t",
 		"R\tE1\tECHO ONE\t50.60000\t7.60000\t\tEDKM",
 		// Each airfield has an E, and one has one that is called as an airway.
 		"R\tE\t\t50.76000\t7.30000\t\tEDKB",
@@ -172,6 +176,92 @@ func TestRouteTextNearest(t *testing.T) {
 	if position.DistanceM(sgb.Lat, sgb.Lon, 50.45089, 7.80507) > 10 || sgb.NM != 31 ||
 		field.Name != "Not so near" || got.NM < 73.8 || got.NM > 90 {
 		t.Errorf("%+v, %+v, %v NM", sgb, field, got.NM)
+	}
+}
+
+// The waypoints of instrument flight are those of files opened, now or before.
+func TestRouteTextOfFiles(t *testing.T) {
+	t.Parallel()
+
+	p := pastePlanner(t)
+
+	_, err := p.remember(Names{Names: []NamedPoint{{
+		Lat: 50.3, Lon: 7.9, Ident: "QQQQQ", Name: "", Kind: "", From: NameGPX, Fix: true,
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for text, want := range map[string]string{
+		"EDKB DCT QQQQQ DCT EDFE": "EDKB QQQQQ EDFE",
+		"EDKB DCT SGB DCT QQQQQ":  "EDKB SGB QQQQQ",
+	} {
+		got, err := p.routeText(RouteTextArg{Text: text})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if said := saidText(&got); said != want {
+			t.Errorf("%q: %q, not %q", text, said, want)
+		}
+	}
+}
+
+// Radio aids in service and waypoints of instrument flight go to Navigraph Charts
+// by their names, as they came.
+func TestPasteOfFixes(t *testing.T) {
+	t.Parallel()
+
+	const text = "EDKB DCT QQV DCT QQQQA DCT EDKM DCT QQQQB"
+
+	p := pastePlanner(t)
+
+	made, data, err := p.paste(PasteArg{Text: text, Aircraft: p.listing().Aircraft[0].ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = p.open(OpenArg{Name: made.Name}, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	flights := p.listing().Flights
+
+	got, err := p.chartsRoute(GroundArg{Flight: flights[len(flights)-1].ID, Picks: Picks{}})
+	if err != nil || routeIn(t, got.URL) != text || !got.Coded {
+		t.Errorf("%+v, %v", got, err)
+	}
+
+	// The map names the waypoint at its end, too.
+	drawn, err := p.mapOf(MapArg{Flight: flights[len(flights)-1].ID, Aspect: 1})
+	if err != nil || drawn.Fields[1].ID != "QQQQB" || !drawn.Fields[1].Coded {
+		t.Errorf("%+v, %v", drawn.Fields, err)
+	}
+}
+
+// A point is a waypoint of instrument flight only right at it, also one that
+// SkyDemon has as a reporting point.
+func TestPlacesFix(t *testing.T) {
+	t.Parallel()
+
+	p := pastePlanner(t)
+
+	for name, tc := range map[string]struct {
+		lat  float64
+		kind PointKind
+		want PointKind
+		id   string
+	}{
+		"at it":              {50.3005, PointWaypoint, PointWaypoint, "QQQQA"},
+		"a reporting point":  {50.3005, PointReportingPoint, PointWaypoint, "QQQQA"},
+		"beside it":          {50.302, PointWaypoint, PointWaypoint, ""},
+		"a town right there": {50.3005, PointTown, PointTown, ""},
+	} {
+		got := p.pointOf(filePoint(tc.lat, 7.9, tc.kind))
+		if got.ID != tc.id || got.Kind != tc.want {
+			t.Errorf("%s: %+v", name, got)
+		}
 	}
 }
 

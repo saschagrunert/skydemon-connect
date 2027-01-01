@@ -107,6 +107,19 @@ jobs:
         env:
           BEFORE: ${{ steps.openaip.outputs.cache-matched-key }}
           OPENAIP_API_KEY: ${{ secrets.OPENAIP_API_KEY }}
+      # DFS's, likewise, which needs no key.
+      - id: dfs
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/dfs
+          key: dfs-${{ hashFiles('internal/webplan/fetchdfs/*.go') }}-${{ steps.day.outputs.day }}
+          restore-keys: dfs-${{ hashFiles('internal/webplan/fetchdfs/*.go') }}-
+      - id: fetch-dfs
+        if: steps.dfs.outputs.cache-hit != 'true'
+        run: tools/ci/fetch.sh web-dfs build/dfs
+        env:
+          BEFORE: ${{ steps.dfs.outputs.cache-matched-key }}
+          LIMIT: 5m
       # No cache of anything built, as in ci's bundle: what is built is for
       # people to run. The page tried is the build published, but with the
       # example's airfields over the day's, see the Makefile: the lists of the
@@ -120,6 +133,11 @@ jobs:
         with:
           path: build/openaip
           key: ${{ steps.openaip.outputs.cache-primary-key }}
+      - if: steps.fetch-dfs.outputs.fetched == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/dfs
+          key: ${{ steps.dfs.outputs.cache-primary-key }}
       - id: keep
         run: tools/ci/page.sh keep "$PAGE" build/web
       # Three days rather than one, for a deployment run again.

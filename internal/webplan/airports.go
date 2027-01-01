@@ -41,17 +41,21 @@ const (
 
 // kindSmall is an airfield without runways in the file, a heliport or a
 // water aerodrome, see place.Small, and kindReports one that is likely to have
-// METARs and TAFs, see place.Reports. kindServed is a VOR in service, see
-// place.Served.
+// METARs and TAFs, see place.Reports. kindServed is a radio aid in service, see
+// place.Served, and kindFix a waypoint of instrument flight, see place.Fix.
+// kindExample is the example's own.
 const (
 	kindSmall   = "H"
 	kindReports = "M"
 	kindServed  = "N"
+	kindFix     = "I"
+	kindExample = "W"
 )
 
 // placeKind is the kind of a place in the file. The page's own, see
-// genairports, has airfields, radio aids and reporting points; the example's has
-// a waypoint too, which SkyDemon's files give no name of.
+// genairports, has airfields, radio aids, reporting points and waypoints of
+// instrument flight; the example's has a waypoint of its own, which SkyDemon's
+// files give no name of.
 func placeKind(s string) (PointKind, bool) {
 	switch s {
 	case "A", kindSmall, kindReports:
@@ -60,7 +64,7 @@ func placeKind(s string) (PointKind, bool) {
 		return PointRadioAid, true
 	case "R":
 		return PointReportingPoint, true
-	case "W":
+	case kindFix, kindExample:
 		return PointWaypoint, true
 	}
 
@@ -77,15 +81,17 @@ const (
 	airfieldWithinM  float64 = 2 * position.MetersPerNM
 	pointWithinM     float64 = position.MetersPerNM / 2
 	reportingWithinM float64 = position.MetersPerNM / 5
-	smallFartherM    float64 = position.MetersPerNM / 2
+	// fixWithinM is as the Windows app has it with openAIP's.
+	fixWithinM    float64 = 100
+	smallFartherM float64 = position.MetersPerNM / 2
 )
 
 // places are those of a file of airports, by latitude, the southernmost
 // first.
 type places struct {
 	All []place
-	// Example is that they are the example's own, which has a waypoint, too, see
-	// placeKind: what it names, no other page knows.
+	// Example is that they are the example's own, see placeKind: what it names, no
+	// other page knows.
 	Example bool
 	// FIS are the sectors of the flight information services.
 	FIS []fisSector
@@ -122,10 +128,6 @@ func readPlaces(data []byte) (*places, error) {
 		}
 	}
 
-	out.Example = slices.ContainsFunc(out.All, func(one place) bool {
-		return one.Kind == PointWaypoint
-	})
-
 	return out, nil
 }
 
@@ -140,6 +142,7 @@ func (a *places) add(line string) bool {
 
 	one, ok := placeOf(line)
 	a.All = append(a.All, one)
+	a.Example = a.Example || strings.HasPrefix(line, kindExample+"\t")
 
 	return ok
 }
@@ -164,6 +167,7 @@ func placeOf(line string) (place, bool) {
 		Small:       fields[placeKindAt] == kindSmall,
 		Reports:     fields[placeKindAt] == kindReports,
 		Served:      fields[placeKindAt] == kindServed,
+		Fix:         fields[placeKindAt] == kindFix,
 		Code:        fields[placeCodeAt],
 		Name:        fields[placeNameAt],
 		Lat:         lat,
@@ -226,7 +230,7 @@ func (a *places) at(lat, lon float64, kind PointKind) *place {
 			away += smallFartherM
 		}
 
-		if away <= within {
+		if away <= within && (!one.Fix || away <= fixWithinM) {
 			nearest, within = one, away
 		}
 	}

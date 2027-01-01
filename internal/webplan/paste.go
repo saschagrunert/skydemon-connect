@@ -15,10 +15,10 @@ import (
 
 // A route as text is what a pilot types, EDKB EDFE, or pastes of another program,
 // as Navigraph Charts has it or a flight plan: EDKB DCT 503338N0071029E DCT EDFE.
-// It becomes a file for open, see quickMade, by the points the page knows: airfields, radio aids,
-// reporting points and positions. It has neither airways nor the waypoints of
-// instrument flight, and tells which words it didn't know, as nobody would see
-// a point left out.
+// It becomes a file for open, see quickMade, by the points the page knows:
+// airfields, radio aids, reporting points and positions. It has no airways, and
+// of the waypoints of instrument flight those of Germany and of files opened, and
+// tells which words it didn't know, as nobody would see a point left out.
 
 // markPastedRoute is behind the root's end of a pasted route, see markRE.
 const markPastedRoute = "\n<!-- SkyDemonConnect: pasted route -->"

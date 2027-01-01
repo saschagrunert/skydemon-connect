@@ -43,7 +43,7 @@ type openaipItem struct {
 	ICAO        string           `json:"icaoCode"`
 	Other       string           `json:"altIdentifier"`
 	Frequencies []jsontext.Value `json:"frequencies"`
-	// Ident and Type are a radio aid's, see vorsOf.
+	// Ident and Type are a radio aid's, see aidsOf.
 	Ident    string `json:"identifier"`
 	Type     int    `json:"type"`
 	Geometry struct {
@@ -75,7 +75,7 @@ func (i *openaipItem) code() string {
 type openaip struct {
 	Points   []place
 	Airports []openaipItem
-	VORs     []place
+	Aids     radioAids
 	// Sectors are the lines of the FIS.
 	Sectors []string
 	// Left is how many points and sectors were left out.
@@ -92,7 +92,13 @@ func (o *openaip) told(radios int) string {
 func openaipOf(folder string) (*openaip, error) {
 	points, left, err := itemsOf[openaipItem](filepath.Join(folder, "reporting-points.json"))
 	if errors.Is(err, fs.ErrNotExist) {
-		return &openaip{Points: nil, Airports: nil, VORs: nil, Sectors: nil, Left: 0}, nil
+		return &openaip{
+			Points:   nil,
+			Airports: nil,
+			Aids:     radioAids{VORs: nil, NDBs: nil},
+			Sectors:  nil,
+			Left:     0,
+		}, nil
 	}
 
 	if err != nil {
@@ -109,7 +115,7 @@ func openaipOf(folder string) (*openaip, error) {
 		return nil, err
 	}
 
-	vors, err := vorsOf(folder)
+	aids, err := aidsOf(folder)
 	if err != nil {
 		return nil, err
 	}
@@ -122,7 +128,7 @@ func openaipOf(folder string) (*openaip, error) {
 	return &openaip{
 		Points:   kept,
 		Airports: airports,
-		VORs:     vors,
+		Aids:     aids,
 		Sectors:  sectors,
 		Left:     left + others + without,
 	}, nil
