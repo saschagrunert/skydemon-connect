@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { browserTest } from "./browsers.js";
 import { dateIs } from "./date.js";
+import { faults } from "./measures.js";
 import { EasyVFR, SOME, briefing, notam, refused } from "./notams.js";
 import { PC, PHONE, goTo, open, settled, tap, textOf } from "./pilot.js";
 import { DAY, FAILED, HOUR, NOW, THERE } from "./skies.js";
@@ -99,7 +100,7 @@ notamTest(
     );
     assert.match(
       await textOf(part(page)),
-      /Within 5 NM of the route, as of 13:40Z\. The simulator doesn't know them\. All on the map © EasyVFR · NOTAMbriefing\.com · DYNAM Data API/,
+      /Within 5 NM of the route, as of 13:40Z\. The simulator doesn't know them\. All on the map © EasyVFR · NOTAMbriefing\.com · DYNAM Data API · data from/,
     );
     // What is opened stays so as the page is drawn again.
     await page.evaluate(() =>
@@ -356,6 +357,46 @@ notamTest(
       await textOf(group(page, "EDFE").locator("li")),
       /^May be closed A2\/26 Hours of service: closed\./,
     );
+  },
+);
+
+notamTest(
+  "no text that comes with them makes the page wider than a phone",
+  { ...PHONE, wrong: FAILED },
+  async ({ page, easy }) => {
+    const long = "X".repeat(90);
+    const fits = async (what) => {
+      for (const width of [195, 360, 390]) {
+        await page.setViewportSize({ width, height: 740 });
+        await settled(page);
+        const wrong = await faults(page, { touch: true });
+        assert.deepEqual(wrong, [], `${what} at ${width} px`);
+      }
+    };
+    const openAll = () =>
+      part(page).evaluate((all) => {
+        for (const details of all.querySelectorAll("details")) {
+          details.open = true;
+        }
+      });
+    await getAll(page);
+    await openAll();
+    await fits("what it sends most");
+    const places = Array.from({ length: 30 }, () => "EDDZ").join(" ");
+    const limits = { low: { value: 20, unit: 6 }, high: long };
+    const all = [
+      notam(long, `EDKB ${long}`, long, { itemD: long, ...limits }),
+      notam("A1/26", places, "x"),
+    ];
+    easy.brief = () => briefing(all, { credit: long });
+    await again(page);
+    await part(page).locator(".fine a").getByText(long).waitFor();
+    await openAll();
+    await fits("one long word in each");
+    easy.brief = () => refused(400, long);
+    await again(page);
+    await failed(page).getByText("didn't send any").waitFor();
+    await fits("a refusal");
   },
 );
 

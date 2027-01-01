@@ -1,7 +1,13 @@
 /* The NOTAMs of a flight, by the airfield or the way they are of. */
 
+/* What it says is as long as EasyVFR has it, and no wider than a phone. */
 .notams {
   margin-top: 32px;
+  overflow-wrap: anywhere;
+}
+
+.notams :is(a, .nb) {
+  white-space: normal;
 }
 
 .notams:empty {
@@ -120,7 +126,6 @@
 .group .text {
   margin-top: 2px;
   font-size: var(--t5);
-  overflow-wrap: anywhere;
   white-space: pre-line;
 }
 
