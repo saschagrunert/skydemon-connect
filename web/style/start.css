@@ -215,11 +215,49 @@
   font-size: 1rem;
 }
 
+/* The same of a pasted route: a text of a line or more, and the button. */
+.quick.paste {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+}
+
+.quick textarea {
+  /* As tall as its text where the browser can, else by its rows. */
+  field-sizing: content;
+  display: block;
+  width: 100%;
+  min-height: 52px;
+  max-height: 172px;
+  padding: 13px 8px;
+  border: 1px solid var(--outline);
+  border-radius: 12px;
+  background: var(--raised);
+  font: inherit;
+  line-height: 24px;
+  resize: none;
+}
+
+.quick textarea::placeholder {
+  color: var(--dim);
+}
+
+.quick textarea[aria-invalid="true"] {
+  border-color: var(--amber);
+}
+
+.paste .is {
+  grid-column: 1 / -1;
+}
+
 /* A narrow phone, or a large text on one: the button beside them would leave
    the two codes no room, so it stands below them and what is said of them. */
 @media (max-width: 22em) {
   .quick {
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+
+  .quick.paste {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .quick .btn {

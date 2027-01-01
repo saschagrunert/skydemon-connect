@@ -6,21 +6,12 @@
  * way: that stands here, and as a note with the flight, see Route.direct.
  */
 
-/** @import { Aircraft, QuickEnds } from "../planner.d.ts" */
-/** @import { App, Notice } from "./types.d.ts" */
+/** @import { QuickEnds } from "../planner.d.ts" */
+/** @import { App } from "./types.d.ts" */
 
-import { isSameCraft } from "./carry.js";
-import { fill, find, h, refill } from "./dom.js";
-import { settleTaps } from "./frame.js";
-import { areKept, noteMade } from "./last.js";
-import { keptLast } from "./lastkept.js";
-import { LoadError } from "./load.js";
+import { find, h, refill } from "./dom.js";
+import { goToMade, hasCraft, openMade, writeCraft } from "./made.js";
 import { dot } from "./parts.js";
-import { flightOf } from "./picks.js";
-import { CallError } from "./planner.js";
-import { sourceOf } from "./session.js";
-import { endImport } from "./simbrief.js";
-import { storedAircraft } from "./store.js";
 
 /** @typedef {"from" | "to"} End */
 
@@ -37,8 +28,6 @@ const SHORTEST = 3;
 const quick = {
   from: "",
   to: "",
-  /** Aircraft.id, "" for the one flown last. */
-  aircraft: "",
   /** What is wrong with a field, "" for nothing. */
   wrong: { from: "", to: "" },
   /** The airfields of the codes, null while nobody knows them. */
@@ -48,8 +37,6 @@ const quick = {
   isBusy: false,
 };
 
-/** How many aircraft the browser has stored, null until that is known. */
-let stored = /** @type {number | null} */ (null);
 /** The form, once made: it stays, as a finger may be in it. */
 let form = /** @type {HTMLFormElement | null} */ (null);
 
@@ -59,17 +46,7 @@ let form = /** @type {HTMLFormElement | null} */ (null);
  * @param {App} app
  */
 export function quickPart(app) {
-  if (stored === null) {
-    stored = 0;
-    void storedAircraft().then((all) => {
-      stored = all.length;
-      if (stored > 0 && app.state.page === "start") {
-        app.drawLate();
-      }
-    });
-  }
-  const has = app.isOwn ? app.state.list.aircraft.length : stored;
-  if (has === 0) {
+  if (!hasCraft(app)) {
     return null;
   }
   form ??= made(app);
@@ -159,45 +136,7 @@ function write(app, form) {
     refill(place, wrong || (quick.ends?.[end]?.name ?? null));
   }
   form.classList.toggle("touched", quick.isUsed);
-  const crafts = app.isOwn ? app.state.list.aircraft : [];
-  const picked = craftOf(crafts);
-  const place = find(".in", form);
-  // Not while the list is open, which would close it.
-  if (place.contains(document.activeElement)) {
-    return;
-  }
-  fill(
-    place,
-    crafts.length > 1
-      ? h(
-          "label",
-          { class: "with" },
-          "In",
-          h(
-            "span",
-            { class: "pick" },
-            h(
-              "select",
-              {
-                "data-do": "quick-aircraft",
-                /** @param {Event} event */
-                onchange: ({ target }) => {
-                  const { value } = /** @type {HTMLSelectElement} */ (target);
-                  quick.aircraft = value;
-                },
-              },
-              crafts.map((craft) =>
-                h(
-                  "option",
-                  { value: craft.id, selected: craft === picked },
-                  craft.registration || craft.name,
-                ),
-              ),
-            ),
-          ),
-        )
-      : picked && ["In ", picked.registration || picked.name],
-  );
+  writeCraft(app, find(".in", form), "quick-aircraft");
 }
 
 /**
@@ -211,22 +150,6 @@ const fieldOf = (form, end) =>
 function fieldsOf({ currentTarget }) {
   const form = /** @type {HTMLFormElement} */ (currentTarget);
   return { from: fieldOf(form, "from"), to: fieldOf(form, "to") };
-}
-
-/**
- * The aircraft picked, else the one of the flight used last, else the first,
- * null without any.
- *
- * @param {Aircraft[]} crafts
- */
-function craftOf(crafts) {
-  const last = keptLast()?.[0]?.flights[0]?.routes[0];
-  return (
-    crafts.find(({ id }) => id === quick.aircraft) ??
-    crafts.find((craft) => last && isSameCraft(craft, last)) ??
-    crafts[0] ??
-    null
-  );
 }
 
 /**
@@ -317,45 +240,24 @@ async function fly(app) {
   if (quick.isBusy) {
     return;
   }
-  settleTaps();
   quick.isBusy = true;
-  const busy = "Planning the quick flight";
-  app.state.notice = null;
-  app.wait(busy);
-  app.draw();
-  /** @type {Notice | null} */
-  let notice = null;
-  let flight = "";
-  try {
-    flight = await open(app);
-  } catch (error) {
-    if (error instanceof CallError && error.problem.code === "bad-call") {
+  const isThere = await goToMade(app, {
+    busy: "Planning the quick flight",
+    open: () => open(app),
+    onBadCall: () => {
       quick.wrong.to = "Too near for a flight";
-    } else if (error instanceof CallError) {
-      notice = notMade(error);
-    } else if (app.planner && error instanceof LoadError) {
-      notice = app.nameless(error);
-    } else {
-      // Of the Go part itself app.js says so.
-      notice = app.state.notice;
-    }
-  }
+    },
+    failed: "The quick flight couldn't be planned.",
+  });
   quick.isBusy = false;
-  if (app.state.busy === busy) {
-    app.wait("");
-  }
-  if (flight && app.state.page === "start") {
-    endImport();
+  if (isThere) {
     Object.assign(quick, { from: "", to: "", ends: null, isUsed: false });
-    app.go("plan", { flight });
-  } else if (notice) {
-    app.tell(notice);
-  } else {
-    app.draw();
-    const wrong = ENDS.find(({ end }) => quick.wrong[end] !== "");
-    if (form && wrong) {
-      fieldOf(form, wrong.end).focus();
-    }
+    return;
+  }
+  app.draw();
+  const wrong = ENDS.find(({ end }) => quick.wrong[end] !== "");
+  if (form && wrong) {
+    fieldOf(form, wrong.end).focus();
   }
 }
 
@@ -367,54 +269,5 @@ async function fly(app) {
 async function open(app) {
   const planner = await look(app);
   const { from, to, ends } = quick;
-  const craft = craftOf(app.state.list.aircraft);
-  if (!check(ends) || !craft) {
-    return "";
-  }
-  const arg = { from, to, aircraft: craft.id };
-  let made = planner.make("quick", arg);
-  if (made.answer.terrain.length > 0) {
-    // Its altitude goes by the ground, but doesn't wait for that for long.
-    await app.loadGround(made.answer.terrain);
-    made = planner.make("quick", arg);
-  }
-  const { opened, wrong } = await app.open(
-    [sourceOf(made.answer.name, made.bytes)],
-    () => {},
-    areKept,
-  );
-  noteMade(opened.map(({ file }) => file.id));
-  const [file] = opened;
-  const flight = flightOf(app.state.list, file?.file.flights[0] ?? "");
-  if (!flight) {
-    throw new CallError(
-      wrong[0]?.problem ?? {
-        ...{ code: "internal", detail: "not open", file: "", max: null },
-      },
-    );
-  }
-  // As asked for, whatever was picked when it was open before. Beside the
-  // pilot's own route it isn't the planned one.
-  const route = flight.routes.find((one) => one.file === file.file.id);
-  const { planned } = flight;
-  app.flightState(flight.id).picks = {
-    ...(route && route.id !== planned.route && { route: route.id }),
-    ...(route?.aircraft.id &&
-      route.aircraft.id !== planned.aircraft && {
-        aircraft: route.aircraft.id,
-      }),
-  };
-  return flight.id;
+  return check(ends) ? openMade(app, planner, "quick", { from, to }) : "";
 }
-
-/**
- * Why there is none.
- *
- * @param {CallError} error
- * @returns {Notice}
- */
-const notMade = (error) => ({
-  lines: ["The quick flight couldn't be planned."],
-  more: `That is a mistake of this page (${String(error)}).`,
-  ways: [],
-});

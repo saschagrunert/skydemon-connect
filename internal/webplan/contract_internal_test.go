@@ -83,6 +83,8 @@ func contractTypes() map[string]reflect.Type {
 		reflect.TypeFor[SendArg](), reflect.TypeFor[SentFlight](),
 		reflect.TypeFor[QuickEndsArg](), reflect.TypeFor[QuickEnds](),
 		reflect.TypeFor[QuickArg](), reflect.TypeFor[QuickFile](),
+		reflect.TypeFor[RouteTextArg](), reflect.TypeFor[RouteText](),
+		reflect.TypeFor[PasteArg](),
 		reflect.TypeFor[RerouteArg](), reflect.TypeFor[RerouteFile](),
 		reflect.TypeFor[RoutePoint](), reflect.TypeFor[Sketch](),
 		reflect.TypeFor[FindPointsArg](), reflect.TypeFor[FoundPoints](),

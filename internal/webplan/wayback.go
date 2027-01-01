@@ -44,12 +44,14 @@ const (
 	markAlternate = "alternate"
 	markDirect    = "direct"
 	markChanged   = "changed"
+	markPasted    = "pasted"
 )
 
-// markRE is what tells a way back, a direct line or a changed route this page
-// made, behind the root's end: SkyDemon never gets it, see unmarked.
+// markRE is what tells a way back, a direct line, a changed or a pasted route this
+// page made, behind the root's end: SkyDemon never gets it, see unmarked.
 var markRE = regexp.MustCompile(
-	`^\s*<!-- SkyDemonConnect: (?:way back((?: [a-z]+)*)|(direct line)|changed route) -->`)
+	`^\s*<!-- SkyDemonConnect: (?:way back((?: [a-z]+)*)|(direct line)|(changed route)|pasted route) -->`,
+)
 
 // back is what is told of a way back the page made, nil for any other route.
 type back struct{ Words []string }
@@ -60,9 +62,25 @@ func (b *back) has(word string) bool { return b != nil && slices.Contains(b.Word
 type mark struct {
 	// Back is what is told of a way back, nil for any other route.
 	Back *back
-	// Direct is whether it is a direct line, see quick, and Changed whether it is
-	// a route changed here, see reroute: also the way back of one.
-	Direct, Changed bool
+	// Direct is whether it is a direct line, see quick, Changed whether it is a
+	// route changed here, see reroute, and Pasted whether it is made of a text, see
+	// paste: also the way back of one.
+	Direct, Changed, Pasted bool
+}
+
+// way is what m says of a route in a way back's mark, and alone as text, "" for
+// one of the pilot's own.
+func (m *mark) way() (string, string) {
+	switch {
+	case m.Direct:
+		return markDirect, markDirectLine
+	case m.Changed:
+		return markChanged, markChangedRoute
+	case m.Pasted:
+		return markPasted, markPastedRoute
+	}
+
+	return "", ""
 }
 
 // readMark reads d's mark, and where it ends.
@@ -74,14 +92,19 @@ func (d *document) readMark() (mark, int) {
 
 	end := d.root.To + len(found[0])
 	if found[1] == nil {
-		isDirect := found[2] != nil
+		isDirect, isChanged := found[2] != nil, found[3] != nil
 
-		return mark{Back: nil, Direct: isDirect, Changed: !isDirect}, end
+		return mark{
+			Back: nil, Direct: isDirect, Changed: isChanged, Pasted: !isDirect && !isChanged,
+		}, end
 	}
 
 	b := &back{Words: strings.Fields(string(found[1]))}
 
-	return mark{Back: b, Direct: b.has(markDirect), Changed: b.has(markChanged)}, end
+	return mark{
+		Back: b, Direct: b.has(markDirect), Changed: b.has(markChanged),
+		Pasted: b.has(markPasted),
+	}, end
 }
 
 // marked is data, a .flightplan, with text as its mark, in the place of one it
@@ -218,12 +241,8 @@ func (k *pick) reversed(off time.Time, lineFt int) ([]byte, error) {
 func (k *pick) markOf(moved string, hasAlternate bool) string {
 	var words []string
 
-	if k.Route.File.Direct {
-		words = append(words, markDirect)
-	}
-
-	if k.Route.File.Changed {
-		words = append(words, markChanged)
+	if way, _ := k.Route.File.way(); way != "" {
+		words = append(words, way)
 	}
 
 	if moved != "" {

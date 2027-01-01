@@ -1,0 +1,248 @@
+package webplan
+
+import (
+	"cmp"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/saschagrunert/skydemon-connect/internal/position"
+)
+
+// pastePlanner has the example's airports, a few made-up ones more, and the
+// example's two aircraft.
+func pastePlanner(tb testing.TB) *Planner {
+	tb.Helper()
+
+	p := quickPlanner(tb)
+
+	data, err := os.ReadFile(exampleDir + "airports.txt")
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	lines := append(strings.Split(strings.TrimSpace(string(data)), "\n"),
+		// As an airway, and of a code that is elsewhere, too.
+		"A\tZ850\tNowhere\t50.40000\t8.02000\t900\t",
+		"V\tSGB\tElsewhere\t51.45089\t7.80507\t\t",
+		"V\tSGB\tFar away\t-33.00000\t18.00000\t\t",
+		"R\tE1\tECHO ONE\t50.60000\t7.60000\t\t",
+		"A\tEDKM\tSankt Märgen (Süd)\t50.60000\t7.80000\t197\t",
+		"H\tEDXH\tSiegen Hospital\t50.45000\t8.02000\t900\t",
+		"A\tEDXH\tNot so near\t50.20000\t8.22000\t900\t",
+	)
+	// From south to north, as the file is.
+	slices.SortStableFunc(lines[1:], func(a, b string) int {
+		return cmp.Compare(latOf(tb, a), latOf(tb, b))
+	})
+
+	_, err = p.airports(None{}, []byte(strings.Join(lines, "\n")+"\n"))
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	return p
+}
+
+func latOf(tb testing.TB, line string) float64 {
+	tb.Helper()
+
+	lat, err := strconv.ParseFloat(strings.Split(line, "\t")[3], 64)
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	return lat
+}
+
+func TestRouteText(t *testing.T) {
+	t.Parallel()
+
+	p := pastePlanner(t)
+
+	for text, want := range map[string]string{
+		// As Navigraph Charts has it, as its own text, and as a flight plan.
+		"EDKB SGB EDFE":                           "EDKB SGB EDFE",
+		"EDKB DCT 503338N0071029E DCT EDFE":       "EDKB 503338N0071029E EDFE",
+		"EDKB/29 SGB EDFE/08":                     "EDKB SGB EDFE",
+		" edkb  dct\n5033N00710E\tedfe. ":         "EDKB 5033N00710E EDFE",
+		"EDKB-SGB-EDFE":                           "EDKB SGB EDFE",
+		"EDKB → SGB → EDFE":                       "EDKB SGB EDFE",
+		"EDKB 50.5605, 7.1747 EDFE":               "EDKB 50.5605 7.1747 EDFE",
+		"EDKB N503338.00 E0071029.00 EDFE":        "EDKB N503338.00 E0071029.00 EDFE",
+		"N0110A045 EDKB SGB EDFE":                 "EDKB SGB 4500 EDFE 4500",
+		"EDKB N0110VFR SGB/N0110F065 EDFE":        "EDKB SGB 6500FL EDFE 6500FL",
+		"EDKB N0110A035 SGB/N0110F065 KOBLN EDFE": "EDKB SGB 3500 KOBLN 6500FL EDFE 6500FL",
+		"EDKB K0200S0150 SGB EDFE":                "EDKB SGB EDFE",
+		"(FPL-DEXXX-VG\n-DA40/L-SDGLOVY/S\n-EDKB1225\n" +
+			"-N0108VFR DCT SGB DCT\n-EDFE0041 EDFM\n-DOF/270101 RMK/NONE)": "EDKB SGB EDFE",
+
+		// By names, also of several words, and a reporting point like an airway.
+		"EDKB Sankt Märgen Süd EDFE":       "EDKB EDKM EDFE",
+		"EDKB ECHO ONE EDFE":               "EDKB E1 EDFE",
+		"EDKB E1 EDFE":                     "EDKB E1 EDFE",
+		"Bonn-Hangelar SGB Frankfurt Main": "EDKB SGB EDDF",
+		"EDKB EDXH EDFE":                   "EDKB EDXH EDFE",
+
+		// What it doesn't know it says, each once.
+		"EDKB KUMIK7F KUMIK Z850 SGB Z850 KUMIK EDFE": "EDKB SGB EDFE; not KUMIK7F, KUMIK, Z850",
+		"EDKB KUMIK/N0110F065 SGB EDFE":               "EDKB SGB 6500FL EDFE 6500FL; not KUMIK",
+		"EDKB SGB-KUMIK SGB-X EDFE-Z":                 "EDKB SGB EDFE; not KUMIK, X, Z; not whole",
+		"EDXX SGB EDFE":                               "SGB EDFE; not EDXX; not whole",
+		"EDKB SGB EDXX":                               "EDKB SGB; not EDXX; not whole",
+		"EDKB SGB/X EDFE":                             "EDKB EDFE; not SGB/X",
+		"EDKB 999999N0071029E EDFE":                   "EDKB EDFE; not 999999N0071029E",
+		"EDKB":                                        "EDKB",
+		"EDKB EDKB/29 EDFE":                           "EDKB EDFE",
+		"EDKB SGB EDKB":                               "EDKB SGB EDKB",
+		"N0110A045 QQQQ EDFE":                         "EDFE; not QQQQ; not whole",
+		"EDKB QQQQ N0110A045":                         "EDKB; not QQQQ; not whole",
+		"DCT":                                         "; not whole",
+		"":                                            "; not whole",
+	} {
+		got, err := p.routeText(RouteTextArg{Text: text})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if said := saidText(&got); said != want {
+			t.Errorf("%q: %q, not %q", text, said, want)
+		}
+	}
+}
+
+// saidText is what a text says, in words.
+func saidText(got *RouteText) string {
+	var all []string
+
+	for i := range got.Points {
+		one := &got.Points[i]
+
+		all = append(all, one.ID)
+		if one.LevelFt > 0 {
+			all = append(all, strconv.Itoa(one.LevelFt))
+		}
+
+		if one.FlightLevel {
+			all[len(all)-1] += "FL"
+		}
+	}
+
+	said := strings.Join(all, " ")
+	if len(got.Unknown) > 0 {
+		said += "; not " + strings.Join(got.Unknown, ", ")
+	}
+
+	if !got.Whole {
+		said += "; not whole"
+	}
+
+	return said
+}
+
+// Of two with one code it is the one near the way, and nearer before.
+func TestRouteTextNearest(t *testing.T) {
+	t.Parallel()
+
+	p := pastePlanner(t)
+
+	got, err := p.routeText(RouteTextArg{Text: "EDKB SGB EDXH EDFE"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sgb, field := got.Points[1], got.Points[2]
+	if position.DistanceM(sgb.Lat, sgb.Lon, 50.45089, 7.80507) > 10 || sgb.NM != 31 ||
+		field.Name != "Not so near" || got.NM < 73.8 || got.NM > 90 {
+		t.Errorf("%+v, %+v, %v NM", sgb, field, got.NM)
+	}
+}
+
+// A pasted route is a flight as a quick one is, by all its points.
+func TestPaste(t *testing.T) {
+	t.Parallel()
+
+	p := pastePlanner(t)
+	craft := p.listing().Aircraft[0].ID
+
+	for _, tc := range []struct {
+		text, name string
+		levels     []int
+		note       string
+	}{
+		{
+			"EDKB DCT 503338N0071029E DCT KUMIK SGB EDFE", "EDKB-EDFE pasted.flightplan",
+			[]int{3500, 3500, 3500},
+			"Pasted here: airspace isn't checked.",
+		},
+		{
+			"EDKB N0110A045 SGB/N0110A055 EDFE", "EDKB-EDFE pasted.flightplan",
+			[]int{4500, 5500},
+			"Pasted here: airspace isn't checked.",
+		},
+		{
+			"EDKB DCT EDFE", "EDKB-EDFE direct.flightplan",
+			[]int{3500},
+			"Direct line: airspace isn't checked.",
+		},
+		{
+			"EDFE SGB EDFE", "EDFE-EDFE pasted.flightplan",
+			[]int{2500, 2500},
+			"Pasted here: airspace isn't checked.",
+		},
+	} {
+		made, data, err := p.paste(PasteArg{Text: tc.text, Aircraft: craft})
+		if err != nil {
+			t.Fatal(tc.text, err)
+		}
+
+		other := pastePlanner(t)
+		testOpen(t, other, made.Name, data)
+		plan := planOf(t, other, 0, Picks{})
+
+		if made.Name != tc.name || !slices.Equal(plan.Flown.Levels, tc.levels) ||
+			plan.Notes[0].Text != tc.note || plan.Fuel.From != FuelFromUsual {
+			t.Errorf("%s: %+v, %v, %+v", tc.text, made, plan.Flown.Levels, plan.Notes)
+		}
+
+		// SkyDemon gets it by the same name, without the page's mark, and who it
+		// is sent to with it.
+		flight := other.flights[0].Head.ID
+
+		got, out, err := other.skydemon(FlightArg{Flight: flight, Picks: Picks{}})
+		if err != nil || got.Name != tc.name || strings.Contains(string(out), "SkyDemonConnect") {
+			t.Errorf("%s: %+v, %v", tc.text, got, err)
+		}
+	}
+
+	for _, text := range []string{"", "EDKB", "EDXX SGB EDFE", "EDKB EDKB/29"} {
+		_, _, err := p.paste(PasteArg{Text: text, Aircraft: craft})
+		if problemOf(err).Code != ProblemBadCall {
+			t.Errorf("%q: %v", text, err)
+		}
+	}
+}
+
+// Its way back and a change of it are marked too.
+func TestPasteOn(t *testing.T) {
+	t.Parallel()
+
+	p := pastePlanner(t)
+
+	made, data, err := p.paste(PasteArg{
+		Text: "EDKB SGB EDFE", Aircraft: p.listing().Aircraft[0].ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	testOpen(t, p, made.Name, data)
+
+	back := addBack(t, p, 0, Picks{})
+	if r := back.Head.Routes[0]; !r.Pasted || !r.WayBack ||
+		back.Routes[0].File.Head.Name != "EDFE-EDKB pasted.flightplan" {
+		t.Errorf("%+v", back.Head)
+	}
+}

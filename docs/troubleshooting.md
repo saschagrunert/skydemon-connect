@@ -1850,6 +1850,23 @@ figures. How they are made is in
   SkyDemon's yet. Save it with **Save for SkyDemon**, open it there, and look
   at its airspace.
 
+- `Pasted here: airspace isn't checked.`
+
+  [A route you pasted as text](web.md#paste-a-route) has only the points that
+  text names. Save it with **Save for SkyDemon**, open it there, and look at its
+  airspace.
+
+- `Not known, left out: Z850 and KUMIK`
+
+  The page knows no airways, SIDs, STARs or waypoints of instrument flight, so
+  the route goes straight on without them. Put a position in their place, e.g.
+  `503338N0071029E`, or add a point [once it is open](web.md#change-the-route).
+
+- `It has to start and end at a place known here.`
+
+  The first or the last word of the route is none the page knows. Put an
+  airfield's ICAO code there, or a position.
+
 - `No airfield EDXX`
 
   No airfield in the page's data has that code: it takes

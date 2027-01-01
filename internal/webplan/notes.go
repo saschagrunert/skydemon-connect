@@ -295,7 +295,7 @@ func loadNote(s *sums, add adder) {
 
 	usual := usualText(s)
 
-	if picked.Route.File.Direct {
+	if picked.Route.File.isUnseen() {
 		usualNote(noFuel, noLoads, usual, add)
 
 		return

@@ -73,6 +73,7 @@ list.flights[0].routes[0].nm 74
 list.flights[0].routes[0].number 1
 list.flights[0].routes[0].offBlocks 1781964000000
 list.flights[0].routes[0].onward null
+list.flights[0].routes[0].pasted false
 list.flights[0].routes[0].rules "VFR"
 list.flights[0].routes[0].simbrief null
 list.flights[0].routes[0].source "skydemon"
@@ -88,6 +89,7 @@ list.flights[0].routes[1].nm 86
 list.flights[0].routes[1].number 1
 list.flights[0].routes[1].offBlocks 1781964000000
 list.flights[0].routes[1].onward null
+list.flights[0].routes[1].pasted false
 list.flights[0].routes[1].rules "VFR"
 list.flights[0].routes[1].simbrief null
 list.flights[0].routes[1].source "skydemon"
@@ -103,6 +105,7 @@ list.flights[0].routes[2].nm 81
 list.flights[0].routes[2].number 1
 list.flights[0].routes[2].offBlocks 1781964000000
 list.flights[0].routes[2].onward null
+list.flights[0].routes[2].pasted false
 list.flights[0].routes[2].rules "VFR"
 list.flights[0].routes[2].simbrief null
 list.flights[0].routes[2].source "skydemon"
@@ -131,6 +134,7 @@ list.flights[1].routes[0].nm 74
 list.flights[1].routes[0].number 1
 list.flights[1].routes[0].offBlocks 1781973000000
 list.flights[1].routes[0].onward null
+list.flights[1].routes[0].pasted false
 list.flights[1].routes[0].rules "VFR"
 list.flights[1].routes[0].simbrief null
 list.flights[1].routes[0].source "skydemon"
@@ -159,6 +163,7 @@ list.flights[2].routes[0].nm 73.8
 list.flights[2].routes[0].number 1
 list.flights[2].routes[0].offBlocks 1781964000000
 list.flights[2].routes[0].onward 30.3
+list.flights[2].routes[0].pasted false
 list.flights[2].routes[0].rules "VFR"
 list.flights[2].routes[0].simbrief {"alternateMinutes":17,"diversion":6,"minutes":45,"nm":null,"procedures":[],"trip":13.1}
 list.flights[2].routes[0].source "simbrief"
@@ -187,6 +192,7 @@ list.flights[3].routes[0].nm 205.8
 list.flights[3].routes[0].number 1
 list.flights[3].routes[0].offBlocks 1795003000000
 list.flights[3].routes[0].onward 52.1
+list.flights[3].routes[0].pasted false
 list.flights[3].routes[0].rules "IFR"
 list.flights[3].routes[0].simbrief {"alternateMinutes":null,"diversion":null,"minutes":120,"nm":null,"procedures":[],"trip":null}
 list.flights[3].routes[0].source "simbrief"

@@ -151,6 +151,19 @@ export interface Calls {
    */
   quick: { arg: QuickArg; answer: QuickFile };
   /**
+   * What a route as text says, as Navigraph Charts has one or a flight plan:
+   * which points the page knows, and which words it doesn't. None without the
+   * airports, but for positions.
+   */
+  routeText: { arg: RouteTextArg; answer: RouteText };
+  /**
+   * The route of a text as a file for open, in an aircraft, bytes out, as quick
+   * makes one: by the points that are known, at the altitudes the text has, else
+   * all of it at quick's. Two points alone are a quick flight. Problems: gone for
+   * the aircraft, and bad-call for a text that isn't whole, see RouteText.
+   */
+  paste: { arg: PasteArg; answer: QuickFile };
+  /**
    * A route by other points, or at other altitudes, to show what it takes before
    * it is made. Problems: as reroute's.
    */
@@ -346,6 +359,18 @@ export interface QuickArg {
   /** As in QuickEndsArg. */
   from: string;
   to: string;
+  /** Aircraft.id. */
+  aircraft: string;
+}
+
+export interface RouteTextArg {
+  /** E.g. "EDKB DCT 503338N0071029E DCT EDFE", or a whole flight plan. */
+  text: string;
+}
+
+export interface PasteArg {
+  /** As RouteTextArg.text. */
+  text: string;
   /** Aircraft.id. */
   aircraft: string;
 }
@@ -1032,6 +1057,11 @@ export interface Route {
    * of direct, nobody looked at the airspace.
    */
   changed: boolean;
+  /**
+   * Whether it is made of a text, see paste, or the way back of one: as of
+   * direct, nobody looked at the airspace.
+   */
+  pasted: boolean;
 }
 
 /** What SimBrief itself plans, with its winds and its aircraft. */
@@ -2519,8 +2549,8 @@ export interface Note {
    *   check.
    * - "border": that a VFR flight lands in another country, or goes by an
    *   airfield there, and so needs a flight plan, which isn't to check either.
-   * - "direct": that nobody looked at the airspace, see Route.direct and
-   *   Route.changed.
+   * - "direct": that nobody looked at the airspace, see Route.direct,
+   *   Route.changed and Route.pasted.
    * - "weather": the marks of PlanField.sky at each airfield.
    */
   code:
@@ -2660,6 +2690,18 @@ export interface QuickFile {
    * PlanTerrain.files: its altitude is without that ground then.
    */
   terrain: string[];
+}
+
+/** A route as text, as far as the page knows it. */
+export interface RouteText {
+  /** Its points, each with the altitude the text has for the leg to it. */
+  points: RoutePoint[];
+  /** The words that are none, each once: e.g. an airway or a SID. */
+  unknown: string[];
+  /** Whether the first word and the last one are points: else it has no ends. */
+  whole: boolean;
+  /** All its way, NM. */
+  nm: number;
 }
 
 /** A route by the points asked for. */

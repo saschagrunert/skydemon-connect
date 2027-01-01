@@ -244,6 +244,14 @@ test("a direct line the page made says so", () => {
   );
 });
 
+test("a route the page made of a text says so", () => {
+  const flight = part("EDKB", "EDFE", route("a.1", { pasted: true }));
+  assert.equal(
+    plain(aboutOf(last([flight]), NOW)),
+    "D-EXXX, pasted route, 74 NM, saved yesterday",
+  );
+});
+
 test("a plan of SimBrief's says so, and one made of it", () => {
   const plan = route("s.1", { source: "simbrief" });
   const its = { ...part("EDKB", "EDFE", plan), simulatorOnly: true };

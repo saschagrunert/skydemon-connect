@@ -67,8 +67,15 @@ func (p *Planner) quick(arg QuickArg) (QuickFile, []byte, error) {
 		return QuickFile{}, nil, problem(ProblemBadCall, "too near")
 	}
 
+	line := p.quickRoute(c, []flightplan.Point{*from.point(), *dest.point()})
+
+	return p.quickMade(line, c, from.Code+"-"+dest.Code, mark{Direct: true})
+}
+
+// quickRoute is a VFR route by points in c, with the power picked last for it.
+func (p *Planner) quickRoute(c *craft, points []flightplan.Point) *flightplan.Route {
 	r := &flightplan.Route{
-		Points: []flightplan.Point{*from.point(), *dest.point()},
+		Points: points,
 		VFR:    true, AircraftReferred: true, Aircraft: c.Plane.Aircraft,
 	}
 
@@ -76,33 +83,46 @@ func (p *Planner) quick(arg QuickArg) (QuickFile, []byte, error) {
 		r.CruiseProfile = cruise.Name
 	}
 
-	level, files := p.quickLevel(r, c.Plane.Flown.CeilingFt)
-	r.LevelFt, r.Points[1].LevelFt = level, level
+	return r
+}
 
-	data, err := quickFile(r, c)
+// quickMade is the file of r in c, called title, where the page made it as
+// kind says. Without an altitude it gets quickLevel's.
+func (p *Planner) quickMade(
+	r *flightplan.Route, c *craft, title string, kind mark,
+) (QuickFile, []byte, error) {
+	var files []string
+
+	if r.LevelFt == 0 {
+		r.LevelFt, files = p.quickLevel(r, c.Plane.Flown.CeilingFt)
+		for i := range r.Points[1:] {
+			r.Points[i+1].LevelFt = r.LevelFt
+		}
+	}
+
+	last, text := kind.way()
+
+	data, err := quickFile(r, c, text)
 	if err != nil {
 		return QuickFile{}, nil, problem(ProblemInternal, err.Error())
 	}
 
-	last := quickName
 	if c.Head.SimulatorOnly {
 		last += " " + simOnly
 	}
 
-	name := fileName(from.Code+"-"+dest.Code, last, routeExt)
-
-	return QuickFile{Name: name, Terrain: files}, data, nil
+	return QuickFile{Name: fileName(title, last, routeExt), Terrain: files}, data, nil
 }
 
-// quickFile is r, in c, as a .flightplan with all of c in it and with its mark:
+// quickFile is r, in c, as a .flightplan with all of c in it and text as its mark:
 // so it stays as it is once c is forgotten, and opens where SkyDemon lacks it.
-func quickFile(r *flightplan.Route, c *craft) ([]byte, error) {
+func quickFile(r *flightplan.Route, c *craft, text string) ([]byte, error) {
 	data, err := putAircraft(flightplan.FormatRoutes(r), c.XML)
 	if err != nil {
 		return nil, err
 	}
 
-	data, err = marked(data, markDirectLine)
+	data, err = marked(data, text)
 	if err != nil {
 		return nil, err
 	}
@@ -116,16 +136,17 @@ func quickFile(r *flightplan.Route, c *craft) ([]byte, error) {
 	return data, nil
 }
 
-// quickLevel is the altitude r, a quick flight, is flown at by an aircraft of
-// the ceiling, 0 for one not known: the lowest VFR cruising level of its
+// quickLevel is the altitude r, which the page makes, is flown at by an aircraft
+// of the ceiling, 0 for one not known: the lowest VFR cruising level of its
 // direction, as ICAO has them, that is clearFt above the highest ground within
-// terrainWithinNM and quickAboveFt above its airfields. The direction is the
-// true track, as the page has no magnetic variation: nearly north or south,
-// the magnetic track, which the rule goes by, may ask for the other level,
-// which the docs say. The second are the files of the ground it lacks: without
-// them only the airfields count.
+// terrainWithinNM and quickAboveFt above its airfields. The direction is from
+// the first airfield to the last, or to the next point where these are the same.
+// It is the true track, as the page has no magnetic variation: nearly north or
+// south, the magnetic track, which the rule goes by, may ask for the other
+// level, which the docs say. The second are the files of the ground it lacks:
+// without them only the airfields count.
 func (p *Planner) quickLevel(r *flightplan.Route, ceilingFt int) (int, []string) {
-	start, end := &r.Points[0], &r.Points[1]
+	start, end := &r.Points[0], &r.Points[len(r.Points)-1]
 	line := &flight{Head: Flight{From: p.airfield(start), To: p.airfield(end)}}
 	from, to := elevations(line)
 	fields := max(from, to, 0)
@@ -134,6 +155,10 @@ func (p *Planner) quickLevel(r *flightplan.Route, ceilingFt int) (int, []string)
 	ground, files := p.groundBelow(&pick{Flight: line, Route: &planned{Route: r}})
 	for _, one := range ground {
 		least = max(least, one.Ft+clearFt)
+	}
+
+	if near(start, end) {
+		end = &r.Points[1]
 	}
 
 	_, track := position.RhumbLine(start.Lat, start.Lon, end.Lat, end.Lon)
@@ -278,6 +303,8 @@ func (r *planned) unseenNote() []told {
 		return noted("", NoteDirect, "Direct line: airspace isn't checked.", true)
 	case r.File.Changed:
 		return noted("", NoteDirect, "Changed here: airspace isn't checked.", true)
+	case r.File.Pasted:
+		return noted("", NoteDirect, "Pasted here: airspace isn't checked.", true)
 	}
 
 	return nil

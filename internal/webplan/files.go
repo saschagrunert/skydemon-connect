@@ -180,8 +180,8 @@ func (f *opened) read() error {
 func (f *opened) isMade() bool { return f.Back != nil || f.isUnseen() }
 
 // isUnseen reports whether nobody looked at the airspace on f's way, as the
-// page made that: a direct line, or a changed route.
-func (f *opened) isUnseen() bool { return f.Direct || f.Changed }
+// page made that: a direct line, a changed route, or one of a text.
+func (f *opened) isUnseen() bool { return f.Direct || f.Changed || f.Pasted }
 
 // madeName is what the name of a file made of f has behind the title, "" for
 // nothing, and where it is in that already.
@@ -191,6 +191,8 @@ func (f *opened) madeName(title string) string {
 		return quickName
 	case f.Changed && !changedRE.MatchString(title):
 		return changedName
+	case f.Pasted:
+		return pastedName
 	}
 
 	return ""
