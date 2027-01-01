@@ -1,6 +1,7 @@
 /**
  * What a finger, the mouse and the keys do on a picture in a sheet, as large as
- * the screen: they move it, and look closer, see draw/view.js.
+ * the screen: they move it, and look closer, see draw/view.js. Where a finger
+ * takes something on it, see Grip, that goes with it instead.
  */
 
 /** What a tap on + does, and what a press of an arrow, as a share. */
@@ -21,14 +22,26 @@ const PINCH = 5;
 export const MIDDLE = { x: 0.5, y: 0.5 };
 
 /**
+ * Something on the picture that a finger has taken.
+ *
+ * @typedef {object} Grip
+ * @property {(to: Place) => void} move
+ * @property {() => void} drop it is let go of there
+ * @property {() => void} leave it is given up, as a second finger came
+ * @property {() => void} tap it was let go of where it was taken
+ */
+
+/**
  * What to do: to look so many times closer, with what is at a place staying
- * there, or at what is further east and south, as shares of what is seen; and
- * whether a double click is for something on the picture itself.
+ * there, or at what is further east and south, as shares of what is seen;
+ * whether a double click is for something on the picture itself; and what a
+ * finger takes at a place, null for the picture.
  *
  * @typedef {{
  *   zoom: (times: number, at?: Place) => void,
  *   move: (east: number, south: number) => void,
  *   isTaken?: (event: Event) => boolean,
+ *   take?: (at: Place, event: PointerEvent) => Grip | null,
  * }} Acts
  */
 
@@ -36,6 +49,8 @@ export class Looking {
   /** The fingers on it, by their pointers, and how far they went, px. */
   #held = /** @type {Map<number, Place>} */ (new Map());
   #went = 0;
+  #grip = /** @type {Grip | null} */ (null);
+  #wasGrip = false;
 
   /**
    * @param {HTMLElement} element
@@ -44,8 +59,9 @@ export class Looking {
   constructor(element, acts) {
     this.element = element;
     this.acts = acts;
-    const up = (/** @type {PointerEvent} */ { pointerId }) => {
+    const up = (/** @type {PointerEvent} */ { pointerId, type }) => {
       this.#held.delete(pointerId);
+      this.#letGo(type === "pointerup");
     };
     element.addEventListener("pointerdown", (event) => this.#take(event));
     element.addEventListener("pointermove", (event) => this.#drag(event));
@@ -65,7 +81,7 @@ export class Looking {
       { passive: false },
     );
     element.addEventListener("dblclick", (event) => {
-      if (!acts.isTaken?.(event)) {
+      if (!acts.isTaken?.(event) && !this.#wasGrip) {
         acts.zoom(STEP, this.#placeOf(event));
       }
     });
@@ -113,10 +129,35 @@ export class Looking {
     if (event.pointerType === "mouse" && event.button !== 0) {
       return;
     }
+    const at = this.#placeOf(event);
     if (this.#held.size === 0) {
       this.#went = 0;
+      this.#grip = this.acts.take?.(at, event) ?? null;
+      this.#wasGrip = this.#grip !== null;
+    } else {
+      this.#leave();
     }
-    this.#held.set(event.pointerId, this.#placeOf(event));
+    this.#held.set(event.pointerId, at);
+  }
+
+  #leave() {
+    this.#grip?.leave();
+    this.#grip = null;
+  }
+
+  /** @param {boolean} isUp whether the finger was lifted, and not taken away */
+  #letGo(isUp) {
+    const grip = this.#grip;
+    if (!isUp) {
+      this.#leave();
+    } else if (grip) {
+      this.#grip = null;
+      if (this.hasMoved) {
+        grip.drop();
+      } else {
+        grip.tap();
+      }
+    }
   }
 
   /** @param {PointerEvent} event */
@@ -130,6 +171,7 @@ export class Looking {
     if (event.buttons === 0) {
       // It was let go of beside the picture.
       this.#held.delete(id);
+      this.#leave();
       return;
     }
     const to = this.#placeOf(event);
@@ -143,6 +185,10 @@ export class Looking {
     // Not before: a tap would no longer be of what is below the finger.
     this.element.setPointerCapture(id);
     this.#held.set(id, to);
+    if (this.#grip) {
+      this.#grip.move(to);
+      return;
+    }
     const { move, zoom } = this.acts;
     const [other] = [...this.#held].filter(([one]) => one !== id);
     if (other) {

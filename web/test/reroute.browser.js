@@ -10,6 +10,7 @@ import {
   PC,
   PHONE,
   act,
+  becomesTrue,
   flightsKept,
   hold,
   open,
@@ -244,6 +245,111 @@ for (const [where, how] of Object.entries({ PHONE, PC })) {
       assert.deepEqual((await way(page)).points, [
         ...["EDKB", "1", "3", "2", "4", "EDFE"],
       ]);
+    },
+  );
+}
+
+/** Where the points of the route are that can be dragged, in the window. */
+const handles = (page) =>
+  pane(page)
+    .locator(".fd-handle")
+    .evaluateAll((all) =>
+      all.map((one) => {
+        const { x, y, width, height } = one.getBoundingClientRect();
+        return { x: x + width / 2, y: y + height / 2 };
+      }),
+    );
+
+async function dragOnMap(page, from, by, until = () => {}) {
+  await tappable(page);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + by.x, from.y + by.y, { steps: 5 });
+  await until();
+  await page.mouse.up();
+  await settled(page);
+}
+
+for (const [where, how] of Object.entries({ PHONE, PC })) {
+  browserTest(
+    `the route is changed on the map: ${where}`,
+    how,
+    async ({ page, url }) => {
+      const touch = where === "PHONE";
+      await fly(page, url, RHINE);
+      // From the large map, which has all of the route in sight here, too.
+      await tap(page, "map");
+      await press(page, "Change the route");
+      const map = pane(page).locator(".on-a-map .fd-map");
+      await map.locator(".fd-handle").nth(3).waitFor();
+      await pane(page).getByText("Drag a point, or a leg").waitFor();
+      await settled(page);
+      assert.deepEqual(await faults(page, { touch }), []);
+      const before = await sums(page);
+      const own = await handles(page);
+      const points = async () => {
+        await press(page, "List");
+        const { points, levels } = await way(page);
+        await press(page, "On the map");
+        await map.locator(".fd-handle").first().waitFor();
+        await settled(page);
+        return { points, levels };
+      };
+      const { levels } = await points();
+
+      // A point to a place where nothing is known: what it takes follows.
+      await dragOnMap(page, own[1], { x: 50, y: 30 }, () =>
+        becomesTrue(async () => (await sums(page)) !== before),
+      );
+      const station = pane(page).locator(".map-point");
+      const id = await station.locator("b").innerText();
+      assert.match(id, /^\d{6}N\d{7}E$/);
+      assert.deepEqual(await faults(page, { touch }), []);
+      assert.deepEqual(await points(), {
+        points: ["EDKB", "1", id, "3", "4", "EDFE"],
+        levels,
+      });
+
+      // A leg has one put in, and a tap on it a way to remove it.
+      const now = await handles(page);
+      const middle = {
+        x: (now[1].x + now[2].x) / 2,
+        y: (now[1].y + now[2].y) / 2,
+      };
+      await dragOnMap(page, middle, { x: 25, y: -40 });
+      assert.equal((await handles(page)).length, 5);
+      assert.equal((await points()).points.length, 7);
+      await tappable(page);
+      const [, , put] = await handles(page);
+      await page.mouse.click(put.x, put.y);
+      await settled(page);
+      // That picked it no longer.
+      await pane(page).getByText("Drag a point, or a leg").waitFor();
+      await page.mouse.click(put.x, put.y);
+      await station.getByRole("button").click();
+      await becomesTrue(async () => (await handles(page)).length === 4);
+
+      // Beside the route the map itself goes, and nothing is changed.
+      const from = await map.boundingBox();
+      const corner = { x: from.x + 30, y: from.y + from.height * 0.6 };
+      const [was] = await handles(page);
+      await dragOnMap(page, corner, { x: 40, y: 0 });
+      const [is] = await handles(page);
+      assert.ok(Math.abs(is.x - was.x - 40) < 2, `${was.x} to ${is.x}`);
+
+      for (let i = 0; i < 3; i++) {
+        await press(page, "Undo");
+      }
+      assert.equal(await sums(page), before);
+      assert.ok(await act(page, "undo-route").isDisabled());
+
+      await dragOnMap(page, (await handles(page))[1], { x: -40, y: 20 });
+      await press(page, "Apply");
+      await page.locator(".pane").waitFor({ state: "hidden" });
+      await page
+        .locator(".notes")
+        .getByText("Changed here: not planned around airspace.")
+        .waitFor();
     },
   );
 }

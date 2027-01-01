@@ -10,6 +10,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { withAirspace } from "./airspaces.js";
+import { asksForTile } from "./charts.js";
 import { dateIs } from "./date.js";
 import {
   CESSNA,
@@ -223,20 +224,21 @@ async function pictureOf(browser, url, picture) {
   });
   await context.route(
     (to) => !to.href.startsWith(url),
-    async (route) =>
-      route.fulfill(
+    async (route) => {
+      // The chart isn't the project's own: it is on its way in each picture.
+      if (asksForTile(route.request())) {
+        return;
+      }
+      await route.fulfill(
         windOf(undefined, SKY)(route.request()) ??
           reportsAt(route.request()) ??
           (await answerOf(PLAN)),
-      ),
+      );
+    },
   );
   const page = await context.newPage();
   await withAirspace(page);
   await dateIs(page.context(), NOW);
-  // The chart isn't the project's own.
-  await page.addInitScript(() =>
-    localStorage.setItem("skydemonconnect.planner.chart", "false"),
-  );
   await page.goto(url);
   await awake(page);
   await act(page);

@@ -6,6 +6,7 @@ import {
   levelText,
   moved,
   movedTo,
+  putAt,
   putIn,
   typedPoint,
 } from "../page/routewords.js";
@@ -100,6 +101,13 @@ test("the altitudes stay with the legs as points come and go", () => {
     "B 2000 25",
     "X 3000 3,000 at its end",
     "C 3000 3,000",
+    "D 4000 4,000",
+  ]);
+  assert.equal(putAt(stops, 2, added)[2].point.id, "X");
+  assert.deepEqual(said(putAt(stops, 2, added)), [
+    "A 0 ",
+    "B 2000 25",
+    "C 3000 3,000 at its end",
     "D 4000 4,000",
   ]);
   assert.equal(JSON.stringify(stops), before);

@@ -1,15 +1,12 @@
 /**
- * Whether the maps have the aeronautical chart below: from the start, until the
- * pilot turns that off on this device. Then nothing is asked of who has it.
+ * The aeronautical chart below the maps: whose it is, and what a map says where
+ * it has none.
  */
 
 /** @import { ChartState } from "../draw/chart.js" */
-/** @import { App } from "./types.d.ts" */
 
 import { h } from "./dom.js";
-import { mapButton } from "./mapwords.js";
 import { away } from "./parts.js";
-import { keepCharted, keptCharted } from "./store.js";
 
 /** Whose chart it is, and where its mistakes are told, as they ask for. */
 const OWNER = "https://www.openflightmaps.org/";
@@ -18,36 +15,6 @@ const MISTAKES =
 
 /** Whose it is, in short. */
 export const WHOSE = "© open flightmaps, OpenStreetMap";
-
-/** Whether it is off, and the browser didn't keep that: until the page closes. */
-let isOff = false;
-
-/** Read each time, as another tab may have changed it. */
-export const isCharted = () => keptCharted() && !isOff;
-
-/** @param {boolean} isOn */
-export function setCharted(isOn) {
-  isOff = !keepCharted(isOn) && !isOn;
-}
-
-/**
- * The switch of the chart, on a map.
- *
- * @param {App} app
- * @param {string} name as button's in parts.js
- */
-export const chartSwitch = (app, name) =>
-  mapButton(
-    name,
-    {
-      "aria-label": "Aeronautical chart",
-      onclick: () => {
-        setCharted(!isCharted());
-        app.draw();
-      },
-    },
-    "Chart",
-  );
 
 /**
  * What a map says of its chart, or why none is seen.

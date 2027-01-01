@@ -248,37 +248,25 @@ const withSiegerland = (page) =>
   });
 
 chartTest(
-  "the chart is below the map until it is turned off, and stays so",
+  "the chart is below the map, also where it was once turned off",
   PHONE,
   async ({ page, url, asked }) => {
     await withSiegerland(page);
+    const kept = "skydemonconnect.planner.chart";
+    await page.goto(url);
+    await page.evaluate((key) => localStorage.setItem(key, "false"), kept);
     await openExample(page, url);
     await note(page).getByText("© open flightmaps, OpenStreetMap").waitFor();
-    const button = act(page, "chart");
-    assert.equal(await button.getAttribute("aria-pressed"), "true");
+    assert.equal(
+      await page.evaluate((key) => localStorage.getItem(key), kept),
+      null,
+    );
     assert.ok(asked.length > 0);
     assert.equal(new Set(asked).size, asked.length);
     // The chart has the other airfields itself. The ground is below it still.
-    const others = () => map(page).locator(".fd-far").count();
-    assert.equal(await others(), 0);
+    assert.equal(await map(page).locator(".fd-far").count(), 0);
     assert.equal(await map(page).locator("canvas").count(), 1);
     assert.deepEqual(await faults(page, { touch: true, cuts: true }), []);
-
-    await tap(page, "chart");
-    await note(page).waitFor({ state: "hidden" });
-    assert.equal(await button.getAttribute("aria-pressed"), "false");
-    assert.ok((await others()) > 0);
-    assert.equal(await map(page).locator(".fd-chart img").count(), 0);
-    const last = asked.length;
-    await page.reload();
-    await map(page).locator("canvas").waitFor();
-    await settled(page);
-    assert.equal(asked.length, last);
-
-    await tap(page, "chart");
-    await note(page).getByText("© open flightmaps").waitFor();
-    await page.reload();
-    await note(page).getByText("© open flightmaps").waitFor();
   },
 );
 
@@ -287,7 +275,7 @@ for (const [why, missing, words] of [
   ["as the chart doesn't come", FAULT, "The chart didn't come"],
 ]) {
   chartTest(
-    `${why} the map stays as it is`,
+    `${why} the map has the ground and the airfields`,
     { ...PHONE, wrong: /503|CORS|access control/ },
     async ({ page, url }) => {
       await withSiegerland(page);
@@ -296,10 +284,7 @@ for (const [why, missing, words] of [
       assert.equal(await map(page).locator(".fd-ground").count(), 1);
       assert.equal(await map(page).locator(".fd-chart img").count(), 0);
       assert.deepEqual(await faults(page, { touch: true, cuts: true }), []);
-      const shown = await names(page);
-      await tap(page, "chart");
-      await note(page).waitFor({ state: "hidden" });
-      assert.deepEqual((await names(page)).sort(), shown.sort());
+      assert.ok((await map(page).locator(".fd-far").count()) > 0);
     },
     missing,
   );
@@ -319,23 +304,12 @@ for (const [device, options] of Object.entries({ PC, phone: PHONE })) {
       const small = await page.locator(".map .fd-map").boundingBox();
       assert.ok(sized.height > 2 * small.height, String(sized.height));
 
-      const button = act(page, "chart-large");
-      assert.equal(await button.getAttribute("aria-pressed"), "true");
       await large(page)
         .getByRole("link", { name: "open flightmaps" })
         .waitFor();
       await large(page)
         .getByRole("link", { name: "Report a mistake" })
         .waitFor();
-      await tap(page, "chart-large");
-      const credit = large(page).locator(".credit");
-      await credit.waitFor({ state: "hidden" });
-      assert.equal(await button.getAttribute("aria-pressed"), "false");
-      // It is as large without whose it is below it.
-      const now = await large(page).locator(".fd-map").boundingBox();
-      assert.deepEqual(now, sized);
-      await tap(page, "chart-large");
-      await credit.waitFor();
       await settled(page);
       assert.deepEqual(
         await faults(page, { touch: options === PHONE, cuts: true }),

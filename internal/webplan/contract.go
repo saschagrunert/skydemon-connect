@@ -141,10 +141,12 @@ type NotamSpace struct {
 	In   [][2]float64 `json:"in"`
 }
 
-// MapArg names a flight, and how wide its map is by its height.
+// MapArg names a flight, how wide its map is by its height, and how many times
+// as wide as its routes ask for.
 type MapArg struct {
 	Flight string  `json:"flight"`
 	Aspect float64 `json:"aspect"`
+	Times  float64 `json:"times"`
 }
 
 // RouteMap is a small map of a flight's routes, with all places on it as shares
@@ -1622,6 +1624,13 @@ type FoundPoint struct {
 	At     int        `json:"at"`
 	MoreNM float64    `json:"moreNm"`
 	Here   bool       `json:"here"`
+}
+
+// PointAtArg is a position on a map, and how far from it a point may be.
+type PointAtArg struct {
+	Lat float64 `json:"lat"`
+	Lon float64 `json:"lon"`
+	NM  float64 `json:"nm"`
 }
 
 // LeftOut is what SimBrief's page can't be told.

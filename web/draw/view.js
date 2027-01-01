@@ -96,6 +96,60 @@ export const seenAt = (place, view) => ({
 });
 
 /**
+ * Where a position is on a map, as shares of it, see MapWorld: less than 0 or
+ * more than 1 beside it.
+ *
+ * @param {MapWorld} world
+ * @param {{ lat: number, lon: number }} position
+ */
+export function spotOf(world, { lat, lon }) {
+  const north = Math.asinh(Math.tan((lat * Math.PI) / 180)) / (2 * Math.PI);
+  // The short way round, as seen from its middle.
+  const east = (lon + 180) / 360 - world.x - world.across / 2;
+  return {
+    x: (east - Math.round(east)) / world.across + 0.5,
+    y: (0.5 - north - world.y) / world.down,
+  };
+}
+
+/**
+ * The position of a place on a map, the other way around.
+ *
+ * @param {MapWorld} world
+ * @param {{ x: number, y: number }} place
+ */
+export function positionAt(world, { x, y }) {
+  const north = 0.5 - world.y - y * world.down;
+  const east = world.x + x * world.across;
+  return {
+    lat: (Math.atan(Math.sinh(north * 2 * Math.PI)) * 180) / Math.PI,
+    lon: (east - Math.floor(east)) * 360 - 180,
+  };
+}
+
+/** How much of a view is free beside what it is of, at each side. */
+const MARGIN = 0.14;
+
+/**
+ * The view of all of some places of a map.
+ *
+ * @param {{ x: number, y: number }[]} places
+ * @param {number} least as zoomed has it
+ */
+export function around(places, least) {
+  const [xs, ys] = [places.map(({ x }) => x), places.map(({ y }) => y)];
+  const [west, east] = [Math.min(...xs), Math.max(...xs)];
+  const [north, south] = [Math.min(...ys), Math.max(...ys)];
+  const wide = Math.max(east - west, south - north) / (1 - 2 * MARGIN);
+  const share = clamp(wide, least, 1);
+  return within({
+    x: (west + east - share) / 2,
+    y: (north + south - share) / 2,
+    share,
+  });
+}
+
+/**
  * A map as it is seen: its places are shares of the view then, less than 0 or
  * more than 1 for those outside.
  *

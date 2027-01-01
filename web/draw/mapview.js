@@ -1,5 +1,5 @@
 // A map on the page, as much of it as is looked at: the ground, the chart over
-// that where it is wanted and there, and the lines and the names above both.
+// that where it is there, and the lines and the names above both.
 
 /** @import { RouteMap } from "../planner.d.ts" */
 /** @import { Box, WayArea, WayMark } from "./types.d.ts" */
@@ -12,16 +12,16 @@ import { seen, seenAt } from "./view.js";
 
 /**
  * How it is drawn: its size on the page, how many times larger its names are
- * than made for, whether with the chart, and as mapElement has it.
+ * than made for, and as mapElement has it.
  *
  * @typedef {{
  *   width: number,
  *   height: number,
  *   scale: number,
- *   charted: boolean,
  *   picked: string,
  *   nameOf: (route: string) => string,
- *   pick: (route: string) => void,
+ *   pick?: (route: string) => void,
+ *   held?: number,
  *   marks: WayMark[],
  *   areas: WayArea[],
  *   read?: (station: string) => void,
@@ -58,7 +58,7 @@ export class MapView {
    * @param {() => void} [before] called before its names are set
    */
   show(map, view, how, before = () => {}) {
-    const { width, height, scale, charted } = how;
+    const { width, height, scale } = how;
     if (map !== this.#map) {
       this.#map = map;
       this.#ground.replaceChildren(
@@ -67,11 +67,7 @@ export class MapView {
     }
     const { x, y, share } = view;
     this.#ground.style.transform = `scale(${1 / share}) translate(${-x * 100}%, ${-y * 100}%)`;
-    if (charted) {
-      this.chart.show(map.world, view, width, height);
-    } else {
-      this.chart.hide();
-    }
+    this.chart.show(map.world, view, width, height);
     const part = seen(map, view);
     this.#drawLines = () => {
       // The chart has the other airfields itself, and is light on any page.

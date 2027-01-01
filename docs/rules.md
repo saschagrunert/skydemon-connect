@@ -926,7 +926,9 @@ A point to put into a route:
     longer way. The code of an airfield is as a whole name of its reporting
     points, and with one of theirs, e.g. `E EDFE`, as their code.
 20. Five are offered, none of which makes the way over 500 NM longer. It goes
-    in where the way gets least longer, at the altitude of the leg there.
+    in where the way gets least longer, at the altitude of the leg there. On
+    the map one dragged goes to the nearest point up to 24 px from the finger,
+    or 12 px from the mouse, but to no airfield without runways.
 
 A route typed or pasted:
 

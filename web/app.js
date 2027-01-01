@@ -60,6 +60,7 @@ import { isLooked } from "./page/sincewords.js";
 import { importLatest, isImporting } from "./page/simbrief.js";
 import { isOpeningExample, startView } from "./page/start.js";
 import {
+  forgetUnread,
   isByLink,
   isOutdated,
   keepInTab,
@@ -1248,6 +1249,7 @@ async function start() {
     watchPresses,
     keepScale,
     () => watchDrops(app),
+    forgetUnread,
     () => onRoomChange(() => app.draw()),
     () => addEventListener("popstate", followAddress),
     () => addEventListener("pageshow", comeBack),

@@ -11,24 +11,25 @@
 import { textScale } from "../draw/frame.js";
 import { MapView } from "../draw/mapview.js";
 import { watchSize } from "../draw/sizes.js";
-import { WHOLE, leastShare, moved, seenAt, zoomed } from "../draw/view.js";
-import { chartSwitch, creditPart, isCharted, tellChart } from "./charted.js";
+import { leastShare, seenAt } from "../draw/view.js";
+import { creditPart, tellChart } from "./charted.js";
 import { h, refill } from "./dom.js";
-import { Looking, MIDDLE } from "./looking.js";
+import { MapHands } from "./maphands.js";
 import {
   arrange,
   boxesIn,
   isOnRoute,
   labelOf,
+  mapButton,
   namesOf,
   unlessGone,
-  zoomButtons,
 } from "./mapwords.js";
 import { areasAt, areasOn } from "./notamareas.js";
 import { notamsCredit, notamsOnMap, notamsRead } from "./notams.js";
 import { stationPart } from "./onway.js";
 import { nb } from "./parts.js";
 import { routeOf } from "./picks.js";
+import { canChange, openRoute } from "./routesheet.js";
 import { marksOn } from "./waymarks.js";
 
 /** How much wider or narrower it gets before Go frames it anew. */
@@ -36,9 +37,6 @@ const ASPECT_STEP = 0.02;
 
 export class BigMap {
   #map = /** @type {RouteMap | null} */ (null);
-  #look = WHOLE;
-  /** The smallest share there is to look at, once it is drawn. */
-  #least = 1;
   #frame = 0;
   #leaving = new AbortController();
   /** The airport whose weather is read, "" for none. */
@@ -65,30 +63,24 @@ export class BigMap {
     this.map = this.view.element;
     this.map.tabIndex = 0;
     this.map.setAttribute("role", "img");
-    this.looking = new Looking(this.map, {
-      zoom: (times, at) => this.#zoom(times, at),
-      move: (east, south) => this.#move(east, south),
-      isTaken: isOnRoute,
-    });
-    this.map.addEventListener("click", (event) => {
-      if (!this.looking.hasMoved && !isOnRoute(event)) {
-        this.#tap(event);
-      }
-    });
-    addEventListener(
-      "online",
-      () => {
-        this.view.chart.forgive();
-        this.#drawSoon();
+    this.hands = new MapHands(this.map, () => this.#drawSoon());
+    this.#listen();
+    this.change = mapButton(
+      "change-on-map",
+      {
+        "aria-label": "Change the route",
+        onclick: () => {
+          this.#close();
+          openRoute(app, true);
+        },
       },
-      { signal: this.#leaving.signal },
+      "Change",
     );
-    this.chart = chartSwitch(app, "chart-large");
-    this.zooms = zoomButtons((times) => this.#zoom(times));
     this.tools = h(
       "div",
       { class: "map-tools" },
-      ...[this.chart, ...this.zooms.buttons],
+      ...this.hands.zooms.buttons,
+      this.change,
     );
     this.note = h("p", { class: "chart-note", hidden: true });
     this.station = h("div", {
@@ -163,17 +155,11 @@ export class BigMap {
     const map = app.planner.map(flight, aspect);
     this.#map = map;
     app.fetchTerrain(map.files);
-    this.#least = leastShare(map.world, width);
-    // A window that got smaller may have it closer than there is.
-    this.#look = zoomed(this.#look, 1, MIDDLE, this.#least);
+    this.hands.hold(leastShare(map.world, width));
     const picked = routeOf(flight, plan).id;
     const names = namesOf(app, flight, plan);
-    const charted = isCharted();
     element.setAttribute("aria-label", labelOf(flight, names.get(picked)));
-    this.chart.setAttribute("aria-pressed", String(charted));
-    this.zooms.tell(this.#look, this.#least);
-    // The map stays as large as it is without that.
-    this.credit.classList.toggle("unseen", !charted);
+    this.change.hidden = !canChange(app, flight, plan);
     const marks = marksOn(map, plan);
     const notams = notamsOnMap(app, flight, plan);
     this.#areas = areasOn(map, notams);
@@ -181,20 +167,20 @@ export class BigMap {
     refill(this.whose, this.#areas.length > 0 && notamsCredit());
     this.view.show(
       map,
-      this.#look,
+      this.hands.look,
       {
-        ...{ width, height, scale: textScale(width), charted, picked, marks },
+        ...{ width, height, scale: textScale(width), picked, marks },
         areas: this.#areas,
         nameOf: (route) => names.get(route) ?? "",
         pick: (route) => {
           // Not by the click of a finger that moved the map.
-          if (!this.looking.hasMoved) {
+          if (this.hands.isTap) {
             app.pick("route", route);
             app.draw();
           }
         },
         read: (station) => {
-          if (!this.looking.hasMoved) {
+          if (this.hands.isTap) {
             this.#read = station === this.#read ? "" : station;
             this.#place = null;
             this.#draw();
@@ -214,7 +200,7 @@ export class BigMap {
    */
   #tap({ clientX, clientY }) {
     const { left, top, width, height } = this.map.getBoundingClientRect();
-    const { x, y, share } = this.#look;
+    const { x, y, share } = this.hands.look;
     const place = {
       x: x + ((clientX - left) / width) * share,
       y: y + ((clientY - top) / height) * share,
@@ -251,7 +237,7 @@ export class BigMap {
     this.station.hidden = !place || !parts;
     if (place && parts) {
       refill(this.station, parts);
-      const isLow = seenAt(place, this.#look).y > 0.5;
+      const isLow = seenAt(place, this.hands.look).y > 0.5;
       this.station.classList.toggle("on-top", isLow);
     }
   }
@@ -266,23 +252,19 @@ export class BigMap {
     }
   }
 
-  /**
-   * Looks closer, or from further away.
-   *
-   * @param {number} times
-   * @param {import("./looking.js").Place} [at] what stays where it is
-   */
-  #zoom(times, at = MIDDLE) {
-    this.#look = zoomed(this.#look, times, at, this.#least);
-    this.#drawSoon();
-  }
-
-  /**
-   * @param {number} east
-   * @param {number} south
-   */
-  #move(east, south) {
-    this.#look = moved(this.#look, east, south);
-    this.#drawSoon();
+  #listen() {
+    this.map.addEventListener("click", (event) => {
+      if (this.hands.isTap && !isOnRoute(event)) {
+        this.#tap(event);
+      }
+    });
+    addEventListener(
+      "online",
+      () => {
+        this.view.chart.forgive();
+        this.#drawSoon();
+      },
+      { signal: this.#leaving.signal },
+    );
   }
 }

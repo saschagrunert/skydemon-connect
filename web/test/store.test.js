@@ -11,11 +11,11 @@ import {
   flightsCounted,
   flightsKept,
   forgetEverything,
+  forgetUnread,
   forgetUser,
   isByLink,
   isOutdated,
   keepAlways,
-  keepCharted,
   keepCurrency,
   keepFilesInTab,
   keepInTab,
@@ -28,7 +28,6 @@ import {
   keepsMine,
   keepsNames,
   keptAlways,
-  keptCharted,
   keptCurrency,
   keptInTab,
   keptMine,
@@ -369,13 +368,11 @@ test("whether each flight gets its forecast is kept, and a no at least gone", ()
   assert.equal(keptAlways(), null);
 });
 
-test("that the maps have no chart is kept until they have it again", () => {
-  assert.equal(keptCharted(), true);
-  assert.equal(keepCharted(false), true);
-  assert.equal(keptCharted(), false);
-  assert.equal(keepCharted(true), true);
-  assert.equal(keptCharted(), true);
-  assert.deepEqual(Object.keys(browser), []);
+test("that the maps' chart was off is forgotten, nothing else", () => {
+  keepAlways(true);
+  browser[`${PREFIX}chart`] = "false";
+  assert.equal(forgetUnread(), true);
+  assert.deepEqual(Object.keys(browser), [`${PREFIX}forecast`]);
 });
 
 /** What a browser keeps, as it is before a tab of a link is there. */
@@ -627,7 +624,6 @@ test("everything of the page is forgotten, nothing of another one's", async () =
   });
   keepCurrency("EUR");
   keepAlways(true);
-  keepCharted(false);
   keepInTab("state", 1);
   keepFilesInTab([file("a", 1)]);
   tab.other = "1";
@@ -656,8 +652,7 @@ test("a browser that refuses all of it throws nothing", async () => {
   assert.equal(keptCurrency(), null);
   assert.equal(keepAlways(true), false);
   assert.equal(keptAlways(), null);
-  assert.equal(keepCharted(false), false);
-  assert.equal(keptCharted(), true);
+  assert.equal(forgetUnread(), false);
   assert.equal(forgetUser(), false);
   assert.equal(await storeAircraft(file("a", 1)), false);
   assert.deepEqual(await storedAircraft(), []);

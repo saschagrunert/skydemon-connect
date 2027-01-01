@@ -178,6 +178,12 @@ export interface Calls {
    * Problem: bad-call, for fewer than two points.
    */
   find: { arg: FindPointsArg; answer: FoundPoints };
+  /**
+   * What a place on a map is that a point of a route is put at: of the points
+   * find knows, but for airfields without runways, the nearest up to nm from
+   * there, else that position. Its altitude is none. Problem: bad-call.
+   */
+  pointAt: { arg: PointAtArg; answer: RoutePoint };
 
   // The sums.
   /**
@@ -415,6 +421,13 @@ export interface FindPointsArg {
   text: string;
   /** The route it is to be put into. */
   points: RoutePoint[];
+}
+
+/** A position, and how far from it a point may be, in NM. */
+export interface PointAtArg {
+  lat: number;
+  lon: number;
+  nm: number;
 }
 
 /** What is picked for the airfields of a flight, each null for nothing. */
@@ -1809,6 +1822,8 @@ export interface MapArg {
   flight: string;
   /** How wide the map is by its height, e.g. 1.8. */
   aspect: number;
+  /** How many times as wide and high it is as its routes need, 1 at least. */
+  times: number;
 }
 
 /**

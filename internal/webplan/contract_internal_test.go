@@ -86,7 +86,7 @@ func contractTypes() map[string]reflect.Type {
 		reflect.TypeFor[WayBackArg](), reflect.TypeFor[WayBackFile](),
 		reflect.TypeFor[FlightPlan](), reflect.TypeFor[ChartsRoute](),
 		reflect.TypeFor[SendArg](), reflect.TypeFor[SentFlight](),
-		reflect.TypeFor[PastedFile](),
+		reflect.TypeFor[PastedFile](), reflect.TypeFor[PointAtArg](),
 		reflect.TypeFor[RouteTextArg](), reflect.TypeFor[RouteText](),
 		reflect.TypeFor[SuggestArg](), reflect.TypeFor[Suggestions](), reflect.TypeFor[Suggestion](),
 		reflect.TypeFor[PasteArg](),

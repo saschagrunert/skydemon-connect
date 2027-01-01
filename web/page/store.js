@@ -648,20 +648,10 @@ export function keptAlways() {
   return typeof isOn === "boolean" ? isOn : null;
 }
 
-// ---- The browser: whether the maps have the aeronautical chart
+// ---- The browser: what earlier pages kept
 
-const CHART = "chart";
-
-/**
- * Keeps whether they do. It says whether that is kept: only a no has to be.
- *
- * @param {boolean} isOn
- */
-export const keepCharted = (isOn) =>
-  put(browserStorage, CHART, isOn ? null : false);
-
-/** That, true for never said. */
-export const keptCharted = () => get(browserStorage, CHART) !== false;
+/** Forgets what they did and no page reads: that the maps' chart was off. */
+export const forgetUnread = () => put(browserStorage, "chart", null);
 
 // ---- The browser: the sign-in for NOTAMs
 

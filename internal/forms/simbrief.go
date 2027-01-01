@@ -126,7 +126,7 @@ func changesLevel(points []flightplan.Point) bool {
 	return false
 }
 
-// stepRoute is route's of points, their codes and preciseCoordinates, with
+// stepRoute is route's of points, their codes and PreciseCoordinates, with
 // each change of the altitude at the point it is at. CONFIRMED by SimBrief's
 // staff on Navigraph's forum: the route takes such a change as a point, a
 // slash and the flight level, the speed left out, thread 22887, e.g.
@@ -141,7 +141,7 @@ func changesLevel(points []flightplan.Point) bool {
 // altitude for all of it. So it does where the first leg isn't at LevelFt,
 // see Draft.
 func stepRoute(points []flightplan.Point, codes []string) string {
-	named := routePoints(points, codes, preciseCoordinates)
+	named := routePoints(points, codes, PreciseCoordinates)
 	steps, written := 0, 0
 
 	for i := 1; i+1 < len(points); i++ {
