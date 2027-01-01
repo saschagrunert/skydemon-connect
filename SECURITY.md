@@ -704,7 +704,9 @@ ask it for anything.
   hours, the page asks metars.eu (`metars.eu`) for the METAR, and within 30
   hours for the TAF, of its airfields and alternates, by their ICAO codes, and
   where one has none of the next airport within 30 NM, three stations for each
-  at most. It gets nothing else. The page asks it only for the flight shown:
+  at most. Within those 3 hours it asks for the METARs of airports within 20 NM
+  of the route, too, 20 at most, so metars.eu can tell about where the flight
+  goes. It gets nothing else. The page asks it only for the flight shown:
   by itself wherever it asks Open-Meteo by itself, else in the 10 minutes
   after a forecast that came by a tap. It asks again for a METAR after 10
   minutes, for a TAF after 30 and for one that a station lacks after 60, and

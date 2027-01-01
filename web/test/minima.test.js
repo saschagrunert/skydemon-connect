@@ -78,4 +78,13 @@ test("the worst airfield speaks for the flight", () => {
     mark: "amber",
     words: "EDFE ceiling 900 ft",
   });
+  // What is on the way comes behind the airfields, and before what isn't known.
+  const passed = { metar: { station: "EDXW" }, sky: low.sky };
+  const onWay = { reports: [{ ...passed, sky: fine.sky }, passed] };
+  assert.equal(skyOf({ fields: [low], onWay }).words, "EDFE ceiling 900 ft");
+  assert.deepEqual(skyOf({ fields: [fine, unknown], onWay }), {
+    mark: "amber",
+    words: "EDXW on the way ceiling 900 ft",
+    isOnWay: true,
+  });
 });

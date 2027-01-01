@@ -4,7 +4,7 @@
 // airspace.
 
 /** @import { MapField, MapGround, MapPoint, RouteMap } from "../planner.d.ts" */
-/** @import { Box, Line } from "./types.d.ts" */
+/** @import { Box, Line, WayMark } from "./types.d.ts" */
 
 import { clamp, crosses, grown, lerp, meets } from "./geometry.js";
 import { symbolParts } from "./sky.js";
@@ -21,6 +21,8 @@ const APART = 9;
 const SCALE = 0.8;
 /** The px between two symbols of points, at least. */
 const SYMBOL_GAP = 13;
+/** How far an airfield's mark is beside its symbol, px. */
+const BESIDE = [10, -9];
 /** The radius of the ring of an airfield that isn't the flight's, px. */
 const OTHER = 3;
 
@@ -92,12 +94,16 @@ export function shades(ft) {
  *   picked: string,
  *   nameOf: (route: string) => string,
  *   pick: (route: string) => void,
+ *   marks?: WayMark[],
+ *   read?: (station: string) => void,
  *   taken?: Box[],
- * }} how its size, the route picked, what a tap on another one does, and where
- *   something else is on it, so that no name is
+ * }} how its size, the route picked, what a tap on another one does, the
+ *   weather, what a tap on an airport with any does, and where something else
+ *   is on it, so that no name is
  */
 export function mapElement(map, how) {
   const { width, height, picked, nameOf, pick, taken = [] } = how;
+  const { marks = [], read } = how;
   /** @type {(place: { x: number, y: number }) => [number, number]} */
   const at = ({ x, y }) => [x * width, y * height];
   const own = map.routes.find(({ id }) => id === picked) ?? map.routes[0];
@@ -118,7 +124,12 @@ export function mapElement(map, how) {
   // give way, and it may touch the symbols of the points between.
   /** @type {(field: MapField) => Box} */
   const ringOf = (field) => around(at(field), OTHER + 1);
-  names.yielding = [...map.others.map(ringOf), ...symbols.map(boxOf)];
+  const weather = new Weather(marks, at, symbols.map(at));
+  names.yielding = [
+    ...map.others.map(ringOf),
+    ...symbols.map(boxOf),
+    ...weather.boxes,
+  ];
   const before = names.taken.length;
 
   // Its ends first, then the scale, which has other corners, and the
@@ -133,21 +144,27 @@ export function mapElement(map, how) {
   const scale = scaleOf(map.nm, width, height, names);
   const set = names.taken.slice(before);
   const rings = map.others.filter(
-    (field) => !set.some((box) => meets(ringOf(field), box)),
+    (field) =>
+      // One with weather has its mark in place of its ring.
+      !weather.has(field.id) &&
+      ![...set, ...weather.boxes].some((box) => meets(ringOf(field), box)),
   );
   names.yielding = [];
-  names.taken.push(...rings.map(ringOf), ...symbols.map(boxOf));
+  names.taken.push(
+    ...[...weather.boxes, ...rings.map(ringOf), ...symbols.map(boxOf)],
+  );
   named.forEach((field, i) => {
     if (!isEnd[i]) {
       names.set(at(field), field.id, SMALL, "fd-pale");
     }
   });
+  weather.name(names);
   // Along its line, where it is the furthest from the picked one.
   for (const { id, points } of others) {
     names.setAlong(points.map(at), nameOf(id));
   }
   for (const point of symbols) {
-    if (point.coded) {
+    if (point.coded && !weather.has(point.id)) {
       names.set(at(point), point.id, SMALL, "fd-pale");
     }
   }
@@ -165,31 +182,125 @@ export function mapElement(map, how) {
     ),
     svg("path", { class: "fd-line fd-edge", d: through(own.points.map(at)) }),
     svg("path", { class: "fd-line", d: through(own.points.map(at)) }),
-    ...symbols.map(({ kind, ...point }) => {
-      const [x, y] = at(point);
-      return svg(
-        "g",
-        {
-          class: "fd-symbol",
-          transform: `translate(${round(x)} ${round(y)}) scale(${SCALE})`,
-        },
-        ...symbolParts(kind),
-      );
-    }),
+    ...symbols.map((point) => pointElement(point, at(point))),
     ...map.fields.map((field) => fieldElement(field, at(field), 5)),
+    ...weather.elements,
     scale,
     ...names.elements,
     // Above all else, for the finger.
-    ...others.map(({ id, points }) => {
-      const hit = svg("path", {
-        class: "fd-map-hit",
-        d: through(points.map(at)),
-      });
-      hit.addEventListener("click", () => pick(id));
-      return hit;
-    }),
+    ...others.map(({ id, points }) =>
+      hitElement("path", { d: through(points.map(at)) }, () => pick(id)),
+    ),
+    ...(read ? weather.hits(read) : []),
   );
 }
+
+/**
+ * A point of the route, by its kind.
+ *
+ * @param {MapPoint} point
+ * @param {[number, number]} place
+ */
+const pointElement = ({ kind }, [x, y]) =>
+  svg(
+    "g",
+    {
+      class: "fd-symbol",
+      transform: `translate(${round(x)} ${round(y)}) scale(${SCALE})`,
+    },
+    ...symbolParts(kind),
+  );
+
+/**
+ * Where a finger taps something.
+ *
+ * @param {"path" | "circle"} name
+ * @param {Record<string, string | number>} shape
+ * @param {() => void} act
+ */
+function hitElement(name, shape, act) {
+  const hit = svg(name, { class: "fd-map-hit", ...shape });
+  hit.addEventListener("click", act);
+  return hit;
+}
+
+/** The weather on the map. */
+class Weather {
+  /**
+   * @param {WayMark[]} marks
+   * @param {(place: { x: number, y: number }) => [number, number]} at
+   * @param {[number, number][]} symbols where those of the route's points are
+   */
+  constructor(marks, at, symbols) {
+    this.all = marks.map((mark) => {
+      const [x, y] = at(mark);
+      // An airport may be a point of the route.
+      const isBeside =
+        mark.isOwn ||
+        symbols.some(([a, b]) => Math.hypot(a - x, b - y) < SYMBOL_GAP / 2);
+      const [right, down] = isBeside ? BESIDE : [0, 0];
+      /** @type {[number, number]} */
+      const place = [x + right, y + down];
+      return { mark, place };
+    });
+    this.onWay = this.all.filter(({ mark }) => !mark.isOwn);
+    this.boxes = this.all.map(({ place }) => around(place, 7));
+    this.elements = this.all.map(({ mark, place }) => markElement(mark, place));
+  }
+
+  /** @param {string} id */
+  has(id) {
+    return this.all.some(({ mark }) => mark.id === id);
+  }
+
+  /**
+   * Sets the codes of the airports on the way, those with something to look at
+   * first.
+   *
+   * @param {Names} names
+   */
+  name(names) {
+    const isLook = (/** @type {WayMark} */ { state }) => state === "look";
+    for (const { mark, place } of [
+      ...this.onWay.filter(({ mark }) => isLook(mark)),
+      ...this.onWay.filter(({ mark }) => !isLook(mark)),
+    ]) {
+      names.set(place, mark.id, SMALL, isLook(mark) ? "fd-bold" : "fd-pale");
+    }
+  }
+
+  /** @param {(station: string) => void} read */
+  hits(read) {
+    return this.onWay.map(({ mark, place: [x, y] }) =>
+      hitElement("circle", { cx: round(x), cy: round(y), r: 6 }, () =>
+        read(mark.id),
+      ),
+    );
+  }
+}
+
+/**
+ * The weather at an airport: an amber triangle for what to look at, as
+ * elsewhere on the page, a disc where nothing of it is below the minima, and a
+ * ring where that isn't known.
+ *
+ * @param {WayMark} mark
+ * @param {[number, number]} place
+ */
+const markElement = ({ state }, [x, y]) =>
+  svg(
+    "g",
+    {
+      class: `fd-weather fd-${state}`,
+      transform: `translate(${round(x)} ${round(y)})`,
+    },
+    ...(state === "look"
+      ? [
+          svg("path", { d: "M0-6.5 7 5.5H-7Z" }),
+          svg("path", { class: "fd-cut", d: "M0-2.5v4M0 3.2v1.3" }),
+        ]
+      : [svg("circle", { r: 4.5 })]),
+  );
 
 /**
  * Where a place of a route is, so many NM from its start, as shares of the map.

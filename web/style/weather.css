@@ -301,6 +301,51 @@
   font-size: inherit;
 }
 
+/* One airport on the way, in the sheet of all and on the large map. */
+.on-way,
+.map-station {
+  color: var(--pale);
+  font-size: var(--t6);
+}
+
+.on-way {
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+
+.on-way li + li {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--hairline);
+}
+
+:is(.on-way, .map-station) h3 {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--t5);
+  font-weight: 700;
+}
+
+:is(.on-way, .map-station) .where,
+:is(.on-way, .map-station) .which {
+  color: var(--dim);
+}
+
+:is(.on-way, .map-station) .report {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.as-sent {
+  margin-top: 6px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
 @media screen and (min-width: 45em) {
   .breeze {
     grid-area: 2 / 2;

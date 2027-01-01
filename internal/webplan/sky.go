@@ -101,32 +101,37 @@ func (f *fieldReports) sky(field *Airfield, minima *PlanMinima) FieldSky {
 		all.takeTAF(one, one.TAF.at(*f.At), field)
 	}
 
+	return all.told(minima)
+}
+
+// told is s against minima.
+func (s *skies) told(minima *PlanMinima) FieldSky {
 	out := FieldSky{
-		State: SkyUnknown, CeilingFt: all.Ceiling.Sure, VisibilityM: all.Sight.Sure,
+		State: SkyUnknown, CeilingFt: s.Ceiling.Sure, VisibilityM: s.Sight.Sure,
 		Marks: []SkyMark{},
 	}
 
-	if words := all.Ceiling.below(minima.CeilingFt, ceilingText); words != "" {
+	if words := s.Ceiling.below(minima.CeilingFt, ceilingText); words != "" {
 		out.Marks = append(out.Marks, SkyMark{
 			Words: "ceiling " + words, Than: than(ceilingText(minima.CeilingFt), minima.OwnCeiling),
 		})
 	}
 
-	if words := all.Sight.below(minima.VisibilityM, sightText); words != "" {
+	if words := s.Sight.below(minima.VisibilityM, sightText); words != "" {
 		out.Marks = append(out.Marks, SkyMark{
 			Words: "visibility " + words,
 			Than:  than(metresText(minima.VisibilityM), minima.OwnVisibility),
 		})
 	}
 
-	for _, words := range all.Thunder {
+	for _, words := range s.Thunder {
 		out.Marks = append(out.Marks, SkyMark{Words: words, Than: ""})
 	}
 
 	switch {
 	case len(out.Marks) > 0:
 		out.State = SkyLook
-	case all.known():
+	case s.known():
 		out.State = SkyFine
 	}
 

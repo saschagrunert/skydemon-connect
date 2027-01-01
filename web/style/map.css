@@ -106,6 +106,53 @@
   font-size: 0.6875rem;
 }
 
+/* The weather on the way: one line, whatever it says, so that nothing below it
+   moves. */
+.way-line {
+  display: flex;
+  align-items: center;
+  min-height: 1.5em;
+  margin-top: 8px;
+  color: var(--pale);
+  font-size: var(--t6);
+}
+
+.way-line:empty {
+  display: none;
+}
+
+.way-line .link {
+  margin: -13px 0;
+  color: var(--ink);
+  font-size: inherit;
+}
+
+/* That of one airport, over the half of the large map that this isn't in. */
+.map-station {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  left: 8px;
+  max-width: 30rem;
+  max-height: 45%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--raised);
+  box-shadow:
+    0 0 0 1px var(--hairline),
+    0 1px 4px rgb(0 0 0 / 30%);
+  overflow-y: auto;
+}
+
+.map-station.on-top {
+  top: 52px;
+  bottom: auto;
+}
+
+.map-station[hidden] {
+  display: none;
+}
+
 /* The large one, as high as its sheet can be. */
 .pane:has(.big-map) {
   max-width: 100rem;

@@ -184,10 +184,10 @@ func (p *Planner) figuresOfCraft(c *craft) *craftFigures {
 // the alternate, where it has one, with what is picked for them. goingOnKg is
 // the takeoff's weight without refuelling, for a flight later in a trip: it
 // counts where it is more, as nobody knows here whether the pilot refuels.
-// METARs and TAFs are those of now, with which of them to ask for.
+// METARs and TAFs are those of now, with what found them.
 func (p *Planner) fieldsOf(
 	s *sums, want *FieldPicks, goingOnKg *int, figures *craftFigures, now time.Time,
-) ([]PlanField, []ReportAsk) {
+) ([]PlanField, *reporter) {
 	if want == nil {
 		want = &FieldPicks{}
 	}
@@ -236,7 +236,7 @@ func (p *Planner) fieldsOf(
 		sayHeavier(out, takeoffKg)
 	}
 
-	return out, reporter.Asks
+	return out, reporter
 }
 
 // fieldWeights are those of the takeoff and the landing, 0 for not known, with

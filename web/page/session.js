@@ -67,7 +67,7 @@ const PATIENCE = 1500;
 const FORECASTS = 12;
 
 /** How many METARs and TAFs are kept for a reload: those of some flights. */
-const REPORTS = 24;
+const REPORTS = 64;
 
 /** @type {Mine} */
 const NOTHING_OWN = {

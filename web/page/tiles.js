@@ -18,6 +18,7 @@ import { goToPart } from "./fold.js";
 import { enoughOf } from "./fuel.js";
 import { percent } from "./gauge.js";
 import { skyOf } from "./minima.js";
+import { openWay } from "./onway.js";
 import { classes, dot, tick } from "./parts.js";
 import { runwaysLine } from "./runways.js";
 import { pickedAt } from "./runwaysheet.js";
@@ -354,7 +355,7 @@ function weatherTile(app, flight, plan) {
   const { kt, gustKt, from } = strongest.wind;
   const gusts = gustKt !== null && gustKt > kt ? ` G${number(gustKt)}` : "";
   const figure = number(kt) + gusts;
-  const { mark, words } = skyOf(plan);
+  const { mark, words, isOnWay } = skyOf(plan);
   const sky = { ok: "", amber: words, open: "clouds and visibility not known" };
   return {
     name: "Weather",
@@ -367,7 +368,7 @@ function weatherTile(app, flight, plan) {
         .filter(Boolean)
         .join(", ") + ` at ${strongest.field.airfield.id}`,
     picture: arrow(from),
-    act: () => goToPart("runways"),
+    act: () => (isOnWay ? openWay(app) : goToPart("runways")),
   };
 }
 

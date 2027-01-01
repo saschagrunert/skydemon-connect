@@ -41,7 +41,8 @@
 //     distances.go has internal/distances work out the takeoff and the
 //     landings, on the runways runways.go reads of the airports' file, or the
 //     pilot's own, in the worst of the weathers worst.go has, and sky.go
-//     compares the clouds and the visibility there with the pilot's minima.
+//     compares the clouds and the visibility there with the pilot's minima,
+//     as onway.go does with those of airports near the way.
 //     cost.go is what a flight costs, by its aircraft's rate or the pilot's own.
 //     notes.go tells what the figures don't. eet.go and balanceof.go are of the
 //     exe, not of the page: the time of a flight for VATSIM's form, and its

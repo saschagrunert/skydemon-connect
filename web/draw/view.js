@@ -82,6 +82,20 @@ export const leastShare = (world, width) =>
   Math.min(1, width / (TILE * MOST * 2 ** LAST * world.across));
 
 /**
+ * Where a place of a map is in a view, as shares of that.
+ *
+ * @template {{ x: number, y: number }} T
+ * @param {T} place
+ * @param {View} view
+ * @returns {T}
+ */
+export const seenAt = (place, view) => ({
+  ...place,
+  x: (place.x - view.x) / view.share,
+  y: (place.y - view.y) / view.share,
+});
+
+/**
  * A map as it is seen: its places are shares of the view then, less than 0 or
  * more than 1 for those outside.
  *
@@ -91,11 +105,7 @@ export const leastShare = (world, width) =>
  */
 export function seen(map, view) {
   /** @type {<T extends { x: number, y: number }>(place: T) => T} */
-  const at = (place) => ({
-    ...place,
-    x: (place.x - view.x) / view.share,
-    y: (place.y - view.y) / view.share,
-  });
+  const at = (place) => seenAt(place, view);
   return {
     ...map,
     nm: map.nm * view.share,

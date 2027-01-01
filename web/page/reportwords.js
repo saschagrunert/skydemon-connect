@@ -56,13 +56,7 @@ export function reportsPart(field) {
       { "data-do": "reports-" + role },
       all.map((report, i) => [
         report.station !== all[i - 1]?.station && whereLine(report),
-        h(
-          "span",
-          { class: "report" },
-          h("span", { class: "which" }, `${report.head}: `),
-          factsOf(report.said),
-          " ",
-        ),
+        h("span", { class: "report" }, reportText(report), " "),
       ]),
       h("span", { class: "sr" }, "As sent"),
     ),
@@ -89,6 +83,25 @@ export function reportsPart(field) {
     ),
   );
 }
+
+/**
+ * What a report says, in plain words.
+ *
+ * @param {FieldReport} report
+ * @returns {Child}
+ */
+export const reportText = ({ head, said }) => [
+  h("span", { class: "which" }, `${head}: `),
+  factsOf(said),
+];
+
+/**
+ * A METAR as sent.
+ *
+ * @param {FieldReport} report
+ */
+export const sentText = ({ sent }) =>
+  h("p", { class: "as-sent" }, sent.map(({ text }) => text).join(" "));
 
 /**
  * What a report says of now, each fact by itself, and behind them what it
@@ -181,6 +194,17 @@ export const reportSource = (fields) =>
   ];
 
 /**
+ * Whose the METARs are, where there is no TAF.
+ *
+ * @returns {Child[]}
+ */
+export const metarsBy = () => [
+  "METARs of NOAA, by ",
+  away(METARS_EU, "metars.eu"),
+  ", clouds above ground.",
+];
+
+/**
  * By what the figures of an airfield's runways are, "" for the model alone.
  *
  * @param {PlanField} field
@@ -203,5 +227,5 @@ export function countedWords({ air, metar, taf }) {
 export const askedWords = () => [
   "METAR and TAF are from ",
   away(METARS_EU, "metars.eu"),
-  ", which has them from NOAA. It gets the codes of your airfields and alternates, and of airports near them.",
+  ", which has them from NOAA. It gets the codes of your airfields and alternates, and of airports near them and your route.",
 ];

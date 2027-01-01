@@ -16,7 +16,7 @@ func (p *Planner) plan(arg FlightArg) (Plan, error) {
 
 	figures := p.figuresOf(picked)
 	now := time.UnixMilli(arg.Now)
-	fields, asks := p.fieldsOf(s, arg.Fields, arg.GoingOnKg, figures, now)
+	fields, reporter := p.fieldsOf(s, arg.Fields, arg.GoingOnKg, figures, now)
 	s.Fields, s.CrossLimitKt = fields, figures.CrossLimitKt
 
 	out := Plan{
@@ -24,7 +24,6 @@ func (p *Planner) plan(arg FlightArg) (Plan, error) {
 		Picks:        picked.Taken,
 		Changed:      picked.Changed,
 		Flown:        p.choiceOf(s),
-		Planned:      nil,
 		Still:        s.still(),
 		Points:       p.planPoints(s),
 		Procedures:   picked.Route.planProcedures(s.Way),
@@ -32,7 +31,6 @@ func (p *Planner) plan(arg FlightArg) (Plan, error) {
 		Balance:      s.Balance,
 		Loading:      s.loading(),
 		Fields:       s.Fields,
-		Asks:         asks,
 		Known:        figures.Known(),
 		CrossLimitKt: s.CrossLimitKt,
 		Minima:       p.minimaOf(picked.Route.Head.Rules),
@@ -40,6 +38,8 @@ func (p *Planner) plan(arg FlightArg) (Plan, error) {
 		Terrain:      p.terrainOf(s),
 		Notes:        notesOf(s, now),
 	}
+
+	out.OnWay, out.Asks = p.onWay(s, reporter, &out.Minima)
 
 	rows := []Choice{out.Flown}
 	nameRows(rows, []*sums{s}, QuestionAltitude)

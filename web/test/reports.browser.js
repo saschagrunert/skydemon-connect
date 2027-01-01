@@ -408,7 +408,7 @@ windTest(
     await tap(page, "wind-sent");
     assert.match(
       await textOf(sheet(page)),
-      /METAR and TAF are from metars\.eu, which has them from NOAA\. It gets the codes of your airfields and alternates, and of airports near them\./,
+      /METAR and TAF are from metars\.eu, which has them from NOAA\. It gets the codes of your airfields and alternates, and of airports near them and your route\./,
     );
   },
 );

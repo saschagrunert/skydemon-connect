@@ -329,8 +329,8 @@ alternates, it asks [Open-Meteo](https://open-meteo.com), which can tell which
 airfields these are, first as you tap **Add forecast**, and from then on for each
 flight you open on that device, until you turn that off. With it, for a
 flight within 30 hours, [metars.eu](https://metars.eu/) gets the codes of
-your airfields and alternates, and of airports near them, for their METARs
-and TAFs. Both see your IP address. The aeronautical chart on the map of your
+your airfields and alternates, and of airports near them and your route, for
+their METARs and TAFs. Both see your IP address. The aeronautical chart on the map of your
 routes comes from the server of [open
 flightmaps](https://www.openflightmaps.org/), for each flight you open and
 without a tap, until you turn off **Chart** there: it sees your IP address and

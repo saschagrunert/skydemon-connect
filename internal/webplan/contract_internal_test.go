@@ -97,6 +97,7 @@ func contractTypes() map[string]reflect.Type {
 		reflect.TypeFor[LegWind](), reflect.TypeFor[StillAir](),
 		reflect.TypeFor[FieldWindsArg](), reflect.TypeFor[FieldAir](), reflect.TypeFor[FieldWind](),
 		reflect.TypeFor[ReportArg](), reflect.TypeFor[ReportRead](), reflect.TypeFor[ReportAsk](),
+		reflect.TypeFor[WayWeather](), reflect.TypeFor[WayReport](),
 		reflect.TypeFor[FieldReport](), reflect.TypeFor[SentPart](),
 		reflect.TypeFor[CountedWind](), reflect.TypeFor[WorseWind](),
 		reflect.TypeFor[Performance](),

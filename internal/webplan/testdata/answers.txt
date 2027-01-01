@@ -588,6 +588,7 @@ plan.nearby[0].tight false
 plan.nearby[0].track 320
 plan.nearby[0].wind false
 plan.notes []
+plan.onWay null
 plan.picks {"aircraft":"a#2","altitude":"planned","loads":null,"power":"65 %","route":"f#1.1"}
 plan.planned {"cost":164,"left":46.9,"leftMin":169,"minutes":41,"takeoffKg":1050,"trip":13.1}
 plan.points[0] {"coded":true,"extra":false,"fieldFt":197,"ft":197,"id":"EDKB","kind":"Aerodrome","left":60,"leg":null,"min":0,"name":"Bonn-Hangelar","nameless":false,"near":"","procedure":null}
@@ -809,6 +810,7 @@ plan.nearby[0].tight false
 plan.nearby[0].track 320
 plan.nearby[0].wind false
 plan.notes []
+plan.onWay null
 plan.picks {"aircraft":"a#4","altitude":"6500","loads":null,"power":"65 %","route":"f#1.1"}
 plan.planned {"cost":164,"left":46.9,"leftMin":169,"minutes":41,"takeoffKg":1050,"trip":13.1}
 plan.points[0] {"coded":true,"extra":false,"fieldFt":197,"ft":197,"id":"EDKB","kind":"Aerodrome","left":105,"leg":null,"min":0,"name":"Bonn-Hangelar","nameless":false,"near":"","procedure":null}
@@ -1147,6 +1149,7 @@ plan.notes[0] {"check":false,"code":"aircraft","text":"Your Diamond DA40D (D-EXX
 plan.notes[1] {"check":false,"code":"cruise","text":"Cruise profile: 65 %, 115 kt at 4,500 ft, closest to SimBrief's 120 kt and 17.9 L/h."}
 plan.notes[2] {"check":false,"code":"fuel","text":"Fuel and payload from SimBrief: 60 kg (71.4 L) plus its 6 L unusable, 1 passenger of 80 kg besides the pilot, 10 kg of baggage."}
 plan.notes[3] {"check":false,"code":"alternate","text":"SimBrief's alternate EDFM is the route's alternate."}
+plan.onWay null
 plan.picks {"aircraft":"a#2","altitude":"planned","loads":null,"power":"65 %","route":"s#8.1"}
 plan.planned {"cost":164,"left":50.3,"leftMin":181,"minutes":41,"takeoffKg":1053,"trip":13.1}
 plan.points[0] {"coded":true,"extra":false,"fieldFt":197,"ft":197,"id":"EDKB","kind":"Aerodrome","left":63.4,"leg":null,"min":0,"name":"Bonn-Hangelar","nameless":false,"near":"","procedure":null}
@@ -1513,6 +1516,7 @@ plan.nearby []
 plan.notes[0] {"check":true,"code":"aircraft","text":"SimBrief planned it for N123AB of type BE36, which none of your aircraft here is. Open its file to see time and fuel."}
 plan.notes[1] {"check":false,"code":"procedures","text":"SimBrief's SID ALPHA2 and STAR DELTA3 are counted here. Load them in the avionics."}
 plan.notes[2] {"check":false,"code":"alternate","text":"SimBrief's alternate KCCC is the route's alternate."}
+plan.onWay null
 plan.picks {"aircraft":"","altitude":"planned","loads":null,"power":"","route":"s#9.1"}
 plan.planned null
 plan.points[0] {"coded":true,"extra":false,"fieldFt":null,"ft":null,"id":"KAAA","kind":"Aerodrome","left":null,"leg":null,"min":null,"name":"","nameless":false,"near":"","procedure":null}

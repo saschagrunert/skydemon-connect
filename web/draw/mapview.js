@@ -2,13 +2,13 @@
 // that where it is wanted and there, and the lines and the names above both.
 
 /** @import { RouteMap } from "../planner.d.ts" */
-/** @import { Box } from "./types.d.ts" */
+/** @import { Box, WayMark } from "./types.d.ts" */
 /** @import { View } from "./view.js" */
 
 import { Chart } from "./chart.js";
 import { groundElement, mapElement } from "./map.js";
 import { html, setAttributes } from "./svg.js";
-import { seen } from "./view.js";
+import { seen, seenAt } from "./view.js";
 
 /**
  * How it is drawn: its size on the page, how many times larger its names are
@@ -22,6 +22,8 @@ import { seen } from "./view.js";
  *   picked: string,
  *   nameOf: (route: string) => string,
  *   pick: (route: string) => void,
+ *   marks: WayMark[],
+ *   read?: (station: string) => void,
  *   taken: () => Box[],
  * }} How
  */
@@ -78,6 +80,7 @@ export class MapView {
         ...how,
         width: width / scale,
         height: height / scale,
+        marks: how.marks.map((mark) => seenAt(mark, view)),
         taken: how.taken().map(({ left, top, right, bottom }) => ({
           left: left / scale,
           top: top / scale,

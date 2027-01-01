@@ -4,14 +4,15 @@
  */
 
 /** @import { Flight, Plan, RouteMap } from "../planner.d.ts" */
+/** @import { WayMark } from "../draw/types.d.ts" */
 /** @import { App } from "./types.d.ts" */
 
 import { textScale } from "../draw/frame.js";
 import { MapView } from "../draw/mapview.js";
 import { watchSize } from "../draw/sizes.js";
-import { WHOLE, leastShare, moved, zoomed } from "../draw/view.js";
+import { WHOLE, leastShare, moved, seenAt, zoomed } from "../draw/view.js";
 import { chartSwitch, creditPart, isCharted, tellChart } from "./charted.js";
-import { h } from "./dom.js";
+import { h, refill } from "./dom.js";
 import {
   arrange,
   boxesIn,
@@ -23,7 +24,9 @@ import {
   unlessGone,
 } from "./mapwords.js";
 import { nb } from "./parts.js";
+import { stationPart } from "./onway.js";
 import { routeOf } from "./picks.js";
+import { marksOn } from "./waymarks.js";
 
 /** How much wider or narrower it gets before Go frames it anew. */
 const ASPECT_STEP = 0.02;
@@ -51,6 +54,8 @@ export class BigMap {
   /** The fingers on it, by their pointers, and how far they went, px. */
   #held = /** @type {Map<number, { x: number, y: number }>} */ (new Map());
   #went = 0;
+  /** The airport whose weather is read, "" for none. */
+  #read = "";
 
   /**
    * Opens it, all of the map in sight.
@@ -83,12 +88,24 @@ export class BigMap {
       ...[this.chart, this.closer, this.further],
     );
     this.note = h("p", { class: "chart-note", hidden: true });
+    this.station = h("div", {
+      class: "map-station",
+      "aria-live": "polite",
+      hidden: true,
+    });
     this.credit = creditPart();
     this.element = h(
       "div",
       { class: "panel big-map" },
       h("h2", null, nb(flight.title)),
-      h("div", { class: "map-frame" }, this.map, this.tools, this.note),
+      h(
+        "div",
+        { class: "map-frame" },
+        this.map,
+        this.tools,
+        this.note,
+        this.station,
+      ),
       this.credit,
     );
     app.sheet(
@@ -154,11 +171,13 @@ export class BigMap {
     this.further.setAttribute("aria-disabled", String(share >= 1));
     // The map stays as large as it is without that.
     this.credit.classList.toggle("unseen", !charted);
+    const marks = marksOn(map, plan);
+    this.#tellStation(marks);
     this.view.show(
       map,
       this.#look,
       {
-        ...{ width, height, scale: textScale(width), charted, picked },
+        ...{ width, height, scale: textScale(width), charted, picked, marks },
         nameOf: (route) => names.get(route) ?? "",
         pick: (route) => {
           // Not by the click of a finger that moved the map.
@@ -167,10 +186,34 @@ export class BigMap {
             app.draw();
           }
         },
-        taken: () => boxesIn(element, this.tools, this.note),
+        read: (station) => {
+          if (this.#went <= SLOP) {
+            this.#read = station === this.#read ? "" : station;
+            this.#draw();
+          }
+        },
+        taken: () => boxesIn(element, this.tools, this.note, this.station),
       },
       () => this.#tellChart(),
     );
+  }
+
+  /**
+   * Shows the weather of the airport tapped, in the half of the map it isn't in.
+   *
+   * @param {WayMark[]} marks
+   */
+  #tellStation(marks) {
+    const report = this.plan.onWay?.reports.find(
+      ({ metar }) => metar.station === this.#read,
+    );
+    const mark = marks.find(({ id, isOwn }) => id === this.#read && !isOwn);
+    this.station.hidden = !report || !mark;
+    if (report && mark) {
+      refill(this.station, stationPart(report));
+      const isLow = seenAt(mark, this.#look).y > 0.5;
+      this.station.classList.toggle("on-top", isLow);
+    }
   }
 
   #tellChart() {
@@ -226,6 +269,12 @@ export class BigMap {
       },
       { passive: false },
     );
+    map.addEventListener("click", (event) => {
+      if (this.#read && this.#went <= SLOP && !isOnRoute(event)) {
+        this.#read = "";
+        this.#drawSoon();
+      }
+    });
     map.addEventListener("dblclick", (event) => {
       if (!isOnRoute(event)) {
         this.#zoom(STEP, this.#placeOf(event));
