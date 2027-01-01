@@ -71,7 +71,7 @@ notamTest(
   PC,
   async ({ page, url, easy }) => {
     await page.locator('[data-do="notams"]').waitFor();
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(1300);
     // Nobody is asked before the tap.
     assert.deepEqual([easy.asked, easy.grants], [[], []]);
     await getAll(page);
@@ -111,41 +111,44 @@ notamTest(
 );
 
 notamTest(
-  "a route that goes elsewhere has none before they are got for it, too",
+  "a route that goes elsewhere gets its own, and that before keeps them",
   PC,
   async ({ page, easy }) => {
     await getAll(page);
     await tap(page, "change-route");
     await page.getByRole("button", { name: "Remove 2", exact: true }).click();
     await tap(page, "apply-route");
-    await page.locator('[data-do="notams"]').waitFor();
+    await part(page).locator(".getting").waitFor();
     assert.equal(await part(page).locator(".groups").count(), 0);
-    await tap(page, "notams");
     await part(page).locator(".groups").waitFor();
     const [before, after] = easy.asked.map(({ area }) => area.waypoints.length);
     assert.equal(after, before - 1);
+    await page.getByRole("radio").first().click();
+    await settled(page);
+    assert.equal(await part(page).locator(".groups").count(), 1);
+    await page.waitForTimeout(1300);
+    assert.equal(easy.asked.length, 2);
   },
 );
 
 notamTest(
-  "signed in, a tap gets them, also after a reload, until the pilot signs out",
+  "signed in, they come by themselves, until the pilot signs out",
   PHONE,
   async ({ page, easy }) => {
     await getAll(page);
     await page.reload();
     await page.locator(".facts").waitFor();
-    // None is kept, nor asked for by itself.
+    // None is kept.
     assert.equal(await part(page).locator(".groups").count(), 0);
-    assert.equal(easy.asked.length, 1);
-    await tap(page, "notams");
     await part(page).locator(".groups").waitFor();
     assert.equal(easy.asked.length, 2);
     assert.deepEqual(easy.grants, ["authorization_code"]);
     await tap(page, "notams-out");
     assert.equal(await part(page).locator(".groups").count(), 0);
     assert.equal(await signedIn(page), null);
-    await page.waitForTimeout(100);
+    await page.waitForTimeout(1300);
     assert.deepEqual(easy.revoked, ["renew-1"]);
+    assert.equal(easy.asked.length, 2);
   },
 );
 
@@ -287,6 +290,72 @@ notamTest(
       .getByText("These are today's: other days need EasyVFR Live.")
       .waitFor();
     assert.equal(easy.asked.length, 3);
+    await page.waitForTimeout(1300);
+    assert.equal(easy.asked.length, 3);
+  },
+);
+
+notamTest(
+  "what came is asked for again after 6 hours, and what failed isn't before",
+  { ...PC, wrong: FAILED },
+  async ({ page, easy }) => {
+    await getAll(page);
+    const lookAgain = async (hours) => {
+      await page.evaluate((ms) => {
+        const { now } = Date;
+        Date.now = () => now() + ms;
+        document.dispatchEvent(new globalThis.Event("visibilitychange"));
+      }, hours * HOUR);
+      await page.waitForTimeout(1300);
+      await settled(page);
+      return easy.asked.length;
+    };
+    assert.equal(await lookAgain(5), 1);
+    easy.brief = () => refused(503, "data_unavailable");
+    assert.equal(await lookAgain(1.1), 2);
+    await failed(page).getByText("can't answer just now").waitFor();
+    assert.equal(await part(page).locator(".groups").count(), 1);
+    assert.equal(await lookAgain(1), 2);
+    easy.brief = () => refused(429, "rate_limited");
+    await again(page);
+    assert.equal(easy.asked.length, 3);
+    assert.equal(await lookAgain(0), 3);
+    easy.brief = () => briefing(SOME);
+    assert.equal(await lookAgain(0.1), 4);
+    assert.equal(await failed(page).count(), 0);
+  },
+);
+
+notamTest(
+  "a closed airfield is told at yours, not at one you pass, nor at another time",
+  PHONE,
+  async ({ page, easy }) => {
+    const closed = { code: "QMRLC", itemD: "2200-0345" };
+    easy.brief = () =>
+      briefing([
+        notam("A1/26", "EDKB", "Runway 11/29 closed.", closed),
+        notam("A2/26", "EDFE", "Hour(s) of service/servicing: close(d/ing).", {
+          code: "QFAAH",
+        }),
+        notam("A3/26", "EDDZ", "Aerodrome closed.", { code: "QFALC" }),
+      ]);
+    await getAll(page);
+    assert.deepEqual(await groups(page), [
+      "EDKB 1 NOTAM",
+      "EDFE May be closed 1 NOTAM",
+      "On the way 0 NOTAMs",
+      "Airfields you pass 1 NOTAM",
+    ]);
+    await group(page, "EDKB").locator("summary").click();
+    assert.match(
+      await textOf(group(page, "EDKB").locator("li")),
+      /^Runway closed, not while you are there A1\/26 Runway 11\/29 closed\./,
+    );
+    await group(page, "EDFE").locator("summary").click();
+    assert.match(
+      await textOf(group(page, "EDFE").locator("li")),
+      /^May be closed A2\/26 Hours of service: closed\./,
+    );
   },
 );
 

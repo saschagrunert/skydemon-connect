@@ -731,11 +731,14 @@ ask it for anything.
   2.1 with PKCE and a state that only the tab you left from knows; an answer
   without that state is dropped. The access reads NOTAMs and airspace, and
   nothing of your account; it lasts up to an hour, and what renews it until you
-  sign out or EasyVFR ends it. Both are sent to EasyVFR alone. With each tap
-  the page asks `dynam.easyvfr.stream` for the NOTAMs along the route's points
-  and around the alternate, for the day of the flight. It gets nothing else of
-  the flight, and is asked for nothing without a tap. **Sign out of EasyVFR**
-  and **Forget everything** delete both here, and ask EasyVFR to end them.
+  sign out or EasyVFR ends it. Both are sent to EasyVFR alone. Signed in, the
+  page asks `dynam.easyvfr.stream` for the NOTAMs along the route's points and
+  around the alternate, for the day of the flight: at a tap, and by itself for
+  the flight shown, for the same route and day once in 6 hours at most, but
+  again for want of a connection or once EasyVFR takes more, never while it is
+  hidden nor for the example. It gets nothing else of the flight, and before the
+  sign-in it is asked for nothing. **Sign out of EasyVFR** and **Forget
+  everything** delete both here, and ask EasyVFR to end them.
 - **What a link can open.** Anybody can make an address of the page with files
   behind `#open=`, as [a shortcut](docs/web.md#from-the-share-sheet) or [a
   flight sent](docs/web.md#send-it-as-a-link) does. A browser doesn't send

@@ -13,13 +13,14 @@ export const TODAY = "2026-06-20";
 
 /** One NOTAM as a record, with what it has otherwise than most. */
 export const notam = (number, locations, text, more = {}) => {
-  const { code = "QFAXX", low, high, itemD, ...own } = more;
+  const { code = "QFAXX", raw, low, high, itemD, ...own } = more;
   return {
     _id: `EDDZ${number.replace("/", "")}`,
     ...(low && { lowerLimit: low }),
     easyvfr: {
       kind: "notam",
       format: "airport",
+      scopes: ["en-route"],
       validFrom: "2026-06-18T06:00:00Z",
       validUntil: "2026-07-02T14:00:00Z",
       ...(low && { lowerLimitText: `FL${low.value}` }),
@@ -31,7 +32,7 @@ export const notam = (number, locations, text, more = {}) => {
         number,
         locations,
         qCode: code,
-        itemE: text.toUpperCase(),
+        itemE: raw ?? text.toUpperCase(),
         itemEReadable: text,
         ...(itemD && { itemD }),
       },

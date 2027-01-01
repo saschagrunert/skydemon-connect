@@ -23,7 +23,10 @@ import { zuluOfDay } from "./text.js";
  * @property {string} number e.g. "A0123/26"
  * @property {string[]} places the codes of the airfields or FIRs it is of
  * @property {string} code its Q-code, e.g. "QMRLC"
+ * @property {string[]} scopes what it is for, e.g. "aerodrome", as EasyVFR has it
  * @property {string} text
+ * @property {boolean} isClosing whether the text says of an airfield that it is
+ *   closed, whatever the code is
  * @property {string} schedule when it holds within its time, as published
  * @property {number} from in ms, NaN for not known
  * @property {number} until NaN for no end, or none known
@@ -114,7 +117,9 @@ function notamOf(record) {
   const { easyvfr, lowerLimit } = record ?? {};
   const { notam } = easyvfr ?? {};
   const id = textOf(record?._id);
-  const text = textOf(notam?.itemEReadable) || textOf(notam?.itemE);
+  const code = textOf(notam?.qCode);
+  const published = textOf(notam?.itemE);
+  const text = plain(textOf(notam?.itemEReadable)) || published;
   if (!id || !text) {
     return null;
   }
@@ -127,8 +132,12 @@ function notamOf(record) {
     places: textOf(notam.locations)
       .split(/[\s,]+/)
       .filter(Boolean),
-    code: textOf(notam.qCode),
+    code,
+    scopes: Array.isArray(easyvfr.scopes) ? easyvfr.scopes : [],
     text,
+    isClosing: (/^QFAA/.test(code) ? CLOSED : CLOSING).test(
+      `${published} ${text}`,
+    ),
     schedule: textOf(notam.itemD),
     from: timeOf(easyvfr.validFrom),
     until: timeOf(easyvfr.validUntil),
@@ -141,6 +150,23 @@ function notamOf(record) {
     link: linkOf(easyvfr.links?.map),
   };
 }
+
+/** What is said of an airfield that is closed, as published or written out. */
+const CLOSING =
+  /\b(AD|ARPT|AERODROME|AIRPORT|AIRFIELD)\b:? (IS |WILL BE )?(CLSD|CLOSED|NOT AVBL|NOT AVAILABLE)\b/i;
+/** The same where it is about the airfield's hours, or who may use it. */
+const CLOSED = /\b(CLSD|CLOSED)\b/i;
+
+/**
+ * A text written out by EasyVFR without the forms it leaves open, as of CLSD:
+ * "close(d/ing)".
+ *
+ * @param {string} text
+ */
+const plain = (text) =>
+  text
+    .replace(/\b(close)\(d\/ing\)/gi, "$1d")
+    .replace(/\b(hour)\(s\) of service\/servicing\b/gi, "$1s of service");
 
 /** What each of EasyVFR's units is in feet: metres, feet and flight levels. */
 const FEET = new Map([
@@ -163,17 +189,28 @@ function feetOf(limit) {
 // ---- Which to look at first
 
 /**
- * What Q-codes are to be looked at, by their subject and what is with it: the
- * words are of the code, as the text may say that it is for a part of the day,
- * or for one of several runways.
+ * What Q-codes of an airfield are to be looked at, by their subject and what is
+ * with it: the words are of the code, as the text may say that it is for one of
+ * several runways.
  *
  * @type {[RegExp, string][]}
  */
-const LOOK = [
+const AT_FIELD = [
   [/^QFA(LC|AU)$/, "Airfield closed"],
   [/^QFALV$/, "Closed to VFR"],
+  [/^QFALN$/, "Closed at night"],
   [/^QMR(LC|AU)$/, "Runway closed"],
   [/^QFU(LC|AU)$/, "No fuel"],
+];
+
+/** Those of it that come after what the text says of it. @type {[RegExp, string][]} */
+const IN_TEXT = [
+  [/^QFAAH$/, "Opening hours"],
+  [/^QFAAP$/, "Only with permission"],
+];
+
+/** Those of airspace, wherever that is. @type {[RegExp, string][]} */
+const ON_WAY = [
   [/^QRP(?!CD|CN|XX)/, "Prohibited area"],
   [/^QRT(?!CD|CN|XX)/, "Temporary restricted area"],
   [/^QRRCA$/, "Restricted area active"],
@@ -181,12 +218,24 @@ const LOOK = [
 ];
 
 /**
+ * @param {[RegExp, string][]} kinds
+ * @param {string} code
+ */
+const wordsOf = (kinds, code) =>
+  kinds.find(([kind]) => kind.test(code))?.[1] ?? "";
+
+/**
  * Why to look at a NOTAM first, "" for no such reason.
  *
- * @param {Pick<Notam, "code">} notam
+ * @param {Pick<Notam, "code" | "isClosing">} notam
+ * @param {boolean} isOwn whether it is with an airfield of the flight
  */
-export const lookWords = ({ code }) =>
-  LOOK.find(([kind]) => kind.test(code))?.[1] ?? "";
+export const lookWords = ({ code, isClosing }, isOwn) =>
+  wordsOf(ON_WAY, code) ||
+  (isOwn
+    ? wordsOf(AT_FIELD, code) ||
+      (isClosing ? "May be closed" : wordsOf(IN_TEXT, code))
+    : "");
 
 // ---- To what they belong
 
@@ -194,63 +243,166 @@ export const lookWords = ({ code }) =>
 const CLEAR_OF = 1000;
 
 /**
+ * A NOTAM in a group.
+ *
+ * @typedef {object} Item
+ * @property {Notam} notam
+ * @property {string} look why to look at it first, "" for no such reason
+ * @property {boolean} isThen whether it may hold while the flight is there
+ */
+
+/**
  * NOTAMs that belong together, those to look at first at the top.
  *
  * @typedef {object} Group
  * @property {string} id
  * @property {string} name
- * @property {Notam[]} notams
+ * @property {Item[]} items
  * @property {string[]} looks why to look at some of them, each once
  */
 
+/** When a flight is somewhere, in ms. @typedef {{ from: number, to: number }} Stay */
+
 /**
  * The NOTAMs of a flight by its airfields, which are there without any, too,
- * then those on the way, and last those that don't concern it.
+ * then those on the way, and last those that hardly concern it: of airfields it
+ * only passes, and above it or for IFR.
  *
  * @param {Notam[]} all
  * @param {Pick<Plan, "fields"> & { flown: Pick<Plan["flown"], "levels"> }} plan
  * @param {boolean} isVFR whether no part of it is by IFR
+ * @param {{ leaves: number | null, lands: number | null }} [times] when it does,
+ *   null for not known
  * @returns {Group[]}
  */
-export function groupsOf(all, { fields, flown }, isVFR) {
-  const codes = [
-    ...new Set(
-      fields.flatMap(({ airfield: { id, coded } }) => (coded ? [id] : [])),
-    ),
-  ];
+export function groupsOf(
+  all,
+  { fields, flown },
+  isVFR,
+  { leaves, lands } = { leaves: null, lands: null },
+) {
+  const coded = fields.filter(({ airfield }) => airfield.coded);
+  const codes = [...new Set(coded.map(({ airfield }) => airfield.id))];
+  // One of an airfield of the flight without a code can't be told by it.
+  const areCoded = coded.length === fields.length;
   const top = Math.max(0, ...flown.levels) + CLEAR_OF;
-  /** @type {Map<string, Notam[]>} */
-  const groups = new Map([...codes, WAY, APART].map((id) => [id, []]));
+  /** @type {Map<string, Item[]>} */
+  const groups = new Map([...codes, WAY, PASSED, APART].map((id) => [id, []]));
+  const ends = { from: leaves, to: lands, alternate: null };
+  /** @type {(id: string) => (number | null)[][]} */
+  const staysAt = (id) =>
+    id === WAY
+      ? [[leaves, lands]]
+      : coded
+          .filter(({ airfield }) => airfield.id === id)
+          .map(({ role }) => [ends[role], ends[role]]);
   for (const notam of all) {
     const at = codes.filter((code) => notam.places.includes(code));
     const isApart = (isVFR && notam.isForIFR) || notam.lowFt >= top;
-    for (const id of isApart ? [APART] : at.length > 0 ? at : [WAY]) {
-      groups.get(id)?.push(notam);
+    const isPassed = areCoded && isOfField(notam);
+    for (const id of isApart
+      ? [APART]
+      : at.length > 0
+        ? at
+        : [isPassed ? PASSED : WAY]) {
+      const look = UNLOOKED.has(id)
+        ? ""
+        : lookWords(notam, at.length > 0 || !areCoded);
+      groups.get(id)?.push({
+        ...{ notam, look },
+        isThen: staysAt(id).some(
+          ([from, to]) =>
+            from === null || to === null || mayHold(notam, { from, to }),
+        ),
+      });
     }
   }
   return [...groups]
-    .filter(([id, notams]) => id !== APART || notams.length > 0)
-    .map(([id, notams]) => ({
+    .filter(([id, items]) => !UNLOOKED.has(id) || items.length > 0)
+    .map(([id, items]) => ({
       id,
       name: NAMES.get(id) ?? id,
-      notams: [
-        ...notams.filter((one) => lookWords(one)),
-        ...notams.filter((one) => !lookWords(one)),
+      items: [
+        ...items.filter(({ look, isThen }) => look && isThen),
+        ...items.filter(({ look, isThen }) => look && !isThen),
+        ...items.filter(({ look }) => !look),
       ],
-      looks:
-        id === APART
-          ? []
-          : [...new Set(notams.map(lookWords).filter((words) => words))],
+      looks: [
+        ...new Set(
+          items.flatMap(({ look, isThen }) => (look && isThen ? [look] : [])),
+        ),
+      ],
     }));
 }
 
-const [WAY, APART] = ["way", "apart"];
+const [WAY, PASSED, APART] = ["way", "passed", "apart"];
 const NAMES = new Map([
   [WAY, "On the way"],
+  [PASSED, "Airfields you pass"],
   [APART, "Above you, or for IFR only"],
 ]);
+/** Those without anything to look at first. */
+const UNLOOKED = new Set([PASSED, APART]);
+
+/**
+ * Whether a NOTAM is of an airfield alone, not of the airspace around: by its
+ * scope, or its Q-code, of what is on the ground there.
+ *
+ * @param {Notam} notam
+ */
+const isOfField = ({ code, scopes }) =>
+  !/^Q[RW]/.test(code) &&
+  (/^Q[FM]/.test(code) || scopes.join() === "aerodrome");
 
 // ---- When they hold
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+/** Item D where it is but times of each day, e.g. "2200-0345". */
+const DAILY =
+  /^(?:DAILY |DLY )?((?:[01]\d|2[0-4])[0-5]\d-(?:[01]\d|2[0-4])[0-5]\d(?:[ ,]+(?=\d)|$))+$/;
+
+/**
+ * Whether a NOTAM may hold while a flight is somewhere, an hour sooner or later:
+ * as its time and its schedule have it, and that only where it is the same each
+ * day. Else it may.
+ *
+ * @param {Pick<Notam, "from" | "until" | "isEstimated" | "isPermanent" | "schedule">} notam
+ * @param {Stay} stay
+ */
+export function mayHold(notam, stay) {
+  const { from, until, isEstimated, isPermanent, schedule } = notam;
+  const [first, last] = [stay.from - HOUR, stay.to + HOUR];
+  const isEndless = isEstimated || isPermanent;
+  if (from > last || (!isEndless && until < first)) {
+    return false;
+  }
+  if (!DAILY.test(schedule)) {
+    return true;
+  }
+  const times = [...schedule.matchAll(/(\d\d)(\d\d)-(\d\d)(\d\d)/g)].map(
+    ([, ...all]) => {
+      const [h, min, toH, toMin] = all.map(Number);
+      const [starts, ends] = [
+        h * HOUR + min * MINUTE,
+        toH * HOUR + toMin * MINUTE,
+      ];
+      return { starts, ends: ends > starts ? ends : ends + DAY };
+    },
+  );
+  for (let day = Math.floor(first / DAY) * DAY - DAY; day <= last; day += DAY) {
+    if (
+      times.some(
+        ({ starts, ends }) => day + starts <= last && day + ends >= first,
+      )
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /**
  * When a NOTAM holds, e.g. "Until about 2 Feb, 14:00Z".
@@ -278,7 +430,6 @@ const capital = (words) => words.slice(0, 1).toUpperCase() + words.slice(1);
 
 // ---- The time to ask for
 
-const DAY = 24 * 60 * 60_000;
 /** The longest time EasyVFR takes. */
 const LONGEST = 7 * DAY;
 

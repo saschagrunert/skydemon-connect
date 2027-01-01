@@ -318,27 +318,27 @@ Each request to openAIP, GeoNames, SimBrief and GitHub names
 SkyDemonConnect and its version, e.g. `SkyDemonConnect/v1.2.0`, as the
 user agent. Those services' own privacy policies apply to what they get.
 
-[The planner in the browser](docs/web.md) is a page GitHub serves, which
-sees your IP address and, by the ground the page loads, in which part of the
-world, 20° by 20°, a flight is. Your files stay in the browser: only as you tap
-does the page send your SimBrief username or pilot ID to SimBrief, open
-SimBrief's page or VATSIM's form with the flight, or make a link of it, which
-names who is aboard to whoever you give it. For the wind and the clouds near
-your routes, and the wind, temperature, pressure and rain at your airfields and
-alternates, it asks [Open-Meteo](https://open-meteo.com), which can tell which
-airfields these are, first as you tap **Add forecast**, and from then on for each
-flight you open on that device, until you turn that off. With it, for a
-flight within 30 hours, [metars.eu](https://metars.eu/) gets the codes of
-your airfields and alternates, and of airports near them and your route, for
-their METARs and TAFs. Both see your IP address. The aeronautical chart on the map of your
-routes comes from the server of [open
-flightmaps](https://www.openflightmaps.org/), for each flight you open and
-without a tap, until you turn off **Chart** there: it sees your IP address and
-about where your flights go. As you tap **Get NOTAMs**,
-[EasyVFR](https://notambriefing.com) gets the route, its alternate and the day,
-sees your IP address and knows you by the account you sign in with there. What
-the page keeps stays in your browser, and **Forget everything**, at the foot of
-its page **Aircraft**, deletes it: see [What stays on your
+[The planner in the browser](docs/web.md) is a page GitHub serves, which sees
+your IP address and, by the ground the page loads, in which part of the world,
+20° by 20°, a flight is. Your files stay in the browser: only as you tap does
+the page send your SimBrief username or pilot ID to SimBrief, open SimBrief's
+page or VATSIM's form with the flight, or make a link of it, which names who is
+aboard to whoever you give it. For the wind and the clouds near your routes, and
+the wind, temperature, pressure and rain at your airfields and alternates, it
+asks [Open-Meteo](https://open-meteo.com), which can tell which airfields these
+are, first as you tap **Add forecast**, and from then on for each flight you
+open on that device, until you turn that off. With it, for a flight within 30
+hours, [metars.eu](https://metars.eu/) gets the codes of your airfields and
+alternates, and of airports near them and your route, for their METARs and TAFs.
+Both see your IP address. The aeronautical chart on the map of your routes comes
+from the server of [open flightmaps](https://www.openflightmaps.org/), for each
+flight you open and without a tap, until you turn off **Chart** there: it sees
+your IP address and about where your flights go. Once you sign in for NOTAMs,
+[EasyVFR](https://notambriefing.com) gets the route, its alternate and the day
+of each flight you open on that device, without a tap, until you sign out: it
+sees your IP address and knows you by your account. What the page keeps stays in
+your browser, and **Forget everything**, at the foot of its page **Aircraft**,
+deletes it: see [What stays on your
 device](docs/web.md#what-stays-on-your-device).
 
 The page keeps your last five flights in that browser, as whole files, also

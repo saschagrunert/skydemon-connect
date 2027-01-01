@@ -940,18 +940,31 @@ NOTAMs:
 24. They are asked for along the legs, 5 NM to each side, and 5 NM around the
     alternate: for what is left of today, in UTC, or for the whole days of a
     flight on another day, seven at most. A departure that is over counts as
-    today's.
+    today's. Signed in, the page asks by itself once you have looked at a flight
+    for a second: for each route and day once in 6 hours, but again after no
+    connection, or once EasyVFR takes more. It begins none while it is hidden,
+    nor for the example.
 25. None is left out but the lists of NOTAM numbers. Where EasyVFR says that
     its answer isn't whole, or one can't be read, the page says that some are
     missing.
-26. One stands with each of your airfields it names, else **On the way**.
-    Apart are those for IFR only, unless a part of your route is IFR, and those
-    that begin 1,000 ft or more above your highest altitude. Flight levels
-    count as altitudes.
-27. The triangle goes by the NOTAM's Q-code, not its text: `QFALC`, `QFAAU`
-    and `QFALV`, `QMRLC` and `QMRAU`, `QFULC` and `QFUAU`, `QRRCA` and
-    `QRDCA`, and all of `QRP` and `QRT` but those that end or cancel one. So a
-    runway closed only at night, or only one of two, has it, too.
+26. One stands with each of your airfields it names, else **On the way**, or
+    with **Airfields you pass** where it is for an aerodrome alone or its Q-code
+    begins with `QF` or `QM`, unless an airfield of yours has no code. Apart are
+    those for IFR only, unless a part of your route is IFR, and those that begin
+    1,000 ft or more above your highest altitude. Flight levels count as
+    altitudes. Neither these nor those you pass have a triangle.
+27. The triangle goes by the NOTAM's Q-code: at your airfields `QFALC`, `QFAAU`,
+    `QFALV`, `QFALN`, `QFAAH` and `QFAAP`, `QMRLC` and `QMRAU`, `QFULC` and
+    `QFUAU`; anywhere `QRRCA` and `QRDCA`, and all of `QRP` and `QRT` but those
+    that end or cancel one. So a runway closed has it also where it is only one
+    of two. **May be closed** goes by the text, e.g. `AD CLSD`, of any NOTAM of
+    your airfield, or `CLSD` alone in one of its hours or of who may use it.
+28. An open ring stands for the triangle where it holds neither as you take off
+    or land there, nor, on the way, in between, an hour sooner or later. Its
+    schedule counts where that is but the same times each day, e.g.
+    `2200-0345`. With any other, at the alternate, for a flight that is over or
+    of a time nobody knows, and with today's NOTAMs for another day, it keeps
+    the triangle.
 
 ## When the cockpit is set up
 

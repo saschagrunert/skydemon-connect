@@ -582,19 +582,20 @@ nothing is marked. The runway taken stays the same.
 ## NOTAMs
 
 **Get NOTAMs**, below the runways, lists the real NOTAMs of the flight, from
-[NOTAMbriefing.com](https://notambriefing.com) by EasyVFR. The first time you
-sign in there, with a free EasyVFR account, and come back to your flight.
+[NOTAMbriefing.com](https://notambriefing.com) by EasyVFR: you sign in there
+with a free EasyVFR account and come back to your flight. From then on each
+flight you open gets its own **by itself**, and newer ones when you come back
+after 6 hours or more, until you **sign out** below them.
 
-- They are sorted by your **airfields**, **On the way** and **Above you, or for
-  IFR only**. Tap a line to read them.
-- An **amber triangle** is a NOTAM to look at first: a closed airfield or
-  runway, no fuel, or an active restricted or danger area. A NOTAM without one
-  may matter as much.
+- They are sorted by your **airfields**, **On the way**, **Airfields you pass**
+  and **Above you, or for IFR only**. Tap a line to read them.
+- An **amber triangle** is a NOTAM to look at first: an airfield or runway that
+  is or may be closed, no fuel, or an active restricted or danger area. With an
+  **open ring** it doesn't hold while you are there. A NOTAM without either may
+  matter as much.
 - They are those within 5 NM of the route and of the alternate, for the day of
   the flight. A free account has **today's** alone, as UTC has it: for another
   day the page shows these and says so.
-- The page looks for none by itself. After another route or day, or a reload,
-  tap again.
 
 **The simulator doesn't know them**: a runway closed there is open in MSFS. And
 it is no official briefing: for a real flight get yours where you always do.
@@ -775,10 +776,12 @@ What it sends, and to whom:
   the flight goes**, and nothing else of it. Turn off **Chart** on the map and
   nothing is asked there any more. **Forget everything** forgets that, too: it
   is on again then.
-- **Get NOTAMs** sends EasyVFR (`dynam.easyvfr.stream`) the points of the
-  route and the alternate, to some 10 m, and the day, not your file, your
-  altitude or your aircraft. It knows **who you are**, by your account, and
-  sees your IP address. You sign in on its own page, `auth.easyvfr.app`.
+- **Get NOTAMs** sends EasyVFR (`dynam.easyvfr.stream`) the points of the route
+  and the alternate, to some 10 m, and the day, not your file, your altitude or
+  your aircraft. Once you are signed in, the page sends them **without a tap**
+  for each flight you open, until you sign out. EasyVFR knows **who you are**,
+  by your account, and sees your IP address. You sign in on its own page,
+  `auth.easyvfr.app`.
 
 The forecast is first asked for as you tap **Add forecast**. After that the
 page asks Open-Meteo and metars.eu [by itself, too](rules.md#the-web-planner),
