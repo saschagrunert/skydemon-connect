@@ -7,9 +7,8 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/forms"
 )
 
-// Charts gets the route from airfield to airfield, its points to the second or
-// by their codes, each once. An end without an ICAO code is its position,
-// which is told.
+// Charts gets the route from end to end, its points to the second or by their
+// codes, each once. An end without a code is its position, which is told.
 func TestCharts(t *testing.T) {
 	t.Parallel()
 
@@ -24,6 +23,7 @@ func TestCharts(t *testing.T) {
 		codes            []string
 		want             string
 		coded            bool
+		toFix            bool
 	}{
 		{
 			why: "over a position", start: bonn, legs: between + egelsbach,
@@ -55,6 +55,16 @@ func TestCharts(t *testing.T) {
 			codes: []string{"", "", "EDFE"},
 			want:  "504608N0070947E DCT 503338N0071029W DCT EDFE", coded: false,
 		},
+		{
+			why: "to a fix", start: bonn, legs: egelsbach,
+			codes: []string{"EDKB", "TOGRO"}, toFix: true,
+			want: "EDKB DCT TOGRO", coded: true,
+		},
+		{
+			why: "to a point without a name", start: bonn, legs: egelsbach,
+			codes: []string{"EDKB", ""}, toFix: true,
+			want: "EDKB DCT 495739N0083829E", coded: false,
+		},
 	} {
 		t.Run(tc.why, func(t *testing.T) {
 			t.Parallel()
@@ -62,17 +72,53 @@ func TestCharts(t *testing.T) {
 			r := parse(t, `<AircraftReference Registration="" />`,
 				`<PrimaryRoute `+tc.start+` Rules="Vfr">`+tc.legs+`</PrimaryRoute>`)
 			// Which points are airfields is the caller's to tell.
-			r.Points[0].Aerodrome, r.Points[len(r.Points)-1].Aerodrome = true, true
+			r.Points[0].Aerodrome, r.Points[len(r.Points)-1].Aerodrome = true, !tc.toFix
 
-			got, coded, err := forms.Charts(&r, tc.codes)
-			if err != nil || got != tc.want || coded != tc.coded {
-				t.Errorf("%q, %t, %v, want %q, %t", got, coded, err, tc.want, tc.coded)
+			got, err := forms.Charts(&r, tc.codes)
+			if err != nil || got.Text != tc.want || got.Coded != tc.coded {
+				t.Errorf("%+v, %v, want %q, %t", got, err, tc.want, tc.coded)
 			}
 		})
 	}
 
-	_, _, err := forms.Charts(&flightplan.Route{}, nil) //nolint:exhaustruct // it has no points
+	_, err := forms.Charts(&flightplan.Route{}, nil) //nolint:exhaustruct // it has no points
 	if err == nil {
 		t.Error("a route without points")
+	}
+}
+
+// Charts' page gets what is known of the route beside it.
+func TestChartsURL(t *testing.T) {
+	t.Parallel()
+
+	const page = "https://charts.navigraph.com/flights/import?route=EDKB%20DCT%20EDFE&"
+
+	for _, tc := range []struct {
+		why, route string
+		alternate  string
+		want       string
+	}{
+		{
+			why: "VFR, with an alternate", route: `Rules="Vfr" Level="4500"`, alternate: "EDDF",
+			want: "alternates=EDDF&cruisingAltitude=4500&rules=VFR",
+		},
+		{
+			why: "IFR at a flight level", route: `Rules="Ifr" Level="FL80"`,
+			want: "cruisingAltitude=8000&rules=IFR",
+		},
+		{
+			why: "without a level, its alternate without an ICAO code", route: `Rules="Vfr"`,
+			alternate: "DE-0123", want: "rules=VFR",
+		},
+	} {
+		r := parse(t, `<AircraftReference Registration="" />`,
+			`<PrimaryRoute Start="N504607.99 E0070946.99" `+tc.route+`>`+
+				`<RhumbLineRoute To="N495739.01 E0083828.99" /></PrimaryRoute>`)
+		r.Points[0].Aerodrome, r.Points[1].Aerodrome = true, true
+
+		got, err := forms.Charts(&r, []string{"EDKB", "EDFE", tc.alternate})
+		if err != nil || got.URL != page+tc.want {
+			t.Errorf("%s: %q, %v, want %q", tc.why, got.URL, err, page+tc.want)
+		}
 	}
 }

@@ -1,8 +1,8 @@
 // Command genairports makes the file of airports the planner's page reads,
 // see internal/webplan's airports.go, of OurAirports' airports.csv,
 // navaids.csv and runways.csv, which are in the public domain, from
-// github.com/davidmegginson/ourairports-data, and of openAIP's reporting points,
-// in the folder that fetchopenaip fills, if it did:
+// github.com/davidmegginson/ourairports-data, and of openAIP's reporting points
+// and VORs, in the folder that fetchopenaip fills, if it did:
 //
 //	genairports <airports.csv> <navaids.csv> <runways.csv> <folder> <airports.txt>
 //
@@ -15,8 +15,9 @@
 // are more hospital roofs than airfields. Of two in one place, the bigger one
 // stays. Lines left out are counted. A large or medium airport with an ICAO
 // code has a kind of its own, as it is likely to have METARs and TAFs: no list
-// here says which has. Of a reporting point it keeps the name, the position and
-// the airfields it is for, see points.go.
+// here says which has. So has a VOR in service, see aids.go. Of a reporting
+// point it keeps the name, the position and the airfields it is for, see
+// points.go.
 package main
 
 import (
@@ -105,32 +106,42 @@ func run(from *lists, out string, day time.Time) (string, error) {
 		return "", err
 	}
 
+	vors, err := vorsOf(from.Points)
+	if err != nil {
+		return "", err
+	}
+
+	radio := withVORs(aids.kept, vors)
+
 	withCourses(fields.kept, runways.kept)
 	withRunways(fields.kept, runways.kept)
 	slices.SortStableFunc(fields.kept, func(a, b place) int { return cmp.Compare(a.lat, b.lat) })
 
 	single := withoutTwins(fields.kept)
 	twins := len(fields.kept) - len(single)
-	kept := slices.Concat(single, aids.kept, points)
+	kept := slices.Concat(single, radio, points)
 
 	err = fileio.Write(out, fileOf(kept, day))
 	if err != nil {
 		return "", fmt.Errorf("write: %w", err)
 	}
 
-	likely := 0
+	likely, served := 0, 0
 
 	for i := range kept {
-		if kept[i].kind == "M" {
+		switch kept[i].kind {
+		case "M":
 			likely++
+		case kindServed:
+			served++
 		}
 	}
 
 	return fmt.Sprintf("genairports: %d airfields, %d of them likely to have METARs, and "+
-		"%d radio aids of %s, %d lines left out; "+
+		"%d radio aids, %d of them VORs in service, of %s, %d lines left out; "+
 		"%d runways, %d left out; %d reporting points, %d left out; "+
 		"airports.csv SHA-256 %x, navaids.csv SHA-256 %x, runways.csv SHA-256 %x",
-		len(single), likely, len(aids.kept),
+		len(single), likely, len(radio), served,
 		day.Format(time.DateOnly), fields.skipped+aids.skipped+twins, len(runways.kept),
 		runways.skipped, len(points), left, fields.sum, aids.sum, runways.sum), nil
 }
@@ -156,8 +167,8 @@ func fileOf(kept []place, day time.Time) []byte {
 // place is a line of the file.
 type place struct {
 	// kind is as webplan's placeKind reads it: A for an airfield, M for one
-	// likely to have METARs, H for a heliport or water aerodrome, V for a
-	// radio aid, R for a reporting point.
+	// likely to have METARs, H for a heliport or water aerodrome, N for a
+	// VOR in service, V for another radio aid, R for a reporting point.
 	kind, code, name string
 	lat, lon         float64
 	// elevation is in feet, "" where not known, or not needed.
@@ -169,6 +180,8 @@ type place struct {
 	country string
 	// rank is how much of an airfield it is, see withoutTwins.
 	rank int
+	// isVOR is whether OurAirports has it as a VOR.
+	isVOR bool
 }
 
 // line is p as the file has it.
@@ -339,7 +352,12 @@ func airfieldOf(r row) (place, bool) {
 }
 
 // radioAidOf is the radio aid of a line of navaids.csv.
-func radioAidOf(r row) (place, bool) { return placeOf(r, "V", r("ident"), r("name")) }
+func radioAidOf(r row) (place, bool) {
+	p, ok := placeOf(r, kindAid, r("ident"), r("name"))
+	p.isVOR = strings.HasPrefix(r("type"), "VOR")
+
+	return p, ok
+}
 
 // placeOf is a place of a line, not ok without a code or a position.
 func placeOf(r row, kind, code, name string) (place, bool) {
@@ -348,7 +366,7 @@ func placeOf(r row, kind, code, name string) (place, bool) {
 
 	return place{
 		kind: kind, code: code, name: name, lat: lat, lon: lon, elevation: "", ident: "",
-		runways: "", country: "", rank: 0,
+		runways: "", country: "", rank: 0, isVOR: false,
 	}, latErr == nil && lonErr == nil && position.ValidLatLon(lat, lon) && codeRE.MatchString(code)
 }
 

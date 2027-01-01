@@ -216,7 +216,7 @@ browserTest(
 );
 
 browserTest(
-  "the link, the flight plan and the route are copied, VATSIM's form is a link",
+  "the link, the flight plan and the route are copied, VATSIM's form and Charts are links",
   PC,
   async ({ page, url }) => {
     await fakeClipboard(page);
@@ -240,6 +240,20 @@ browserTest(
       "EDKB DCT 504149N0071833E DCT 502703N0074818E DCT 500317N0083236E DCT EDFE",
     );
     assert.equal(await sheet(page).getByText("Charts may not").count(), 0);
+    const charts = act(page, "charts");
+    await charts.getByText("Open in Navigraph Charts").waitFor();
+    const flight = new URL(await charts.getAttribute("href"));
+    assert.equal(
+      flight.origin + flight.pathname,
+      "https://charts.navigraph.com/flights/import",
+    );
+    assert.deepEqual(Object.fromEntries(flight.searchParams), {
+      cruisingAltitude: "4500",
+      route,
+      rules: "VFR",
+    });
+    assert.equal(await charts.getAttribute("target"), "_blank");
+    assert.match(await charts.getAttribute("rel"), /noreferrer/);
     assert.ok(link.startsWith(url + "#open="), link);
     assert.equal(
       plan,
@@ -297,7 +311,7 @@ browserTest(
       .waitFor();
     assert.equal(await act(page, "vatsim").count(), 0);
     assert.equal(await act(page, "copy-plan").count(), 0);
-    await act(page, "copy-route").getByText("Navigraph Charts").waitFor();
+    await act(page, "charts").getByText("Navigraph Charts").waitFor();
     assert.equal(await textOf(page.locator(".seen li").first()), "Pilot 80 kg");
   },
 );
@@ -314,7 +328,7 @@ browserTest(
     await open(page, field);
     await page.locator(".facts").waitFor();
     await openSheet(page);
-    await sheet(page).getByText("without an ICAO code at both ends").waitFor();
+    await sheet(page).getByText("an end has no code").waitFor();
     await tap(page, "copy-route");
     await act(page, "copy-route").getByText("Route copied 12:00Z").waitFor();
     assert.match((await copied(page)).join(), /^503000N0073500E DCT .* EDFE$/);

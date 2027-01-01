@@ -245,7 +245,7 @@ export interface Calls {
    * with it. Problems: gone, wind-gone, no-callsign.
    */
   flightPlan: { arg: SimBriefLinkArg; answer: FlightPlan };
-  /** The flight's route as text for Navigraph Charts. Problem: gone. */
+  /** The flight's route for Navigraph Charts. Problem: gone. */
   chartsRoute: { arg: GroundArg; answer: ChartsRoute };
   /**
    * Reads a file of airports, bytes in, see internal/webplan's
@@ -2842,13 +2842,15 @@ export interface FlightPlan {
   aboard: number | null;
 }
 
-/** A flight's route as text, to paste into Navigraph Charts. */
+/** A flight's route for Navigraph Charts. */
 export interface ChartsRoute {
-  /** From end to end, e.g. "EDKB DCT 503338N0071029E DCT EDFE". */
+  /** To paste there, e.g. "EDKB DCT 503338N0071029E DCT NVO DCT EDFE". */
   text: string;
+  /** Charts' page, which makes a flight of it, with its altitude and alternate. */
+  url: string;
   /**
-   * Whether both ends are ICAO codes: else one is a position, which Charts may
-   * not take.
+   * Whether both ends are codes or idents: else one is a position, which Charts
+   * may not take.
    */
   coded: boolean;
 }

@@ -38,10 +38,12 @@ const (
 
 // kindSmall is an airfield without runways in the file, a heliport or a
 // water aerodrome, see place.Small, and kindReports one that is likely to have
-// METARs and TAFs, see place.Reports.
+// METARs and TAFs, see place.Reports. kindServed is a VOR in service, see
+// place.Served.
 const (
 	kindSmall   = "H"
 	kindReports = "M"
+	kindServed  = "N"
 )
 
 // placeKind is the kind of a place in the file. The page's own, see
@@ -51,7 +53,7 @@ func placeKind(s string) (PointKind, bool) {
 	switch s {
 	case "A", kindSmall, kindReports:
 		return PointAerodrome, true
-	case "V":
+	case "V", kindServed:
 		return PointRadioAid, true
 	case "R":
 		return PointReportingPoint, true
@@ -145,6 +147,7 @@ func placeOf(line string) (place, bool) {
 		Kind:        kind,
 		Small:       fields[placeKindAt] == kindSmall,
 		Reports:     fields[placeKindAt] == kindReports,
+		Served:      fields[placeKindAt] == kindServed,
 		Code:        fields[placeCodeAt],
 		Name:        fields[placeNameAt],
 		Lat:         lat,

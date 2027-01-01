@@ -1481,9 +1481,10 @@ type FlightPlan struct {
 	Aboard           *int     `json:"aboard"`
 }
 
-// ChartsRoute is a flight's route as text for Navigraph Charts.
+// ChartsRoute is a flight's route for Navigraph Charts.
 type ChartsRoute struct {
 	Text  string `json:"text"`
+	URL   string `json:"url"`
 	Coded bool   `json:"coded"`
 }
 
