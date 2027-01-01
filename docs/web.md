@@ -414,7 +414,7 @@ free. Look at the chart and the [NOTAMs](#notams).
   [NOTAMs](#notams), whose areas are drawn, too.
 - **Flight levels** are taken as altitudes, as for the
   [ground](#the-highest-ground).
-- **The data is openAIP's**, made by its community, and up to a week old. The
+- **The data is openAIP's**, made by its community, and up to two weeks old. The
   large profile is hatched where it has none around, and the page says
   `Not checked: airspace`. [The exact rules](rules.md#the-web-planner) say
   which there is.

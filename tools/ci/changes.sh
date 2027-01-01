@@ -100,7 +100,8 @@ if web_packages=$(
     printf '%s\n' web/ internal/plugin/screenshots/fonts/ NOTICE.md go.mod tools/playwright/ \
       internal/plugin/jstest/leftover.js \
       tools/js/package.json tools/js/package-lock.json .github/workflows/ci.yml \
-      .github/workflows/pages.yml tools/ci/changes.sh tools/ci/page.sh
+      .github/workflows/pages.yml tools/ci/changes.sh tools/ci/fetch.sh \
+      tools/ci/page.sh
   )
   web_pins='^([-+]|@@.*@@).*(JS_TEST|WEB|web|WASM|wasm|AIRPORTS|airports|OPENAIP|PLACES|GEONAMES|DOWNLOAD|PLAYWRIGHT|JS_TOOL|CONTAINER_|from_line)'
   if changed "$web" "$files" || grep -qE "$web_pins" <<<"$makefile"; then

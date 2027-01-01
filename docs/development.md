@@ -632,12 +632,14 @@ Before it builds the page, once a day, it runs `make web-openaip`:
 `internal/webplan/fetchopenaip` fetches openAIP's reporting points, its radio
 aids, its airports with their frequencies and its airspace, that of the flight
 information services with theirs, of the whole world, into `build/openaip`, in
-some ten minutes: the airspace alone is over half a gigabyte. Where it can't
-get them all the run fails, and the page published before stays. The API key is
-the repository's secret `OPENAIP_API_KEY`: that step alone gets it, and sends it
-in a request's header. Without the folder, as in CI, `make web` makes the page
-without any of them, and with no VOR known to be in service. To see it with
-them, run `OPENAIP_API_KEY=… make web-openaip` with a key of your own, see
+some ten minutes: the airspace alone is over half a gigabyte. Where it can't get
+them all, `tools/ci/fetch.sh` takes what it got up to a week before, and the run
+warns. Without that, as after a change of `fetchopenaip`, the run fails, and the
+page published before stays. The API key is the repository's secret
+`OPENAIP_API_KEY`: that step alone gets it, and sends it in a request's header.
+Without the folder, as in CI, `make web` makes the page without any of them, and
+with no VOR known to be in service. To see it with them, run
+`OPENAIP_API_KEY=… make web-openaip` with a key of your own, see
 [Names from openAIP](names.md#names-from-openaip), then `make web`. To try a
 change of the fetching with the repository's key, run
 `gh workflow run pages --ref <branch>`, which builds and tries that branch's

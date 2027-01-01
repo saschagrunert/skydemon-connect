@@ -25,7 +25,7 @@ const (
 	timeout = 2 * time.Minute
 	// tries is how often a page is asked for, with a wait before each but the
 	// first that doubles, and how often a list, until it is whole.
-	tries     = 5
+	tries     = 6
 	listTries = 3
 	// maxPage is far more than a page has, and maxPages than a list.
 	maxPage  = 128 << 20
