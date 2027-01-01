@@ -183,6 +183,7 @@ test("a flight is summed up after its landing, beside the route's plan", () => {
     "Flight time | 0:19 | 0:21 | \u22122 min",
     "faster \u22122 min",
     "Fuel used L | 10.5 | 13.1 | \u22122.6",
+    "4.0 of the plan is taxi fuel",
     "Distance NM | 38 | 39 | \u22121",
     "Cruise kt TAS | 118 | 110 | +8",
     "Fuel burn L/h | 31.0 | 26.0 | +5.0",
@@ -421,7 +422,7 @@ test("in the units the route shows fuel in", () => {
   flight(ig);
   assert.match(
     ig.text().join("\n"),
-    /Fuel used IG \| 2\.3 \| 2\.9 \| \u22120\.6\nDistance/,
+    /Fuel used IG \| 2\.3 \| 2\.9 \| \u22120\.6\n0\.9 of the plan is taxi fuel\nDistance/,
   );
   // kg, of 6 lb a gallon.
   const kg = pilot(Object.assign({}, ROUTE, { fuelUnit: "kg" }));

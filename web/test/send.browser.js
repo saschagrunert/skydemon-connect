@@ -97,6 +97,34 @@ browserTest(
 );
 
 browserTest(
+  "a link the share sheet doesn't take is copied, one it is closed on isn't",
+  PHONE,
+  async ({ page, url }) => {
+    await fakeClipboard(page);
+    await page.addInitScript(() => {
+      navigator.share = async () => {
+        throw new DOMException("no", globalThis.why);
+      };
+    });
+    await page.goto(url);
+    await open(page, ROUTE);
+    await title(page);
+    await openSheet(page);
+    const share = async (why) => {
+      await page.evaluate((why) => (globalThis.why = why), why);
+      await tap(page, "share-link");
+      await settled(page);
+    };
+    await share("AbortError");
+    assert.deepEqual(await copied(page), []);
+    await act(page, "copy-link").getByText("Copy the link").waitFor();
+    await share("NotAllowedError");
+    await act(page, "copy-link").getByText("Link copied 12:00Z").waitFor();
+    assert.match((await copied(page)).join(), /#open=[\w-]+$/);
+  },
+);
+
+browserTest(
   "the link and the ICAO flight plan are copied, and VATSIM's form is a link",
   PC,
   async ({ page, url }) => {

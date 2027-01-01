@@ -193,7 +193,7 @@ function linkPart(app, flight, plan) {
       button(
         "share-link",
         "Send as a link",
-        () => void share(flight.title, url),
+        () => void share(app, flight.title, url),
         { main: true },
       ),
     button(
@@ -209,16 +209,21 @@ function linkPart(app, flight, plan) {
 
 /**
  * Hands the link to the device's share sheet, which says itself what comes
- * of it.
+ * of it, but where there is none: then the link is copied.
  *
+ * @param {App} app
  * @param {string} title
  * @param {string} url
  */
-async function share(title, url) {
+async function share(app, title, url) {
   try {
     await navigator.share({ title, url });
-  } catch {
-    // Closed by the pilot, or refused: "Copy the link" is below.
+  } catch (error) {
+    // Closed by the pilot, or already open.
+    const { name } = error instanceof Error ? error : new Error();
+    if (name !== "AbortError" && name !== "InvalidStateError") {
+      await copy(app, "link", url, "Link copied");
+    }
   }
 }
 

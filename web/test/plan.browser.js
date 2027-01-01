@@ -112,7 +112,7 @@ browserTest(
     // What the figures leave out is said.
     assert.match(
       await limitsOf(page),
-      /Not counted: circuit\. Not checked: terrain, airspace\./,
+      /Not counted: circuit\. Not checked: (?:terrain|obstacles), airspace\./,
     );
   },
 );
@@ -905,7 +905,10 @@ browserTest(
     );
     assert.match(await answers(page), /^Time not known/);
     assert.equal(await page.locator(".cards").count(), 0);
-    assert.match(await limitsOf(page), /^Not checked: terrain, airspace\.$/);
+    assert.match(
+      await limitsOf(page),
+      /^Not checked: (?:terrain|obstacles), airspace\.$/,
+    );
 
     const chooser = page.waitForEvent("filechooser");
     await page
@@ -1428,6 +1431,7 @@ for (const [device, settings] of [
         "FL80",
         "FL80",
       ]);
+      assert.equal(await legs.locator(".slope").count(), 2);
 
       // The points of the SID and the STAR, which only the plan has, stand
       // below what these are.
@@ -1443,9 +1447,9 @@ for (const [device, settings] of [
         "XX261: extra dashed",
         "ABCDE: ",
         "FGHIJ: ",
-        "KLMNO: late",
+        "KLMNO: ",
         "PQRST: ",
-        "UVWXY: late dashed",
+        "UVWXY: dashed",
         "STAR UVWXY2B via UVWXY, runway 26R: by dashed",
         "YY401: extra dashed",
         "EDYY: end",

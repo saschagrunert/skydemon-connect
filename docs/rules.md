@@ -647,8 +647,8 @@ Guide: [The flight summed up](efb.md#the-flight-summed-up).
 10. It replaces its route's pilot log, unless that has the avionics'
     flight plan or SimBrief's SID or STAR, or no points.
 11. The [stars](#the-stars) go by figures as shown. A bounce is a touch from
-    20 ft/min after 0.8 s airborne. Water and helicopters have neither
-    touchdown zone nor centre line.
+    20 ft/min after 0.8 s airborne, or from 60 ft/min 1.5 to 4.5 s after the
+    last. Water and helicopters have neither touchdown zone nor centre line.
 12. The approach is an ILS's, by either radio, else a GPS's to the runway,
     else by eye. Needles count drawing a straight way there at the angle told,
     else MSFS's ILS data or the GPS's angle. A dot is 0.35° of the path, by
@@ -734,8 +734,8 @@ centre is where you first touched down more than a quarter of the runway's
 width beside its centre line, and more than 5 m: 11 m on one 45 m wide. The
 limit is that wide as add-on scenery may draw a runway beside where MSFS's
 data has it. A crosswind of 12 kt or more is told, e.g. `Soft in 15 kt of
-crosswind`, but neither it nor your airspeed costs a star. A hop of less than
-0.8 s is no bounce: the wheels settle like that. Where the runway
+crosswind`, but neither it nor your airspeed costs a star. A second touch right
+after the first is no bounce: the wheels settle like that. Where the runway
 isn't known the place isn't judged, nor on water or for a helicopter, nor the
 centre line where MSFS has no width of the runway, and without a rate there
 are no stars. The rate is, of a bounce, that of the hardest touch, the

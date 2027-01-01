@@ -882,7 +882,7 @@ windTest(
     assert.doesNotMatch(await textOf(cards), /landing|NaN|null/);
     assert.match(
       await textOf(page.locator("#main")),
-      /Not checked: balance, terrain, airspace\./,
+      /Not checked: balance, (?:terrain|obstacles), airspace\./,
     );
     // Why is said once, also with what an aircraft leaves in its tanks.
     await row(page, "Aircraft").click();
@@ -1294,12 +1294,23 @@ windTest(
             a.bottom > b.top + by;
           const own = boxes(".fd-own");
           const others = boxes(".fd-wind:not(.fd-own)");
-          const gaps = boxes(".fd-gap");
-          // Those that close the line stand on it, below the symbols.
-          const closing = gaps.filter((gap) =>
-            own.some(({ top }) => Math.abs(top - gap.top) < 1),
+          const cuts = boxes(".fd-gap");
+          // What is taken from the line is in a mask, and so without a box.
+          const { left, top } = document
+            .querySelector(".fd-line")
+            .ownerSVGElement.getBoundingClientRect();
+          const closing = [...document.querySelectorAll(".fd-crumb")].map(
+            (one) => {
+              const at = (name) => Number(one.getAttribute(name));
+              const [x, y] = [left + at("x"), top + at("y")];
+              return globalThis.DOMRect.fromRect({
+                x,
+                y,
+                width: at("width"),
+                height: at("height"),
+              });
+            },
           );
-          const cuts = gaps.filter((gap) => !closing.includes(gap));
           // A line one can hardly see, between an arrow and a symbol.
           const crumbs = own.flatMap((arrow) =>
             boxes(".fd-symbol").filter((symbol) => {

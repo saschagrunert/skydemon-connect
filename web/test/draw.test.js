@@ -31,7 +31,7 @@ import {
   spokenChoice,
   warningsOf,
 } from "../draw/scene.js";
-import { aboveGround, capsOf } from "../draw/hills.js";
+import { aboveGround, capsOf, hillCost } from "../draw/hills.js";
 import { groundText, turnOf } from "../draw/legwinds.js";
 import { optionBoxes } from "../draw/options.js";
 import { sentenceOf } from "../draw/sentence.js";
@@ -1384,6 +1384,28 @@ test("a climb is near to hills by its height above them and its airfield", () =>
     assert.equal(lowOver(steps, between, 900, start), "near", String(start));
     assert.equal(lowOver(steps, between, 1100, start), null, String(start));
   }
+});
+
+test("words of the sky cost more the deeper they are in the hills", () => {
+  /** 10 px for each NM and 1,000 ft: hills for 10 NM, and lower ground. */
+  const frame = { sky: 0, axis: 100, span: 200, x: (px) => px };
+  frame.y = (ft) => 100 - ft / 100;
+  const pick = { dist: 20 };
+  const shape = null;
+  const inHill = hillCost(frame, pick, shape, {
+    nm: [0, 10, 10.1, 20],
+    ft: [5000, 5000, 1000, 1000],
+  });
+  const at = (left, top) =>
+    inHill({ left, right: left + 20, top, bottom: top + 10 });
+  assert.equal(at(20, 30), 0, "above them");
+  assert.equal(at(20, 45), at(20, 60) / 2, "half in them");
+  assert.ok(at(20, 60) > 1, "in them");
+  assert.equal(at(20, 80), at(20, 60), "deep in them");
+  assert.equal(at(150, 60), 0, "beside them");
+  // Without the ground there is none.
+  const flat = hillCost(frame, pick, shape, { nm: [], ft: [] });
+  assert.equal(flat({ left: 0, right: 20, top: 60, bottom: 70 }), 0);
 });
 
 test("the line of 0 °C goes from edge to edge of its pieces of the way", () => {

@@ -1848,7 +1848,7 @@
     const perf = route.performance;
     const unit = shownUnit(route);
     const shown = headUnit(unit);
-    const planned = f.planned || { sec: null, fuel: null, nm: null };
+    const planned = f.planned || { sec: null, fuel: null, taxi: 0, nm: null };
     let html =
       '<table class="sdc-table"><tr class="sdc-label"><td></td>' +
       "<td>Flown</td><td>Planned</td><td>Difference</td></tr>";
@@ -1917,7 +1917,13 @@
         planned.fuel === null ? null : shownAmount(planned.fuel, route);
       const off = flowText(f);
       const used = fuelIn(f.fuelGal, unit, f.lbsPerGallon);
-      row("Fuel used", shown, values(used, plan, true), off, off !== "");
+      // The pilot log's total is without it.
+      const taxi =
+        planned.taxi > 0
+          ? shownAmountText(planned.taxi, route) + " of the plan is taxi fuel"
+          : "";
+      const texts = values(used, plan, true);
+      row("Fuel used", shown, texts, off || (plan && taxi) || "", off !== "");
       bars(used, plan);
     }
     if (f.nm !== null) {

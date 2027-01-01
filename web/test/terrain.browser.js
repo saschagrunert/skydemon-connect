@@ -73,7 +73,7 @@ browserTest(
       /^Highest ground within 5 NM: 2,\d00 ft\. [12],\d00 ft above the /,
     );
     // It is no check.
-    assert.match(await limits(page), /Not checked: .*terrain, airspace\./);
+    assert.match(await limits(page), /Not checked: .*obstacles, airspace\./);
 
     await page
       .locator(".draw")

@@ -50,9 +50,10 @@ type spoken struct {
 // lineOf is a line of readings, and what more is in their text.
 func lineOf(all []spoken) string {
 	var (
-		left []unread
-		rest reading
-		out  []string
+		left   []unread
+		rest   reading
+		unseen []string
+		out    []string
 	)
 
 	for _, one := range all {
@@ -61,6 +62,8 @@ func lineOf(all []spoken) string {
 		for _, name := range one.Of.More {
 			rest.also(name)
 		}
+
+		unseen = append(unseen, one.Of.unseen()...)
 	}
 
 	tell := len(left) <= mostUnread && !slices.ContainsFunc(left, func(u unread) bool {
@@ -76,6 +79,10 @@ func lineOf(all []spoken) string {
 		if text := one.Of.words(one.How); text != "" {
 			out = append(out, one.Before+text)
 		}
+	}
+
+	if len(unseen) > 0 {
+		out = append(out, "Not measured: "+strings.Join(unseen, ", "))
 	}
 
 	if len(rest.More) > 0 {
@@ -144,7 +151,30 @@ func (r *reading) weatherTold(how telling) []string {
 		return []string{"weather ends"}
 	}
 
-	return weatherTexts(r.Weather, "")
+	return weatherTexts(slices.DeleteFunc(slices.Clone(r.Weather), func(one phenomenon) bool {
+		return one.Text == weatherUnseen
+	}), "")
+}
+
+// weatherUnseen is the weather of a station that can't tell any.
+const weatherUnseen = "weather not known"
+
+// unseen is what an automatic station says that it has no sensor for: no fact
+// of its own, as it says so each time.
+func (r *reading) unseen() []string {
+	var out []string
+
+	if slices.ContainsFunc(r.Weather, func(one phenomenon) bool {
+		return one.Text == weatherUnseen
+	}) {
+		out = append(out, "weather")
+	}
+
+	if slices.ContainsFunc(r.Clouds, func(one layer) bool { return one.Unsure }) {
+		out = append(out, "CB")
+	}
+
+	return out
 }
 
 // cloudsTold are the clouds up to the ceiling, and all of thunderstorms.
@@ -165,19 +195,12 @@ func (r *reading) cloudsTold(how telling) []string {
 func (r *reading) cloudsTo(ceiling int) []string {
 	var out []string
 
-	unsure := false
-
 	for i := range r.Clouds {
 		one := &r.Clouds[i]
-		unsure = unsure || one.Unsure
 
 		if one.Kind != "" || one.Ft == nil || *one.Ft <= ceiling {
 			out = append(out, one.words())
 		}
-	}
-
-	if unsure {
-		out = append(out, "CB not known")
 	}
 
 	return out

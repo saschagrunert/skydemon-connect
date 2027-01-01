@@ -1,7 +1,8 @@
 /**
  * The ground below the flight, in words, as the drawing has it as hills: a
  * hint, and no check, so nothing here says that an altitude is clear of it, and
- * the line above still has the terrain among what nobody has checked.
+ * the line above has the obstacles among what nobody has checked, which the
+ * ground doesn't have.
  */
 
 /** @import { FuelUnit, Plan } from "../planner.d.ts" */
