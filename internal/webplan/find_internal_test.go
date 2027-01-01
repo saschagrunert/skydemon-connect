@@ -20,6 +20,7 @@ func findPlanner(t *testing.T) (*Planner, []RoutePoint) {
 		"H\tEDXH\tSiegen Hospital\t50.40000\t8.02000\t900\t",
 		"R\tE\t\t50.45000\t8.30000\t\tEDGS EDXH",
 		"V\tSGB\tSiegburg\t50.45089\t7.80507\t\t",
+		"I\tQQQQQ\t\t50.45110\t7.80500\t\t",
 		"A\tEDGS\tSiegerland\t50.70800\t8.08300\t1966\t",
 		"A\tEDKB\tBonn-Hangelar\t50.76876\t7.16393\t197\t",
 		"A\tEDKM\tSankt Märgen (Süd)\t50.90000\t7.20000\t197\t",
@@ -139,7 +140,7 @@ func TestFindPlace(t *testing.T) {
 }
 
 // A place on a map is the point nearest to it, where one is near, and no field
-// without runways.
+// without runways, nor a waypoint of instrument flight.
 func TestPointAt(t *testing.T) {
 	t.Parallel()
 
