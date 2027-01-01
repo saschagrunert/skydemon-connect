@@ -131,6 +131,7 @@
 /* A route as text: a field of a line or more and the button, below them what
    was read, and below that what else there is to it, once the field was used. */
 .quick {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 4px 6px;
@@ -165,6 +166,53 @@
 .quick .btn {
   min-height: 52px;
   padding-inline: 10px;
+}
+
+/* Over what is below the field, in the area of its row but no cell of it. */
+.suggest {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 4px);
+  right: 0;
+  left: 0;
+  grid-area: 1 / 1 / 2 / -1;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--outline);
+  border-radius: 12px;
+  background: var(--raised);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 35%);
+  list-style: none;
+}
+
+.suggest li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.suggest li[aria-selected="true"] {
+  background: var(--picked);
+}
+
+@media (hover: hover) {
+  .suggest li:hover {
+    background: var(--picked);
+  }
+}
+
+.suggest li:active {
+  background: var(--press);
+}
+
+.suggest .away {
+  flex: none;
+  color: var(--dim);
+  font-size: var(--t5);
 }
 
 .quick .is {

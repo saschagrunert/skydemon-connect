@@ -126,8 +126,14 @@ func (p *Planner) readText(text string) pastedText {
 		return pastedText{}
 	}
 
+	return p.readWords(words, p.named(words))
+}
+
+// readWords reads the words of a route, one or more, by the points that they may
+// be.
+func (p *Planner) readWords(words []string, named map[string][]candidate) pastedText {
 	t := &textReader{
-		Planner: p, Words: words, Named: p.named(words), First: 0, Last: 0, From: nil, Dest: nil,
+		Planner: p, Words: words, Named: named, First: 0, Last: 0, From: nil, Dest: nil,
 		Level: 0, IsFL: false, Out: pastedText{Points: nil, Unknown: nil, Whole: true},
 	}
 	t.ends()
@@ -455,22 +461,15 @@ func (t *textReader) levels() {
 }
 
 // named are the points whose code or whole name is one of the words, or some of
-// them that follow each other: all in one go, as there are tens of thousands.
-func (p *Planner) named(words []string) map[string][]candidate {
+// them that follow each other, of each of the routes: all in one go, as there are
+// tens of thousands.
+func (p *Planner) named(routes ...[]string) map[string][]candidate {
 	all := wantedTexts{
 		Found: make(map[string][]candidate), Names: make(map[[2]byte][]string),
 	}
 
-	for i, word := range words {
-		for n := 1; n <= mostWords && i+n <= len(words); n++ {
-			all.want(strings.Join(words[i:i+n], " "))
-		}
-
-		for _, part := range strings.FieldsFunc(word, func(r rune) bool {
-			return r == '/' || r == '-'
-		}) {
-			all.want(part)
-		}
+	for _, words := range routes {
+		all.wantWords(words)
 	}
 
 	p.eachPoint(all.take)
@@ -483,6 +482,21 @@ type wantedTexts struct {
 	Found map[string][]candidate
 	// Names are those that may be names, by their first two letters.
 	Names map[[2]byte][]string
+}
+
+// wantWords has what may be points of the words of a route looked for.
+func (w *wantedTexts) wantWords(words []string) {
+	for i, word := range words {
+		for n := 1; n <= mostWords && i+n <= len(words); n++ {
+			w.want(strings.Join(words[i:i+n], " "))
+		}
+
+		for _, part := range strings.FieldsFunc(word, func(r rune) bool {
+			return r == '/' || r == '-'
+		}) {
+			w.want(part)
+		}
+	}
 }
 
 // want has a text looked for.

@@ -26,7 +26,7 @@ import { dragRow } from "./dragrow.js";
 import { settleTaps, stillSheet } from "./frame.js";
 import { isOfSimBrief } from "./handover.js";
 import { noteMade } from "./last.js";
-import { kindOf, symbol } from "./legs.js";
+import { called, symbol } from "./legs.js";
 import { focusField, form, leave, shownOf, submit } from "./lengthform.js";
 import { button, dot, goes, nb } from "./parts.js";
 import { flightOf, picksOf, routeOf } from "./picks.js";
@@ -502,21 +502,6 @@ const foundButton = (of, found, i) =>
           ? "on the way"
           : `+${distance(found.moreNm)}`,
     ),
-  );
-
-/**
- * What a point is called, and what it is where it has no name beside its code.
- *
- * @param {RoutePoint} point
- * @param {string} [near] see PlanPoint.near
- */
-const called = ({ id, name, kind }, near = "") =>
-  h(
-    "span",
-    { class: "called" },
-    h("b", null, id),
-    " ",
-    h("small", null, name || kindOf({ kind, near })),
   );
 
 /**

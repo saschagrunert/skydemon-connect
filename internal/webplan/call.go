@@ -93,6 +93,7 @@ func calls() map[string]handler {
 		"reroute":   writes((*Planner).reroute),
 		"find":      plain((*Planner).find),
 		"routeText": plain((*Planner).routeText),
+		"suggest":   plain((*Planner).suggest),
 		"paste":     writes((*Planner).paste),
 		"names":     plain((*Planner).names),
 		"remember":  plain((*Planner).remember),

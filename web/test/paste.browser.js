@@ -149,6 +149,55 @@ for (const [device, options] of Object.entries({ PC, phone: PHONE })) {
   );
 }
 
+for (const [device, options] of Object.entries({ PC, phone: PHONE })) {
+  browserTest(
+    `what is typed becomes one of the points suggested, on a ${device}`,
+    options,
+    async ({ page, url }) => {
+      await again(page, url);
+      const list = page.getByRole("listbox", { name: "Points" });
+      const rows = list.getByRole("option");
+      await field(page).focus();
+      await page.keyboard.type("edkb ED");
+      await rows.first().waitFor();
+      await settled(page);
+      assert.match(await textOf(rows.first()), /^EDDK Cologne Bonn 6 NM$/);
+      assert.deepEqual(await faults(page, { touch: device === "phone" }), []);
+
+      // By a tap, which leaves the field its focus.
+      await rows.filter({ hasText: "EDDF" }).click();
+      await list.waitFor({ state: "hidden" });
+      assert.equal(await field(page).inputValue(), "edkb EDDF ");
+      await says(page, "Bonn-Hangelar → Frankfurt Main, 70\u00a0NM");
+
+      // By the keys. Without one picked Enter is for the flight.
+      await page.keyboard.type("EDF");
+      await rows.first().waitFor();
+      await page.keyboard.press("Escape");
+      await list.waitFor({ state: "hidden" });
+      await page.keyboard.press("Backspace");
+      await rows.first().waitFor();
+      await page.keyboard.press("ArrowDown");
+      assert.equal(await rows.first().getAttribute("aria-selected"), "true");
+      await page.keyboard.press("Enter");
+      assert.equal(await field(page).inputValue(), "edkb EDDF EDFE ");
+
+      // What is pasted is whole.
+      await field(page).evaluate((area) => {
+        area.value = "EDKB ED";
+        area.dispatchEvent(
+          new globalThis.InputEvent("input", {
+            bubbles: true,
+            inputType: "insertFromPaste",
+          }),
+        );
+      });
+      await says(page, "Bonn-Hangelar");
+      assert.equal(await rows.count(), 0);
+    },
+  );
+}
+
 browserTest(
   "words nobody has read yet stop a pasted route once",
   PHONE,

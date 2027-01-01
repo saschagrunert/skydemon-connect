@@ -1532,6 +1532,25 @@ type RouteText struct {
 	NM      float64      `json:"nm"`
 }
 
+// SuggestArg is what is before the cursor and behind it, in a route typed.
+type SuggestArg struct {
+	Before string `json:"before"`
+	After  string `json:"after"`
+}
+
+// Suggestions are the points that the word at the cursor may become, the
+// likeliest first.
+type Suggestions struct {
+	Found []Suggestion `json:"found"`
+}
+
+// Suggestion is one of them, NM from the point before, with what is before the
+// cursor once it is taken.
+type Suggestion struct {
+	Point  RoutePoint `json:"point"`
+	Before string     `json:"before"`
+}
+
 // PasteArg asks for the route of a text in an aircraft.
 type PasteArg struct {
 	Text     string `json:"text"`

@@ -144,6 +144,12 @@ export interface Calls {
    */
   routeText: { arg: RouteTextArg; answer: RouteText };
   /**
+   * The points that the word at the cursor may become, while a route is typed as
+   * text, each such that routeText reads it then: none for less than 2
+   * characters, within a word, and for a word that is the only one already.
+   */
+  suggest: { arg: SuggestArg; answer: Suggestions };
+  /**
    * The route of a text as a file for open, in an aircraft, bytes out: VFR, with
    * all of the aircraft in it, its power picked last and its usual load, by the
    * points that are known, at the altitudes the text has. Without one all of it
@@ -357,6 +363,12 @@ export interface WayBackArg {
 export interface RouteTextArg {
   /** E.g. "EDKB EDFE", "EDKB DCT 503338N0071029E DCT EDFE", or a flight plan. */
   text: string;
+}
+
+export interface SuggestArg {
+  /** What of the text is before the cursor, and what is behind it. */
+  before: string;
+  after: string;
 }
 
 export interface PasteArg {
@@ -2939,6 +2951,19 @@ export interface RouteText {
   whole: boolean;
   /** All its way, NM. */
   nm: number;
+}
+
+export interface Suggestions {
+  /** The likeliest first, four at most. */
+  found: Suggestion[];
+}
+
+/** A point that a word may become. */
+export interface Suggestion {
+  /** Its nm is from the point before in the text, 0 without one. */
+  point: RoutePoint;
+  /** What is before the cursor then, in the place of SuggestArg.before. */
+  before: string;
 }
 
 /** A route by the points asked for. */

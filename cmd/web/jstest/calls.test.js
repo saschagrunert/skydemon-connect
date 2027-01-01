@@ -1722,6 +1722,12 @@ test("a pasted route is a flight by the points that are known", () => {
   const ids = read.points.map(({ id }) => id);
   assert.deepEqual(ids, ["EDKB", "503338N0071029E", "SGB", "EDFE"]);
 
+  // While it is typed each word is suggested as what it may become.
+  const typed = { before: "EDKB DCT SG", after: " EDFE" };
+  const [first] = desk.ask("suggest", typed).found;
+  assert.deepEqual([first.before, first.point.id], ["EDKB DCT SGB", "SGB"]);
+  assert.equal(first.point.nm, 31);
+
   const [{ id: aircraft }] = desk.ask("list").aircraft;
   const { answer: made, bytes } = desk.call("paste", { text, aircraft });
   assert.equal(made.name, "EDKB-EDFE pasted.flightplan");
