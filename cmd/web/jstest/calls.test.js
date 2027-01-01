@@ -29,7 +29,6 @@ const AIRCRAFT = [
 const MAKERS = [
   "keep",
   "paste",
-  "quick",
   "reroute",
   "send",
   "skydemon",
@@ -37,8 +36,8 @@ const MAKERS = [
   "wayBack",
 ];
 
-/** The ends of a quick flight. */
-const LINE = { from: "edkb", to: "EDFE" };
+/** A direct line. */
+const LINE = { text: "edkb EDFE" };
 
 /** A route over two towns, and made-up names a few hundred metres off them. */
 const TOWNS_ROUTE = "internal/flightplan/testdata/Plauen - Zwickau.flightplan";
@@ -1629,8 +1628,7 @@ test("every call says what is wrong with it", () => {
       undefined,
       "gone",
     ],
-    ["quick", { ...LINE, aircraft: "a1" }, undefined, "gone"],
-    ["paste", { text: "EDKB EDFE", aircraft: "a1" }, undefined, "gone"],
+    ["paste", { ...LINE, aircraft: "a1" }, undefined, "gone"],
     ["sketch", { flight: "t1", picks: {}, points: [] }, undefined, "gone"],
     ["reroute", { flight: "t1", picks: {}, points: [] }, undefined, "gone"],
     ["plan", { ...flight, now }, undefined, "gone"],
@@ -1685,20 +1683,17 @@ test("every call says what is wrong with it", () => {
   assert.ok(desk.ask("version").version);
 });
 
-test("a quick flight is the direct line between two airfields", () => {
+test("two airfields alone are the direct line between them", () => {
   const desk = Desk.start();
-  const codes = { from: LINE.from, to: LINE.to };
   // Without the airports there is none.
-  assert.deepEqual(desk.ask("quickEnds", codes), { from: null, to: null });
+  assert.deepEqual(desk.ask("routeText", LINE).points, []);
   desk.airports();
   AIRCRAFT.forEach((name) => desk.open(name));
-  const { from, to } = desk.ask("quickEnds", codes);
-  assert.deepEqual([from.id, to.id], ["EDKB", "EDFE"]);
 
   const { aircraft } = desk.ask("list");
   for (const { id, registration } of aircraft) {
     const arg = { ...LINE, aircraft: id };
-    const { answer: made, bytes } = desk.call("quick", arg);
+    const { answer: made, bytes } = desk.call("paste", arg);
     assert.equal(made.name, "EDKB-EDFE direct.flightplan");
     const { file, list } = desk.open(made.name, bytes);
     const [flight] = list.flights;
@@ -1712,11 +1707,8 @@ test("a quick flight is the direct line between two airfields", () => {
     desk.ask("close", { file: file.id });
   }
   const [{ id }] = aircraft;
-  for (const [ends, code] of [
-    [{ from: "EDXX", to: "EDFE" }, "gone"],
-    [{ from: "EDFE", to: "EDFE" }, "bad-call"],
-  ]) {
-    assert.equal(desk.problem("quick", { ...ends, aircraft: id }), code);
+  for (const text of ["EDXX EDFE", "EDFE EDFE"]) {
+    assert.equal(desk.problem("paste", { text, aircraft: id }), "bad-call");
   }
 });
 

@@ -1857,8 +1857,8 @@ figures. How they are made is in
 
 - `Direct line: not planned around airspace.`
 
-  [A quick flight](web.md#a-quick-flight) is the straight line between its
-  airfields. Plan the way around airspace in SkyDemon, save the route, and
+  [Two airfields alone](web.md#type-or-paste-a-route) are the straight line
+  between them. Plan the way around airspace in SkyDemon, save the route, and
   open it here.
 
 - `Changed here: not planned around airspace.`
@@ -1867,11 +1867,11 @@ figures. How they are made is in
   SkyDemon's yet. Save it with **Save for SkyDemon**, open it there, and look
   at its airspace.
 
-- `Pasted here: check its airspace.`
+- `Text route: check its airspace.`
 
-  [A route you pasted as text](web.md#paste-a-route) has only the points that
-  text names. Save it with **Save for SkyDemon**, open it there, and look at its
-  airspace.
+  [A route you typed or pasted](web.md#type-or-paste-a-route) has only the
+  points that text names. Save it with **Save for SkyDemon**, open it there, and
+  look at its airspace.
 
 - `Not known, left out: Z850 and KUMIK`
 
@@ -1879,16 +1879,11 @@ figures. How they are made is in
   the route goes straight on without them. Put a position in their place, e.g.
   `503338N0071029E`, or add a point [once it is open](web.md#change-the-route).
 
-- `It has to start and end at a place known here.`
+- `Not known: EDXX. A route starts and ends at a place known here.`
 
-  The first or the last word of the route is none the page knows. Put an
-  airfield's ICAO code there, or a position.
-
-- `No airfield EDXX`
-
-  No airfield in the page's data has that code: it takes
-  [OurAirports](https://ourairports.com)' one, which for a small airfield may
-  be another than SkyDemon's.
+  The first or the last word of the route is none the page knows. For an
+  airfield it takes the code of [OurAirports](https://ourairports.com), which
+  for a small one may be another than SkyDemon's. A position does as well.
 
 - `The way there has other people, baggage or fuel by now. To have them here, too, close this flight and add it again.`
 

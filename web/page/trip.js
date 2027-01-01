@@ -51,7 +51,7 @@ export function sourceOf(app, flight, together = flightsWith(app, flight)) {
       : first.direct
         ? "Direct line"
         : first.pasted
-          ? "Pasted route"
+          ? "Text route"
           : "Changed here";
   }
   if (first.source === "simbrief") {

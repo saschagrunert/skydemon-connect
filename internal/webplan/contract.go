@@ -1519,32 +1519,7 @@ type WayBackFile struct {
 	Name string `json:"name"`
 }
 
-// QuickEndsArg are the codes of two airfields, as typed.
-type QuickEndsArg struct {
-	From string `json:"from"`
-	To   string `json:"to"`
-}
-
-// QuickEnds are the airfields of these, nil where there is none.
-type QuickEnds struct {
-	From *Airfield `json:"from"`
-	To   *Airfield `json:"to"`
-}
-
-// QuickArg asks for the direct line between two airfields in an aircraft.
-type QuickArg struct {
-	From     string `json:"from"`
-	To       string `json:"to"`
-	Aircraft string `json:"aircraft"`
-}
-
-// QuickFile is the file made of it, and the files of the ground it lacks.
-type QuickFile struct {
-	Name    string   `json:"name"`
-	Terrain []string `json:"terrain"`
-}
-
-// RouteTextArg is a route as text, as the pilot pasted it.
+// RouteTextArg is a route as text, as the pilot typed or pasted it.
 type RouteTextArg struct {
 	Text string `json:"text"`
 }
@@ -1561,6 +1536,12 @@ type RouteText struct {
 type PasteArg struct {
 	Text     string `json:"text"`
 	Aircraft string `json:"aircraft"`
+}
+
+// PastedFile is the file made of it, and the files of the ground it lacks.
+type PastedFile struct {
+	Name    string   `json:"name"`
+	Terrain []string `json:"terrain"`
 }
 
 // RerouteArg is a flight as picked whose route goes by other points, none for

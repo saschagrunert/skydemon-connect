@@ -22,7 +22,7 @@ with how much more or less it takes, and the weight and balance">
 - [Your first comparison](#your-first-comparison)
 - [Open a route](#open-a-route), [names of waypoints](#names-of-waypoints),
   [from the share sheet](#from-the-share-sheet),
-  [a quick flight](#a-quick-flight), [paste a route](#paste-a-route),
+  [type or paste a route](#type-or-paste-a-route),
   [change the route](#change-the-route)
 - [Compare](#compare): [forecast](#forecast),
   [when to leave](#when-to-leave), [night](#night),
@@ -162,29 +162,21 @@ there. All of it stays as long as the tab is open, and the page says before if
 **Keep** replaces something you have. It also asks before a link takes the
 place of what is open.
 
-### A quick flight
+### Type or paste a route
 
 To see about how long a flight takes and what it costs before you plan it,
-type the codes of its two airfields on the start page, e.g. `EDKB` and `EDFE`,
-and tap **Quick flight**. It is there once the page has an aircraft of yours,
-from a file you opened before. With several, pick one below the fields.
+type its two airfields on the start page, e.g. `EDKB EDFE`, and tap **Plan
+route**. The same field takes a whole route, typed or copied from elsewhere,
+e.g. Navigraph Charts or a flight plan: `EDKB TAU EDFE`, `EDKB DCT
+503338N0071029E DCT EDFE`, or the whole message from `(FPL` on. It is there
+once the page has an aircraft of yours, from a file you opened before. With
+several, pick one below the field.
 
 It opens with the aircraft's usual fuel and loads in SkyDemon and the power
-you picked last for it, at the
-[lowest VFR cruising level](rules.md#the-web-planner) that is high enough
-above the ground.
-
-**It is the straight line between the two, not planned around airspace**: the
-real way is longer where it leads around some. [What it leads
-through](#airspace) is in the drawing. Put points into it
-[here](#change-the-route), or plan the route itself in SkyDemon.
-
-### Paste a route
-
-A route you have as text, e.g. from Navigraph Charts or a flight plan, goes in
-the field below the quick flight: `EDKB TAU EDFE`, `EDKB DCT 503338N0071029E
-DCT EDFE`, or the whole message from `(FPL` on. **Open route** makes a flight
-of it, in the aircraft picked, as a quick flight is made.
+you picked last for it, each leg at the
+[lowest VFR cruising level](rules.md#the-web-planner) that is high enough above
+the ground near it. An altitude in the text, e.g. `N0110A045`, is taken from
+there on instead.
 
 - It knows airfields and radio aids by code or name, reporting points as on the
   chart, e.g. `E` or `N1`, positions, and the points that files you opened have
@@ -195,13 +187,11 @@ of it, in the aircraft picked, as a quick flight is made.
 - It knows no airways, SIDs, STARs or waypoints of instrument flight. Each
   word it doesn't know stands below the field, and is left out. The first and
   the last place have to be known.
-- An altitude in it, e.g. `N0110A045`, is taken from there on. Without one,
-  each leg is at the lowest VFR cruising level that is high enough above the
-  ground near it.
 
-**Check the airspace of a pasted route** in SkyDemon: [what the page knows of
-it](#airspace) is a hint. What **Copy for Navigraph Charts** [copied](#in-navigraph-charts) can be pasted here,
-too.
+**Check its airspace** in SkyDemon: [what the page knows of it](#airspace) is a
+hint. Two airfields alone are the straight line between them, and the real way
+is longer where it leads around some. Put points into it
+[here](#change-the-route), or plan the route itself in SkyDemon.
 
 ### Change the route
 

@@ -1,6 +1,7 @@
 /**
- * The pasted route on the start page: it says what it read and which words it
- * left out before it opens the flight, which stays as any.
+ * The route as text on the start page, two airfields or more: it says what it
+ * read and which words it left out before it opens the flight, which stays as
+ * any, and to check its airspace.
  */
 import assert from "node:assert/strict";
 import { browserTest } from "./browsers.js";
@@ -11,6 +12,8 @@ import {
   PHONE,
   act,
   aircraftStored,
+  awake,
+  becomesTrue,
   drop,
   flightsKept,
   headline,
@@ -23,9 +26,10 @@ import {
 } from "./pilot.js";
 
 const FLIGHT = "EDKB-EDFE.flightplan";
-const NOTE = "Pasted here: check its airspace.";
+const DIRECT = "Direct line: not planned around airspace.";
+const NOTE = "Text route: check its airspace.";
 
-const form = (page) => page.getByRole("form", { name: "Pasted route" });
+const form = (page) => page.getByRole("form", { name: "Route as text" });
 const field = (page) => page.locator("#paste-text");
 /** What stands below the field. */
 const says = (page, text) =>
@@ -44,6 +48,61 @@ async function again(page, url) {
   await form(page).waitFor();
 }
 
+browserTest(
+  "a first visit has no field for a route, as there is no aircraft",
+  PHONE,
+  async ({ page, url }) => {
+    await page.goto(url);
+    await awake(page);
+    await settled(page);
+    assert.equal(await form(page).count(), 0);
+  },
+);
+
+for (const [device, options] of Object.entries({ PC, phone: PHONE })) {
+  browserTest(
+    `two codes make a flight, on a ${device}`,
+    options,
+    async ({ page, url }) => {
+      await again(page, url);
+      assert.deepEqual(await faults(page), []);
+      const more = form(page).getByText("Check its airspace");
+      assert.equal(await more.isVisible(), false);
+
+      await field(page).fill("edkb edfe");
+      await says(page, "Bonn-Hangelar → Frankfurt-Egelsbach, 74\u00a0NM");
+      assert.ok(await more.isVisible());
+      await settled(page);
+      assert.deepEqual(await faults(page), []);
+
+      await field(page).press("Enter");
+      await page.locator(".facts").waitFor();
+      await headline(page).getByText("EDKB-EDFE", { exact: true }).waitFor();
+      assert.match(await textOf(page.locator(".src")), /^Direct line/);
+      await page.locator(".notes").getByText(DIRECT).waitFor();
+      await settled(page);
+      assert.deepEqual(await faults(page), []);
+
+      // It is one of the last flights, beside the pilot's own, and is there
+      // after a reload.
+      await flightsKept(page, 2);
+      await page.reload();
+      await page.locator(".notes").getByText(DIRECT).waitFor();
+      await page.goto(url);
+      await lastFlights(page).nth(1).waitFor();
+      // The row of what is opened again after a reload says that until then.
+      await lastFlights(page).first().getByText("direct line").waitFor();
+      const rows = await Promise.all(
+        (await lastFlights(page).all()).map(textOf),
+      );
+      assert.match(rows[0], /^EDKB-EDFE D-EXXX, direct line, 7\d NM/);
+      assert.match(rows[1], /^EDKB-EDFE D-EXXX, 74 NM/);
+      // The next one is another.
+      assert.equal(await field(page).inputValue(), "");
+    },
+  );
+}
+
 for (const [device, options] of Object.entries({ PC, phone: PHONE })) {
   browserTest(
     `a pasted route makes a flight, on a ${device}`,
@@ -51,7 +110,7 @@ for (const [device, options] of Object.entries({ PC, phone: PHONE })) {
     async ({ page, url }) => {
       await again(page, url);
       assert.deepEqual(await faults(page), []);
-      const more = form(page).getByText("check its airspace");
+      const more = form(page).getByText("Check its airspace");
       assert.equal(await more.isVisible(), false);
 
       // As Navigraph Charts has it, in two lines.
@@ -69,7 +128,7 @@ for (const [device, options] of Object.entries({ PC, phone: PHONE })) {
       await page.locator(".facts").waitFor();
       await headline(page).getByText("EDKB-EDFE", { exact: true }).waitFor();
       await page.locator(".notes").getByText(NOTE).waitFor();
-      assert.match(await textOf(page.locator(".src")), /^Pasted route/);
+      assert.match(await textOf(page.locator(".src")), /^Text route/);
       assert.match(
         await textOf(page.locator(".legs")),
         /EDDF Frankfurt Main 4,500 /,
@@ -83,7 +142,7 @@ for (const [device, options] of Object.entries({ PC, phone: PHONE })) {
       await lastFlights(page).nth(1).waitFor();
       assert.match(
         await textOf(lastFlights(page).first()),
-        /^EDKB-EDFE D-EYYY, pasted route, 79 NM/,
+        /^EDKB-EDFE D-EYYY, text route, 79 NM/,
       );
       assert.equal(await field(page).inputValue(), "");
     },
@@ -126,7 +185,10 @@ browserTest(
     await tap(page, "paste");
     await says(page, "Which route?");
     for (const [text, why] of [
-      ["EDKB EDDF QQQQ", "It has to start and end at a place known here."],
+      [
+        "EDKB EDDF QQQQ",
+        "Not known: QQQQ. A route starts and ends at a place known here.",
+      ],
       ["EDKB", "A route needs two places."],
       ["EDKB EDKB", "A route needs two places."],
     ]) {
@@ -135,32 +197,134 @@ browserTest(
       await says(page, why);
       assert.equal(await field(page).getAttribute("aria-invalid"), "true");
     }
-    await settled(page);
-    assert.deepEqual(await faults(page, { touch: true }), []);
+    // Also on a narrow phone, and on one with its text twice as large.
+    await field(page).fill("EDKB EDDF QQQQ");
+    await tap(page, "paste");
+    for (const width of [390, 320, 195]) {
+      await page.setViewportSize({ width, height: 740 });
+      await settled(page);
+      assert.deepEqual(await faults(page, { touch: true }), [], `${width} px`);
+    }
     assert.equal(await lastFlights(page).count(), 1);
   },
 );
 
 browserTest(
-  "two places alone are a quick flight, and a pasted one goes to SkyDemon",
+  "with two aircraft it is flown in the one picked",
+  PHONE,
+  async ({ page, url }) => {
+    await again(page, url);
+    await field(page).focus();
+    const pick = act(page, "paste-aircraft");
+    await pick.waitFor();
+    const shown = () =>
+      pick.evaluate((one) => one.selectedOptions[0].textContent);
+    // That of the last flight, until another is picked.
+    assert.equal(await shown(), "D-EXXX");
+    await pick.selectOption({ label: "D-EYYY" });
+    await field(page).fill("EDKB EDFE");
+    await says(page, "Bonn-Hangelar → Frankfurt-Egelsbach, 74\u00a0NM");
+    assert.equal(await shown(), "D-EYYY");
+    await tap(page, "paste");
+    await page
+      .locator("#main")
+      .getByText(/Cessna 172 D-EYYY/)
+      .first()
+      .waitFor();
+    await page.locator(".notes").getByText(DIRECT).waitFor();
+  },
+);
+
+browserTest(
+  "a visit anew has the aircraft of the flight used last",
   PC,
   async ({ page, url }) => {
     await again(page, url);
-    await field(page).fill("EDKB DCT EDFE");
-    await says(page, "EDKB → EDFE, 74\u00a0NM");
+    /** Waits until the flight the browser keeps as used last is flown in it. */
+    const usedLast = (registration) =>
+      becomesTrue(() =>
+        page.evaluate(async (registration) => {
+          const { src } = document.querySelector('script[src$="/app.js"]');
+          const { href } = new URL("page/store.js", src);
+          const { flightsKept } = await import(href);
+          const [last] = ((await flightsKept()) ?? []).sort(
+            (a, b) => b.used - a.used,
+          );
+          return (last?.flights ?? []).some((flight) =>
+            flight.routes.some((route) => route.registration === registration),
+          );
+        }, registration),
+      );
+    /** The aircraft of the form in a tab that knows only what is kept. */
+    const anew = async (registration) => {
+      await usedLast(registration);
+      await page.evaluate(() => sessionStorage.clear());
+      await page.goto("about:blank");
+      await page.goto(url);
+      await lastFlights(page).nth(1).waitFor();
+      await field(page).focus();
+      const pick = act(page, "paste-aircraft");
+      await pick.waitFor();
+      assert.equal(
+        await pick.evaluate((one) => one.selectedOptions[0].textContent),
+        registration,
+      );
+    };
+    await field(page).focus();
+    await act(page, "paste-aircraft").selectOption({ label: "D-EYYY" });
+    await field(page).fill("EDKB EDFE");
     await tap(page, "paste");
-    await page
-      .locator(".notes")
-      .getByText("Direct line: not planned around airspace.")
-      .waitFor();
+    await page.locator(".facts").waitFor();
+    await flightsKept(page, 2);
+    await anew("D-EYYY");
 
-    await page.goto(url);
-    await field(page).fill("EDKB EDDF EDFE");
+    // The browser has them in an order of its own: either is the first once.
+    await lastFlights(page)
+      .filter({ hasText: "saved today" })
+      .locator("button.flight")
+      .click();
+    await page.locator(".facts").waitFor();
+    await settled(page);
+    await anew("D-EXXX");
+  },
+);
+
+browserTest(
+  "without the airports it says so, and works once they come",
+  { ...PHONE, wrong: /ERR_FAILED|Blocked by|airports\.txt/ },
+  async ({ page, url }) => {
+    await again(page, url);
+    const names = "**/airports.txt";
+    await page.route(names, (route) => route.abort());
+    await page.reload();
+    await form(page).waitFor();
+    await field(page).fill("EDKB EDFE");
     await tap(page, "paste");
-    await page.locator(".notes").getByText(NOTE).waitFor();
-    const { name, text } = await savedBy(page, () => tap(page, "new-file"));
-    assert.equal(name, "EDKB-EDFE pasted.flightplan");
-    assert.doesNotMatch(text, /SkyDemonConnect/);
+    await page.getByRole("alert").waitFor();
+    assert.equal(await lastFlights(page).count(), 1);
+    await page.unroute(names);
+    await tap(page, "paste");
+    await headline(page).getByText("EDKB-EDFE", { exact: true }).waitFor();
+  },
+);
+
+browserTest(
+  "the file for SkyDemon has a name of its own",
+  PC,
+  async ({ page, url }) => {
+    await again(page, url);
+    for (const [route, file] of [
+      ["EDKB DCT EDFE", "EDKB-EDFE direct.flightplan"],
+      ["EDKB EDDF EDFE", "EDKB-EDFE pasted.flightplan"],
+    ]) {
+      await page.goto(url);
+      await field(page).fill(route);
+      await tap(page, "paste");
+      await page.locator(".facts").waitFor();
+      const { name, text } = await savedBy(page, () => tap(page, "new-file"));
+      assert.equal(name, file);
+      assert.doesNotMatch(text, /SkyDemonConnect/);
+    }
   },
 );
 

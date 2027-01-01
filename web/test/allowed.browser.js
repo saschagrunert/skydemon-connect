@@ -671,13 +671,12 @@ browserTest(
 for (const [name, called, act] of [
   ["a way back", BACK, (page) => tap(page, "way-back")],
   [
-    "a quick flight",
+    "a route typed",
     "EDFE-EDKB direct.flightplan",
     async (page) => {
       await goTo(page, "");
-      await page.locator("#quick-from").fill("EDFE");
-      await page.locator("#quick-to").fill("EDKB");
-      await page.locator("#quick-to").press("Enter");
+      await page.locator("#paste-text").fill("EDFE EDKB");
+      await page.locator("#paste-text").press("Enter");
     },
   ],
 ]) {
