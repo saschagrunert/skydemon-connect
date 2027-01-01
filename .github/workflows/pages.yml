@@ -65,7 +65,12 @@ jobs:
     needs: changes
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
+    # One after the other, so that the second has what the first one fetched,
+    # instead of both asking openAIP at once. Of those waiting the newest counts.
+    concurrency:
+      group: pages-build-${{ github.ref }}
+      cancel-in-progress: false
     permissions:
       contents: read
     outputs:
@@ -84,18 +89,23 @@ jobs:
           cache: false
       # openAIP's data, once a day: it asks clients to keep what they got, and
       # several pushes a day publish the page. Of a cache only, as its key is:
-      # nothing of it runs. A run of main sees no cache of another branch.
+      # nothing of it runs. A run of main sees no cache of another branch. Without
+      # that of the day it has the newest one that the same code fetched.
       - id: day
         run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
       - id: openaip
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/openaip
-          key: openaip-${{ steps.day.outputs.day }}-${{ hashFiles('internal/webplan/fetchopenaip/*.go') }}
-      # In a step of its own, so that nothing else gets the key.
-      - if: steps.openaip.outputs.cache-hit != 'true'
-        run: make web-openaip
+          key: openaip-${{ hashFiles('internal/webplan/fetchopenaip/*.go') }}-${{ steps.day.outputs.day }}
+          restore-keys: openaip-${{ hashFiles('internal/webplan/fetchopenaip/*.go') }}-
+      # In a step of its own, so that nothing else gets the key. Where openAIP
+      # doesn't give all of it, it is what it gave up to a week before.
+      - id: fetch
+        if: steps.openaip.outputs.cache-hit != 'true'
+        run: tools/ci/fetch.sh web-openaip build/openaip
         env:
+          BEFORE: ${{ steps.openaip.outputs.cache-matched-key }}
           OPENAIP_API_KEY: ${{ secrets.OPENAIP_API_KEY }}
       # No cache of anything built, as in ci's bundle: what is built is for
       # people to run. The page tried is the build published, but with the
@@ -104,6 +114,12 @@ jobs:
       - run: make -j test-web WEB_TESTS='web/test/start.browser.js web/test/open.browser.js'
         env:
           CONTAINER_RUNTIME: docker
+      # Only what is fetched anew, and only once a page was made of it.
+      - if: steps.fetch.outputs.fetched == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/openaip
+          key: ${{ steps.openaip.outputs.cache-primary-key }}
       - id: keep
         run: tools/ci/page.sh keep "$PAGE" build/web
       # Three days rather than one, for a deployment run again.

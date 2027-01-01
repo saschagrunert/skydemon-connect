@@ -56,7 +56,10 @@ type list struct {
 // lists are those the page needs.
 func lists() []list {
 	const (
-		most      = 1000
+		most = 1000
+		// few is for what openAIP takes long for: of 1000 airspaces it gave up
+		// after half a minute.
+		few       = 250
 		airspaces = "airspaces"
 		// fis is the type of the airspace of a flight information service.
 		fis = 33
@@ -77,11 +80,11 @@ func lists() []list {
 		},
 		{
 			// Over half a gigabyte, as its outlines are fine: see genairspace.
-			Name: airspaces, File: airspaces, Type: 0, PerPage: most,
+			Name: airspaces, File: airspaces, Type: 0, PerPage: few,
 			Fields: "_id,name,type,icaoClass,byNotam,activeUntil,lowerLimit,upperLimit,geometry",
 		},
 		{
-			Name: airspaces, File: "fis", Type: fis, PerPage: most,
+			Name: airspaces, File: "fis", Type: fis, PerPage: few,
 			Fields: "_id,name,frequencies,lowerLimit,upperLimit,geometry",
 		},
 	}
