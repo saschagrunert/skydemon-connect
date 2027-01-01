@@ -3,6 +3,7 @@ package webplan
 import (
 	"bytes"
 	"fmt"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -1114,5 +1115,111 @@ func TestRules(t *testing.T) {
 				t.Errorf("%q, route %d: %q, want %q", rules, i+1, got, want)
 			}
 		}
+	}
+}
+
+// reportingPoints are places with reporting points at, or near, each point of
+// namedRoute's.
+const reportingPoints = "airports\t2026-12-24\nA\tEDAA\tAlpha\t40\t9\t500\n" +
+	"A\tEDBB\tBravo\t41\t9\t\nR\tN1\t\t42.0020\t9.0000\t\tEDAA EDBB\n" +
+	"R\tABAMO\t\t43.0000\t9.0000\t\nR\tE\t\t44.0000\t9.0000\t\tEDAA\n" +
+	"R\tS\t\t45.0000\t9.0000\t\tEDAA\nV\tCOL\tCola\t46\t9\t\n" +
+	"R\tW\t\t46.0000\t9.0000\t\n"
+
+// openAIP's reporting points, in the file of places, name SkyDemon's without
+// its .gpx, also those it has as Unknown, each with the airfields it is for;
+// another kind, and one farther off than SkyDemon's own are, they don't. None
+// goes to SimBrief, and the .gpx stays ahead of them.
+func TestNamesOfReportingPoints(t *testing.T) {
+	t.Parallel()
+
+	const points = reportingPoints
+
+	const rest = "(3: Town)\n(4: User waypoint)\nCOL: Radio aid, Cola"
+
+	for _, tc := range []struct{ why, places, gpx, want string }{
+		{"alone", points, "", "N1: Reporting point, EDAA EDBB\nABAMO: Reporting point\n" + rest},
+		{
+			"0.24 NM off", strings.Replace(points, "42.0020", "42.0040", 1), "",
+			"(1: Reporting point)\nABAMO: Reporting point\n" + rest,
+		},
+		{
+			"190 m off a waypoint", strings.Replace(points, "43.0000", "43.0017", 1), "",
+			"N1: Reporting point, EDAA EDBB\n(2: Waypoint)\n" + rest,
+		},
+		{
+			"SkyDemon's name, which is the code", points, testGPX(over('C', 0, "", "N1")),
+			"N1: Reporting point, EDAA EDBB\nABAMO: Reporting point\n" + rest,
+		},
+		{
+			"SkyDemon's of another", points, testGPX(over('C', 0, "", "N2")),
+			"N2: Reporting point\nABAMO: Reporting point\n" + rest,
+		},
+	} {
+		p := New("dev")
+		testOpen(t, p, "it", namedRoute())
+
+		if tc.gpx != "" {
+			_, err := p.open(OpenArg{Name: "names"}, []byte(tc.gpx))
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		_, err := p.airports(None{}, []byte(tc.places))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got := pointsText(p); got != tc.want {
+			t.Errorf("%s:\n%s\nwant\n%s", tc.why, got, tc.want)
+		}
+
+		if got := codesText(p); got != "EDAA      EDBB" {
+			t.Errorf("%s: to SimBrief %q", tc.why, got)
+		}
+
+		if p.places.Example {
+			t.Errorf("%s: taken for the example's", tc.why)
+		}
+	}
+}
+
+// A fix of a SimBrief plan beside a reporting point isn't for its airfields,
+// but is where they have one name.
+func TestNamesOfPlanBesideReportingPoint(t *testing.T) {
+	t.Parallel()
+
+	p := New("dev")
+
+	plan, err := os.ReadFile("../simbrief/testdata/ofp-ifr.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = p.simbriefAnswer(SimBriefAnswerArg{Status: http200}, plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	way := p.files[0].Routes[0].way()
+	line := func(i int, code string) string {
+		return fmt.Sprintf("R\t%s\t\t%.4f\t%.4f\t\tEDAA\n", code, way[i].Lat, way[i].Lon)
+	}
+
+	first, second := line(1, "OTHER"), line(2, way[2].Ident)
+	if way[1].Lat > way[2].Lat {
+		first, second = second, first
+	}
+
+	_, err = p.airports(None{}, []byte("airports\t2026-12-24\n"+first+second))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	names := p.pointsOf(p.files[0].Routes[0])
+	if names[1].ID != way[1].Ident || names[1].Name != "" ||
+		names[2].ID != way[2].Ident || names[2].Name != "EDAA" {
+		t.Errorf("%+v, %+v", names[1], names[2])
 	}
 }

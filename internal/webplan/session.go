@@ -191,6 +191,9 @@ type place struct {
 	Runways string
 	// Country is the one an airfield is in, e.g. "DE", "" where not known.
 	Country string
+	// Fields are the codes of the airfields a reporting point is for, with a
+	// space between them, e.g. "EDSB", "" for none.
+	Fields string
 }
 
 // flightOf is the flight of the ID.

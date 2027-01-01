@@ -1,0 +1,201 @@
+package main
+
+import (
+	"cmp"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io/fs"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/saschagrunert/skydemon-connect/internal/fileio"
+	"github.com/saschagrunert/skydemon-connect/internal/ident"
+	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
+)
+
+const (
+	// kindReporting is a reporting point.
+	kindReporting = "R"
+	// onePointM is how near two points of one name are to be one, as those of two
+	// airfields beside each other.
+	onePointM = 200
+	// pointDecimals are those of a reporting point's position, to 10 m: it is
+	// looked for a few hundred metres around.
+	pointDecimals = 4
+	// maxJSON is far more than either of openAIP's lists here has.
+	maxJSON = 256 << 20
+)
+
+// openaipItem is a reporting point or an airport of openAIP's.
+type openaipItem struct {
+	ID   string `json:"_id"`
+	Name string `json:"name"`
+	// Airports are the IDs of those a reporting point is for.
+	Airports []string `json:"airports"`
+	// ICAO and Other are an airport's codes, "" for none.
+	ICAO     string `json:"icaoCode"`
+	Other    string `json:"altIdentifier"`
+	Geometry struct {
+		// At is the longitude and the latitude.
+		At []float64 `json:"coordinates"`
+	} `json:"geometry"`
+}
+
+// pointsOf are openAIP's reporting points in folder, and how many were left out.
+// Without the folder there are none.
+func pointsOf(folder string) ([]place, int, error) {
+	points, err := itemsOf(filepath.Join(folder, "reporting-points.json"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, 0, nil
+	}
+
+	if err != nil {
+		return nil, 0, err
+	}
+
+	airports, err := itemsOf(filepath.Join(folder, "airports.json"))
+	if err != nil {
+		return nil, 0, err
+	}
+
+	// By their IDs, and by themselves.
+	codes := make(map[string]string, len(airports))
+
+	for i := range airports {
+		one := &airports[i]
+		if code := cmp.Or(one.ICAO, one.Other); codeRE.MatchString(code) {
+			codes[one.ID], codes[code] = code, code
+		}
+	}
+
+	kept := make([]place, 0, len(points))
+
+	for i := range points {
+		if one, ok := pointOf(&points[i], codes); ok {
+			kept = append(kept, one)
+		}
+	}
+
+	if len(kept) == 0 {
+		return nil, 0, fmt.Errorf("openAIP's reporting points: %w", errNone)
+	}
+
+	kept = withoutSame(kept)
+
+	return kept, len(points) - len(kept), nil
+}
+
+// itemsOf are the items of a list that fetchopenaip wrote.
+func itemsOf(path string) ([]openaipItem, error) {
+	data, err := fileio.ReadFileAtMost(path, maxJSON)
+	if err != nil {
+		return nil, fmt.Errorf("read: %w", err)
+	}
+
+	var list struct {
+		Items []openaipItem `json:"items"`
+	}
+
+	err = json.Unmarshal(data, &list)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+
+	return list.Items, nil
+}
+
+// inBrackets matches an airfield's code at the end of a point's name, e.g. that
+// of "ECHO (EDXY)".
+var inBrackets = regexp.MustCompile(`^(.*\S)\s*\(([A-Z0-9]{2,7})\)$`)
+
+// codeFirst matches a point's code before the name of its place, as Italy's
+// have it, e.g. "XYN1 MADE UP TOWN".
+var codeFirst = regexp.MustCompile(`^([A-Z]{2,4}\d) (.+)$`)
+
+// nameOf is what a reporting point is called, of openAIP's name of it: by its
+// letters where these are spelled, as SkyDemon and the charts do, e.g. N1 for
+// "NOVEMBER 1", else by its code, with the name of its place, or by the name
+// alone. And the code of an airfield of codes that stands behind it, "" for none.
+func nameOf(text string, codes map[string]string) (string, string, string) {
+	name, field := prose.OneLineAll(text), ""
+
+	parts := inBrackets.FindStringSubmatch(name)
+	if len(parts) > 0 && codes[parts[2]] != "" {
+		name, field = parts[1], parts[2]
+	}
+
+	code, ok := ident.Spelled(name)
+	if ok && !strings.Contains(name, "(") {
+		return code, "", field
+	}
+
+	name = ident.Clean(name)
+	if parts := codeFirst.FindStringSubmatch(name); len(parts) > 0 {
+		return parts[1], parts[2], field
+	}
+
+	return name, "", field
+}
+
+// pointOf is a reporting point as the file has it, by the codes of the airports,
+// see pointsOf. It is not ok without a position or a name, also where that is a
+// mere number, as the page has for a point without one.
+func pointOf(raw *openaipItem, codes map[string]string) (place, bool) {
+	const axes = 2
+
+	where := raw.Geometry.At
+	if len(where) < axes || !position.ValidLatLon(where[1], where[0]) {
+		return place{}, false
+	}
+
+	code, name, beside := nameOf(raw.Name, codes)
+
+	var fields []string
+
+	for _, id := range raw.Airports {
+		if field := codes[id]; field != "" && !slices.Contains(fields, field) {
+			fields = append(fields, field)
+		}
+	}
+
+	slices.Sort(fields)
+
+	return place{
+		kind: kindReporting, code: code, name: name, lat: where[1], lon: where[0],
+		elevation: "", ident: "", runways: cmp.Or(strings.Join(fields, " "), beside), rank: 0,
+	}, strings.Trim(code, "0123456789 .") != ""
+}
+
+// withoutSame is points with each that is there for two airfields once, for
+// both.
+func withoutSame(points []place) []place {
+	byCode := map[string][]int{}
+	out := make([]place, 0, len(points))
+
+	for i := range points {
+		one := &points[i]
+
+		nth := slices.IndexFunc(byCode[one.code], func(j int) bool {
+			return position.DistanceM(out[j].lat, out[j].lon, one.lat, one.lon) <= onePointM
+		})
+		if nth < 0 {
+			byCode[one.code] = append(byCode[one.code], len(out))
+			out = append(out, *one)
+
+			continue
+		}
+
+		same := &out[byCode[one.code][nth]]
+		// The codes of airfields, which stand where others have their runways.
+		fields := slices.Concat(strings.Fields(same.runways), strings.Fields(one.runways))
+		slices.Sort(fields)
+
+		same.runways = strings.Join(slices.Compact(fields), " ")
+	}
+
+	return out
+}

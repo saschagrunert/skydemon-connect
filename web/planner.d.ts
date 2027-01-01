@@ -2145,7 +2145,10 @@ export interface PlanPoint {
   /** Whether id is a real code, ident or name, rather than such a text. */
   coded: boolean;
   kind: PointKind;
-  /** In full, e.g. "Bonn-Hangelar", "" where not known. */
+  /**
+   * In full, e.g. "Bonn-Hangelar", of a reporting point that the places name
+   * the codes of its airfields, e.g. "EDKB", and "" where not known.
+   */
   name: string;
   /**
    * The nearest town or village of a point that isn't coded, "" for none

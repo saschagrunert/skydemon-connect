@@ -1,9 +1,10 @@
 // Command genairports makes the file of airports the planner's page reads,
 // see internal/webplan's airports.go, of OurAirports' airports.csv,
 // navaids.csv and runways.csv, which are in the public domain, from
-// github.com/davidmegginson/ourairports-data:
+// github.com/davidmegginson/ourairports-data, and of openAIP's reporting points,
+// in the folder that fetchopenaip fills, if it did:
 //
-//	genairports <airports.csv> <navaids.csv> <runways.csv> <airports.txt>
+//	genairports <airports.csv> <navaids.csv> <runways.csv> <folder> <airports.txt>
 //
 // SkyDemon's files name none of a route's points, only where they are and
 // whether one is an airfield or a radio aid. Of each airfield in use it
@@ -14,7 +15,8 @@
 // are more hospital roofs than airfields. Of two in one place, the bigger one
 // stays. Lines left out are counted. A large or medium airport with an ICAO
 // code has a kind of its own, as it is likely to have METARs and TAFs: no list
-// here says which has.
+// here says which has. Of a reporting point it keeps the name, the position and
+// the airfields it is for, see points.go.
 package main
 
 import (
@@ -40,8 +42,8 @@ import (
 )
 
 const (
-	// args is the program's name, the three lists and the file.
-	args      = 5
+	// args is the program's name, the three lists, the folder and the file.
+	args      = 6
 	exitUsage = 2
 	// maxList is far more than either list has: airports.csv is 13 MB.
 	maxList = 64 << 20
@@ -58,14 +60,14 @@ var (
 func main() {
 	if len(os.Args) != args {
 		_, _ = fmt.Fprintln(os.Stderr,
-			"usage: genairports <airports.csv> <navaids.csv> <runways.csv> <airports.txt>")
+			"usage: genairports <airports.csv> <navaids.csv> <runways.csv> <folder> <airports.txt>")
 
 		os.Exit(exitUsage)
 	}
 
 	made, err := run(&lists{
-		Airports: os.Args[1], Navaids: os.Args[2], Runways: os.Args[3],
-	}, os.Args[4], time.Now().UTC())
+		Airports: os.Args[1], Navaids: os.Args[2], Runways: os.Args[3], Points: os.Args[4],
+	}, os.Args[5], time.Now().UTC())
 	if err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, "genairports:", err)
 
@@ -75,8 +77,8 @@ func main() {
 	_, _ = fmt.Fprintln(os.Stdout, made)
 }
 
-// lists are the paths of OurAirports'.
-type lists struct{ Airports, Navaids, Runways string }
+// lists are the paths of OurAirports', and the folder of openAIP's.
+type lists struct{ Airports, Navaids, Runways, Points string }
 
 // run writes out of the lists, downloaded on the day, whole or not at all,
 // and returns what to tell of it.
@@ -98,27 +100,20 @@ func run(from *lists, out string, day time.Time) (string, error) {
 		return "", err
 	}
 
+	points, left, err := pointsOf(from.Points)
+	if err != nil {
+		return "", err
+	}
+
 	withCourses(fields.kept, runways.kept)
 	withRunways(fields.kept, runways.kept)
 	slices.SortStableFunc(fields.kept, func(a, b place) int { return cmp.Compare(a.lat, b.lat) })
 
-	kept := slices.Concat(withoutTwins(fields.kept), aids.kept)
-	twins := len(fields.kept) + len(aids.kept) - len(kept)
+	single := withoutTwins(fields.kept)
+	twins := len(fields.kept) - len(single)
+	kept := slices.Concat(single, aids.kept, points)
 
-	var b bytes.Buffer
-
-	_, _ = fmt.Fprintf(&b, "airports\t%s\n", day.Format(time.DateOnly))
-
-	slices.SortStableFunc(kept, func(a, b place) int {
-		return cmp.Or(cmp.Compare(a.lat, b.lat), cmp.Compare(a.lon, b.lon),
-			strings.Compare(a.kind+a.code, b.kind+b.code))
-	})
-
-	for i := range kept {
-		_, _ = fmt.Fprintln(&b, kept[i].line())
-	}
-
-	err = fileio.Write(out, b.Bytes())
+	err = fileio.Write(out, fileOf(kept, day))
 	if err != nil {
 		return "", fmt.Errorf("write: %w", err)
 	}
@@ -133,23 +128,42 @@ func run(from *lists, out string, day time.Time) (string, error) {
 
 	return fmt.Sprintf("genairports: %d airfields, %d of them likely to have METARs, and "+
 		"%d radio aids of %s, %d lines left out; "+
-		"%d runways, %d left out; airports.csv SHA-256 %x, navaids.csv SHA-256 %x, "+
-		"runways.csv SHA-256 %x", len(kept)-len(aids.kept), likely, len(aids.kept),
+		"%d runways, %d left out; %d reporting points, %d left out; "+
+		"airports.csv SHA-256 %x, navaids.csv SHA-256 %x, runways.csv SHA-256 %x",
+		len(single), likely, len(aids.kept),
 		day.Format(time.DateOnly), fields.skipped+aids.skipped+twins, len(runways.kept),
-		runways.skipped, fields.sum, aids.sum, runways.sum), nil
+		runways.skipped, len(points), left, fields.sum, aids.sum, runways.sum), nil
+}
+
+// fileOf is the file of the places, which it puts into its order.
+func fileOf(kept []place, day time.Time) []byte {
+	var b bytes.Buffer
+
+	_, _ = fmt.Fprintf(&b, "airports\t%s\n", day.Format(time.DateOnly))
+
+	slices.SortStableFunc(kept, func(a, b place) int {
+		return cmp.Or(southerly(&a, &b), cmp.Compare(a.lat, b.lat), cmp.Compare(a.lon, b.lon),
+			strings.Compare(a.kind+a.code, b.kind+b.code))
+	})
+
+	for i := range kept {
+		_, _ = fmt.Fprintln(&b, kept[i].line())
+	}
+
+	return b.Bytes()
 }
 
 // place is a line of the file.
 type place struct {
 	// kind is as webplan's placeKind reads it: A for an airfield, M for one
 	// likely to have METARs, H for a heliport or water aerodrome, V for a
-	// radio aid.
+	// radio aid, R for a reporting point.
 	kind, code, name string
 	lat, lon         float64
 	// elevation is in feet, "" where not known, or not needed.
 	elevation string
 	// ident is what OurAirports' other lists call an airfield, and runways
-	// are its, "" for none.
+	// are its, "" for none: of a reporting point, the codes of its airfields.
 	ident, runways string
 	// country is the one an airfield is in, as OurAirports has it.
 	country string
@@ -159,8 +173,9 @@ type place struct {
 
 // line is p as the file has it.
 func (p *place) line() string {
-	degrees := func(v float64) string { return strconv.FormatFloat(v, 'f', decimals, 64) }
-	fields := []string{p.kind, p.code, p.name, degrees(p.lat), degrees(p.lon), p.elevation}
+	fields := []string{
+		p.kind, p.code, p.name, p.degrees(p.lat), p.degrees(p.lon), p.elevation,
+	}
 
 	if p.country != "" {
 		fields = append(fields, p.runways, p.country)
@@ -169,6 +184,26 @@ func (p *place) line() string {
 	}
 
 	return strings.Join(fields, "\t")
+}
+
+// degrees is a half of p's position as the file has it.
+func (p *place) degrees(v float64) string {
+	if p.kind == kindReporting {
+		return strconv.FormatFloat(v, 'f', pointDecimals, 64)
+	}
+
+	return strconv.FormatFloat(v, 'f', decimals, 64)
+}
+
+// southerly orders places by their latitude as the file has it.
+func southerly(a, b *place) int {
+	lat := func(p *place) float64 {
+		deg, _ := strconv.ParseFloat(p.degrees(p.lat), 64)
+
+		return deg
+	}
+
+	return cmp.Compare(lat(a), lat(b))
 }
 
 // list is a list as read: what is kept of its lines, and how many were left

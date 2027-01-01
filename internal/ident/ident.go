@@ -36,6 +36,26 @@ func Clean(s string) string { return prose.OneLine(s, MaxName) }
 // written to the word, e.g. "NOVEMBER1" is N1, too.
 func Of(name string) string { return identOf(Clean(name), true) }
 
+// Spelled is the ident of a name of spelled letters alone, and a number after
+// them, if any, e.g. "N1" of "NOVEMBER 1 (EDXY)", not ok for any other name:
+// "ECHO 1/2" isn't E12.
+func Spelled(name string) (string, bool) {
+	words := wordsOf(Clean(name))
+
+	letters := slices.IndexFunc(words, func(w string) bool { return !isPhonetic(w) })
+	if letters < 0 {
+		letters = len(words)
+	}
+
+	behind := words[letters:]
+	if letters == 0 || len(behind) > 1 || len(behind) == 1 && !isNumber(behind[0]) ||
+		DropsLetter(name) {
+		return "", false
+	}
+
+	return strings.Join(short(words), ""), true
+}
+
 // OfPlace is Of for the name of a place, e.g. a town: without spelled
 // letters, as a town isn't one, e.g. Lima is LIMA and Québec QUEBE, not
 // L and Q.
@@ -95,22 +115,12 @@ const maxDigits = 3
 // identOf is Of of a name that is clean already, with spelled letters
 // shortened where spell is set, else OfPlace.
 func identOf(name string, spell bool) string {
-	s := fold(strings.ToUpper(dropBrackets(name)))
-	s = strings.ReplaceAll(s, "X-RAY", "XRAY")
-
-	words := apart(strings.FieldsFunc(s, func(r rune) bool { return !isIdentRune(r) }))
-	spelled := strings.Fields(phonetic)
+	words := wordsOf(name)
 
 	// Only a name of spelled letters and numbers is spelled, e.g.
 	// NOVEMBER 1 or ECHO 2A: Victor Harbor is a town.
-	isSpelled := func(w string) bool { return slices.Contains(spelled, w) || isNumber(w) }
-
 	if spell && !slices.ContainsFunc(words, func(w string) bool { return !isSpelled(w) }) {
-		for i, w := range words {
-			if slices.Contains(spelled, w) {
-				words[i] = w[:1]
-			}
-		}
+		words = short(words)
 	}
 
 	id := strings.Join(words, "")
@@ -126,6 +136,34 @@ func identOf(name string, spell bool) string {
 	}
 
 	return id[:maxIdent]
+}
+
+// wordsOf are the words of a name that is clean already, of an ident's runes,
+// with each number apart.
+func wordsOf(name string) []string {
+	s := fold(strings.ToUpper(dropBrackets(name)))
+	s = strings.ReplaceAll(s, "X-RAY", "XRAY")
+
+	return apart(strings.FieldsFunc(s, func(r rune) bool { return !isIdentRune(r) }))
+}
+
+// isSpelled reports whether w is a word of phonetic's or a number.
+func isSpelled(w string) bool { return isPhonetic(w) || isNumber(w) }
+
+// isPhonetic reports whether w is a word of phonetic's.
+func isPhonetic(w string) bool { return slices.Contains(strings.Fields(phonetic), w) }
+
+// short is words with each of phonetic's by its letter.
+func short(words []string) []string {
+	out := slices.Clone(words)
+
+	for i, w := range out {
+		if isPhonetic(w) {
+			out[i] = w[:1]
+		}
+	}
+
+	return out
 }
 
 // apart is words with each number, see isNumber, apart from the letters it

@@ -93,6 +93,35 @@ func TestIdentOf(t *testing.T) {
 	}
 }
 
+// Only spelled letters, with a number behind them, are spelled, of any length,
+// and no other name has anything.
+func TestSpelled(t *testing.T) {
+	t.Parallel()
+
+	for name, want := range map[string]string{
+		"NOVEMBER 1":     "N1",
+		"Echo2 (EDXY)":   "E2",
+		"Echo Sierra":    "ES",
+		"SIERRA 10A":     "S10A",
+		"Kilo X-Ray 123": "KX123",
+		"E":              "",
+		"Victor Harbor":  "",
+		"ECHO 1/2":       "",
+		"SIERRA 1-2":     "",
+		"1 ECHO":         "",
+		"3":              "",
+		"ΑΛΦΑ 1":         "",
+		"ECHO Точка":     "",
+		"Made Up Town":   "",
+		"(EDXY)":         "",
+		"":               "",
+	} {
+		if got, ok := Spelled(name); got != want || ok != (want != "") {
+			t.Errorf("Spelled(%q) = %q, %t, want %q", name, got, ok, want)
+		}
+	}
+}
+
 // A place's name is never spelled: Lima is a town, not L, while what
 // isn't spelled is as Of has it.
 func TestOfPlace(t *testing.T) {

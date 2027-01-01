@@ -102,7 +102,7 @@ if web_packages=$(
       tools/js/package.json tools/js/package-lock.json .github/workflows/ci.yml \
       .github/workflows/pages.yml tools/ci/changes.sh tools/ci/page.sh
   )
-  web_pins='^([-+]|@@.*@@).*(JS_TEST|WEB|web|WASM|wasm|AIRPORTS|airports|PLACES|GEONAMES|DOWNLOAD|PLAYWRIGHT|JS_TOOL|CONTAINER_|from_line)'
+  web_pins='^([-+]|@@.*@@).*(JS_TEST|WEB|web|WASM|wasm|AIRPORTS|airports|OPENAIP|PLACES|GEONAMES|DOWNLOAD|PLAYWRIGHT|JS_TOOL|CONTAINER_|from_line)'
   if changed "$web" "$files" || grep -qE "$web_pins" <<<"$makefile"; then
     test_web "an input of the planner's page changed"
   else

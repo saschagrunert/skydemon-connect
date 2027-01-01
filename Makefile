@@ -143,11 +143,18 @@ WEB_AIRPORTS := $(BUILD_DIR)/airports.txt
 WEB_FONTS = internal/plugin/screenshots/fonts
 WEB_EXAMPLE = internal/webplan/testdata/example
 
+# openAIP's reporting points and airports of the whole world, for the planner's
+# page: make web takes what is in OPENAIP_DIR, and makes the page without it
+# where there is none, as in CI and for whoever has no key. pages.yml fetches it
+# before, with the repository's secret OPENAIP_API_KEY: in a step of its own, so
+# that nothing else sees the key, see fetchopenaip.
+OPENAIP_DIR := $(BUILD_DIR)/openaip
+
 # OurAirports' lists of airfields, radio aids and runways, in the public
-# domain, which name the points of SkyDemon's routes on the planner's page
-# and say what a flight takes off from, see genairports. They change each
-# day, as GeoNames' places do, so there is no checksum to pin either:
-# genairports prints theirs.
+# domain, which name the points of SkyDemon's routes on the planner's page, as
+# openAIP's reporting points do, and say what a flight takes off from, see
+# genairports. They change each day, as GeoNames' places do, so there is no
+# checksum to pin either: genairports prints theirs.
 OURAIRPORTS_URL = https://raw.githubusercontent.com/davidmegginson/ourairports-data/main
 OURAIRPORTS_AIRPORTS := $(BUILD_DIR)/ourairports-airports.csv
 OURAIRPORTS_NAVAIDS := $(BUILD_DIR)/ourairports-navaids.csv
@@ -383,17 +390,21 @@ web-wasm: ## Build the Go part of the planner's page, build/planner.wasm
 		-ldflags "$(filter-out -H windowsgui,$(LDFLAGS))" -o $(PLANNER_WASM) ./cmd/web
 	cp -f "$$($(GO) env GOROOT)/lib/wasm/wasm_exec.js" $(WASM_EXEC)
 
+.PHONY: web-openaip
+web-openaip: ## Fetch openAIP's data for the planner's page into build/openaip (needs OPENAIP_API_KEY)
+	$(HOST_GO) run ./internal/webplan/fetchopenaip $(OPENAIP_DIR)
+
 .PHONY: web-airports
 web-airports: $(WEB_AIRPORTS) ## Make the airports of the planner's page, build/airports.txt (needs curl)
 
-$(WEB_AIRPORTS): $$(WEB_AIRPORTS_SOURCES)
+$(WEB_AIRPORTS): $$(WEB_AIRPORTS_SOURCES) $(wildcard $(OPENAIP_DIR)/reporting-points.json)
 	@command -v curl >/dev/null || { echo "ERROR: make web-airports needs curl" >&2; exit 1; }
 	@mkdir -p $(BUILD_DIR)
 	$(DOWNLOAD) -o $(OURAIRPORTS_AIRPORTS) "$(OURAIRPORTS_URL)/airports.csv"
 	$(DOWNLOAD) -o $(OURAIRPORTS_NAVAIDS) "$(OURAIRPORTS_URL)/navaids.csv"
 	$(DOWNLOAD) -o $(OURAIRPORTS_RUNWAYS) "$(OURAIRPORTS_URL)/runways.csv"
 	$(HOST_GO) run ./internal/webplan/genairports $(OURAIRPORTS_AIRPORTS) $(OURAIRPORTS_NAVAIDS) \
-		$(OURAIRPORTS_RUNWAYS) $@
+		$(OURAIRPORTS_RUNWAYS) $(OPENAIP_DIR) $@
 
 # NOTICE.md goes with it, as it has the licences of the font and of what
 # planner.wasm contains. A build before leaves its app-<hash> folder in

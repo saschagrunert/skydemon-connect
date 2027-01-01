@@ -158,7 +158,7 @@ linters:
       # e.g. its caches, keeps to the rule.
       - linters:
           - tagliatelle
-        path: internal/(simbrief/ofp|openaip/api|update/github|plugin/plugin)\.go$
+        path: internal/(simbrief/ofp|openaip/api|webplan/fetchopenaip/client|webplan/genairports/points|update/github|plugin/plugin)\.go$
       # Lazily loaded Win32 DLLs and procedures: package-level, so that
       # each is looked up once.
       - linters:

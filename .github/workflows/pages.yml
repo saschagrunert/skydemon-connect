@@ -1,7 +1,10 @@
 name: pages
 # Publishes the planner's page, make web's build/web, from main to GitHub
 # Pages: once a push changed what goes into it, and weekly and by hand
-# whatever changed, for the newest airports and towns. The repository's
+# whatever changed, for the newest airports, reporting points and towns. By
+# hand also of a branch, which builds and tries its page, but never publishes
+# it: so a change of what is fetched with the secret OPENAIP_API_KEY, which
+# nothing but this workflow gets, is tried before it is merged. The repository's
 # Pages have to be set to be deployed by GitHub Actions once, by hand, see
 # docs/development.md.
 # Not as a job of ci: release.yml's call of ci, which grants read-only
@@ -35,7 +38,9 @@ jobs:
   # is weekly and by hand, where changes.sh compares with no commit.
   # Not of a fork, whose Pages would be another address.
   changes:
-    if: github.ref == 'refs/heads/main' && !github.event.repository.fork
+    if: >-
+      (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') &&
+      !github.event.repository.fork
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -60,7 +65,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     permissions:
       contents: read
     outputs:
@@ -77,10 +82,25 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      # No cache, as in ci's bundle: what is built is for people to run. The
-      # page tried is the build published, but with the example's airfields
-      # over the day's, see the Makefile: the lists of the day are checked as
-      # they are built. -j as in ci.
+      # openAIP's data, once a day: it asks clients to keep what they got, and
+      # several pushes a day publish the page. Of a cache only, as its key is:
+      # nothing of it runs. A run of main sees no cache of another branch.
+      - id: day
+        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      - id: openaip
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/openaip
+          key: openaip-${{ steps.day.outputs.day }}-${{ hashFiles('internal/webplan/fetchopenaip/*.go') }}
+      # In a step of its own, so that nothing else gets the key.
+      - if: steps.openaip.outputs.cache-hit != 'true'
+        run: make web-openaip
+        env:
+          OPENAIP_API_KEY: ${{ secrets.OPENAIP_API_KEY }}
+      # No cache of anything built, as in ci's bundle: what is built is for
+      # people to run. The page tried is the build published, but with the
+      # example's airfields over the day's, see the Makefile: the lists of the
+      # day are checked as they are built. -j as in ci.
       - run: make -j test-web WEB_TESTS='web/test/start.browser.js web/test/open.browser.js'
         env:
           CONTAINER_RUNTIME: docker
@@ -96,9 +116,10 @@ jobs:
   # One at a time, and none cancelled half way. Only main's newest commit,
   # also when run again: an older one would take the place of a newer. The
   # newer one's own run publishes what this one had, but where only the
-  # lists of airports and towns are newer: those wait for the next run.
+  # lists of airports, reporting points and towns are newer: those wait for the next run.
   deploy:
     needs: build
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:

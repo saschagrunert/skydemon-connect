@@ -2,7 +2,7 @@
 
 [The planner in the browser](docs/web.md) links this page as its
 **Licences**. Of what follows it contains parts of Go, the font Inter, and
-data of GeoNames, of OurAirports and of Copernicus DEM.
+data of GeoNames, of OurAirports, of openAIP and of Copernicus DEM.
 
 The release zip contains `SimConnect.dll`, unmodified, from the
 Microsoft Flight Simulator 2024 SDK. It is Microsoft's, under the SDK
@@ -105,6 +105,16 @@ their codes, names, countries, positions and elevations, and the runways'
 directions, lengths, displaced thresholds and surfaces. OurAirports put them
 into the public domain, with no warranty of their accuracy. The source
 contains none of them: the test data is made up.
+
+That `airports.txt` also has the reporting points of
+[openAIP](https://www.openaip.net), © openAIP, under
+[CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), so not for
+commercial use, and not covered by SkyDemonConnect's Apache License 2.0. They
+are fetched as the page is published, and modified: reduced to each point's
+name, spelled letters to their initials, its position, rounded to 0.0001
+degrees, and the codes of its airfields, with points beside each other of one
+name joined. openAIP gives no warranty for its data, which isn't for
+navigation. The source contains none of it: the test data is made up.
 
 The planner in the browser and the source contain the highest ground of
 each cell of a twentieth of a degree, the files of `web/terrain`, produced

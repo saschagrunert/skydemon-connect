@@ -101,8 +101,9 @@ a dashed line. The file for SkyDemon leaves them out, as
 
 ### Names of waypoints
 
-A `.flightplan` has only the positions of its waypoints: the page numbers
-those it has no name for. To see their names, which is optional:
+A `.flightplan` has only the positions of its waypoints. The page names the
+airfields, radio aids, reporting points and towns among them by itself, and
+numbers the others. To see all names, as SkyDemon has them, which is optional:
 
 1. In SkyDemon, export the route as `.flightplan`.
 2. Export the same route as GPX, too. With several routes in the file, select
@@ -738,8 +739,10 @@ exact rules are in [The web planner](rules.md#the-web-planner).
 
 Waypoints are called as in the files and SimBrief plans you
 [opened](#names-of-waypoints). Else the names of airfields and radio aids come
-from [OurAirports](https://ourairports.com), those of towns from
-[GeoNames](https://www.geonames.org), © GeoNames, under
+from [OurAirports](https://ourairports.com), those of reporting points from
+[openAIP](https://www.openaip.net), © openAIP, under
+[CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), and those of
+towns from [GeoNames](https://www.geonames.org), © GeoNames, under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The wind, the
 clouds and the height of 0 °C are
 [weather data by Open-Meteo.com](https://open-meteo.com/), under the same

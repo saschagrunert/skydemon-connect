@@ -181,6 +181,10 @@
   white-space: normal;
 }
 
+.legs .clipped td > span.named {
+  text-transform: none;
+}
+
 .legs .clipped td > span[data-name]::before {
   content: attr(data-name) ", ";
   /* A screen reader has read it above, where it isn't cut for it. */

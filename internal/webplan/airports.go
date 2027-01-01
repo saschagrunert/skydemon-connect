@@ -16,8 +16,10 @@ import (
 // its latitude and longitude in degrees, and its elevation in feet, empty
 // where not known. Of an airfield its runways follow, with a comma between
 // them, see runwaysOf, and the country it is in, by its ISO 3166-1 alpha-2
-// code: neither in a file of a page before, which a browser may have kept. It is
-// ordered by latitude, the southernmost first, by which a place is found.
+// code: neither in a file of a page before, which a browser may have kept. Of a
+// reporting point the codes of the airfields it is for follow, with a space
+// between them. It is ordered by latitude, the southernmost first, by which a
+// place is found.
 const (
 	placesHead  = "airports"
 	headFields  = 2
@@ -29,7 +31,7 @@ const (
 	placeLatAt  = 3
 	placeLonAt  = 4
 	placeElevAt = 5
-	placeRunsAt = 6
+	placeMoreAt = 6
 	placeLandAt = 7
 	degreesBits = 64
 )
@@ -43,8 +45,8 @@ const (
 )
 
 // placeKind is the kind of a place in the file. The page's own, see
-// genairports, has airfields and radio aids; the example's has the other
-// points of its routes too, which SkyDemon's files give no names of.
+// genairports, has airfields, radio aids and reporting points; the example's has
+// a waypoint too, which SkyDemon's files give no name of.
 func placeKind(s string) (PointKind, bool) {
 	switch s {
 	case "A", kindSmall, kindReports:
@@ -64,18 +66,21 @@ func placeKind(s string) (PointKind, bool) {
 // its runways reach, anything else but for a rounded position.
 // A heliport counts as smallFartherM farther than it is, so that one on an
 // airfield isn't taken for it.
+// SkyDemon has reporting points where openAIP does, within metres in the routes
+// tried: two may be half a mile apart, and a wrong name is worse than a number.
 const (
-	airfieldWithinM float64 = 2 * position.MetersPerNM
-	pointWithinM    float64 = position.MetersPerNM / 2
-	smallFartherM   float64 = position.MetersPerNM / 2
+	airfieldWithinM  float64 = 2 * position.MetersPerNM
+	pointWithinM     float64 = position.MetersPerNM / 2
+	reportingWithinM float64 = position.MetersPerNM / 5
+	smallFartherM    float64 = position.MetersPerNM / 2
 )
 
 // places are those of a file of airports, by latitude, the southernmost
 // first.
 type places struct {
 	All []place
-	// Example is that they are the example's own, which has the other points of
-	// its routes, too, see placeKind: what it names, no other page knows.
+	// Example is that they are the example's own, which has a waypoint, too, see
+	// placeKind: what it names, no other page knows.
 	Example bool
 }
 
@@ -112,7 +117,7 @@ func readPlaces(data []byte) (*places, error) {
 	}
 
 	out.Example = slices.ContainsFunc(out.All, func(one place) bool {
-		return one.Kind != PointAerodrome && one.Kind != PointRadioAid
+		return one.Kind == PointWaypoint
 	})
 
 	return out, nil
@@ -147,11 +152,13 @@ func placeOf(line string) (place, bool) {
 		ElevationFt: nil,
 		Runways:     "",
 		Country:     "",
+		Fields:      "",
 	}
 
 	// Those a line goes without.
 	fields = append(fields, "", "")
-	out.Runways, out.Country = fields[placeRunsAt], fields[placeLandAt]
+	out.Country = fields[placeLandAt]
+	out.withMore(fields[placeMoreAt])
 
 	if elev := fields[placeElevAt]; elev != "" {
 		ft, err := strconv.Atoi(elev)
@@ -165,6 +172,15 @@ func placeOf(line string) (place, bool) {
 	return out, true
 }
 
+// withMore gives a the field of its line that is of its kind alone.
+func (a *place) withMore(text string) {
+	if a.Kind == PointReportingPoint {
+		a.Fields = text
+	} else {
+		a.Runways = text
+	}
+}
+
 // at is the place of the kind nearest to the position, of those near enough
 // to be it, an airfield before a heliport about as near, nil without, and
 // with a nil a, before any are read.
@@ -173,10 +189,7 @@ func (a *places) at(lat, lon float64, kind PointKind) *place {
 		return nil
 	}
 
-	within := pointWithinM
-	if kind == PointAerodrome {
-		within = airfieldWithinM
-	}
+	within := withinM(kind)
 
 	var nearest *place
 
@@ -201,6 +214,19 @@ func (a *places) at(lat, lon float64, kind PointKind) *place {
 	return nearest
 }
 
+// withinM is how near a place of the kind has to be.
+func withinM(kind PointKind) float64 {
+	switch kind {
+	case PointAerodrome:
+		return airfieldWithinM
+	case PointReportingPoint:
+		return reportingWithinM
+	case PointRadioAid, PointTown, PointUserWaypoint, PointWaypoint:
+	}
+
+	return pointWithinM
+}
+
 // band are the places at most within meters north or south of the latitude.
 func (a *places) band(lat, within float64) []place {
 	south, _ := slices.BinarySearchFunc(a.All, lat, func(p place, lat float64) int {
@@ -220,6 +246,10 @@ func (a *places) band(lat, within float64) []place {
 
 	return a.All[south : south+north]
 }
+
+// inFull is what stands beside the code of a: its name, or of a reporting point
+// the airfields it is for, e.g. "EDSB" of E.
+func (a *place) inFull() string { return cmp.Or(a.Name, a.Fields) }
 
 // reporting are the airfields with reports at most within meters of a
 // position, the nearest first, and how far each is.

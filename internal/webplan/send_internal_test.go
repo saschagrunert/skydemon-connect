@@ -11,6 +11,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/saschagrunert/skydemon-connect/internal/route"
+	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 )
 
 // sendFlight is p's flight at index as picked, opened by another planner that
@@ -413,6 +416,56 @@ func TestSendNames(t *testing.T) {
 
 		if names := p.namesOfRoute(p.files[0].Routes[0]); len(names) != tc.names {
 			t.Errorf("%s: %d sent, want %d: %+v", tc.why, len(names), tc.names, names)
+		}
+	}
+}
+
+// The names of reporting points go along, as another day's page may have them
+// otherwise, and a fix stays one for SimBrief, also where a reporting point has
+// its name.
+func TestSendReportingPoints(t *testing.T) {
+	t.Parallel()
+
+	const at = "43.0000\t9.0000\t"
+
+	places := []byte(strings.Replace(reportingPoints, at, at+"\tEDAA", 1))
+	fix := planOver(over('D', 0, "ABAMO", route.TypeUnknown))
+
+	for _, tc := range []struct {
+		why, file, codes string
+		plan             *simbrief.Plan
+	}{
+		{"the places alone", "", "EDAA      EDBB", nil},
+		{"a .fpl", testFPL(over('D', 0, "ABAMO", "INT")), "EDAA  ABAMO    EDBB", nil},
+		{"a .gpx and a plan", testGPX(over('D', 0, "ABAMO", "")), "EDAA  ABAMO    EDBB", fix},
+	} {
+		var files []string
+		if tc.file != "" {
+			files = []string{tc.file}
+		}
+
+		p := namedPlanner(t, true, tc.plan, files)
+
+		_, err := p.airports(None{}, places)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		_, there := sendFlight(t, p, 0, Picks{})
+
+		// A page of another day, without these.
+		_, err = there.airports(None{}, []byte(namedAirports))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if mine, theirs := codesText(p), codesText(there); mine != tc.codes || theirs != mine {
+			t.Errorf("%s: to SimBrief %q, sent %q, want %q", tc.why, mine, theirs, tc.codes)
+		}
+
+		got := pointsText(there)
+		if !strings.HasPrefix(got, "N1: Reporting point\nABAMO: Waypoint\n") {
+			t.Errorf("%s: sent\n%s", tc.why, got)
 		}
 	}
 }
