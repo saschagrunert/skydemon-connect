@@ -140,7 +140,14 @@ browserTest(
     await pane(page).waitFor({ state: "hidden" });
     assert.equal(await figures(page), before);
 
+    // What was typed is there again, until it is undone.
     await tap(page, "load-fuel");
+    assert.match(await textOf(pane(page)), /Not applied yet\. Undo/);
+    assert.equal(await field(page, "Fuel in all tanks").inputValue(), "95,5 L");
+    assert.equal(await field(page, "Pilot").inputValue(), "176 lb");
+    await tap(page, "undo-typed");
+    assert.equal(await field(page, "Pilot").inputValue(), "80");
+    assert.equal(await act(page, "undo-typed").count(), 0);
     await chip(page, "Full tanks").click();
     await tap(page, "apply-loads");
     await settled(page);
@@ -218,5 +225,24 @@ browserTest(
     await chip(page, "Minimum needed").click();
     await tap(page, "apply-loads");
     assert.match(await textOf(fuel), /Just enough, at the minimum/);
+  },
+);
+
+browserTest(
+  "on the smallest phone what a sheet is for stays in sight",
+  { ...PHONE, viewport: { width: 320, height: 568 } },
+  async ({ page, url }) => {
+    await fly(page, url, THERE);
+    for (const [opener, button] of [
+      ["load-fuel", "apply-loads"],
+      ["own", "keep-own"],
+      ["rate", "keep-rate"],
+    ]) {
+      await tap(page, opener);
+      const { y, height } = await act(page, button).boundingBox();
+      assert.ok(y + height <= 568, `${button} ends at ${y + height}`);
+      await page.keyboard.press("Escape");
+      await pane(page).waitFor({ state: "hidden" });
+    }
   },
 );

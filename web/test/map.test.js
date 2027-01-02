@@ -336,3 +336,43 @@ test("among many airfields the ends are named and the scale is there", (t) => {
   const narrow = mapElement({ ...map, fields: [...fields, ...own] }, how);
   assert.match(scaleOf(narrow), /^M299 167v/);
 });
+
+test("over the chart the other airfields have their names, and no rings", (t) => {
+  withPage(t);
+  const others = [
+    field("EDCC", 0.5, 0.2, false),
+    field("DE-0123", 0.3, 0.8, false),
+  ];
+  const map = { files: [], nm: 80, routes, fields, others, ground: null };
+  const names = (isCharted) =>
+    boxesOf(mapElement(map, { ...how, isCharted })).map(({ name }) => name);
+  assert.ok(!names(false).includes("EDCC"));
+  assert.ok(names(true).includes("EDCC"));
+  // Nobody calls it by the number of a list.
+  assert.ok(!names(true).includes("DE-0123"));
+  const rings = (isCharted) =>
+    mapElement(map, { ...how, isCharted }).children.filter(({ attributes }) =>
+      attributes.class?.split(" ").includes("fd-far"),
+    );
+  assert.equal(rings(false).length, 2);
+  assert.equal(rings(true).length, 0);
+});
+
+test("two names beside each other have a gap between them", (t) => {
+  withPage(t);
+  const others = [
+    field("EDCC", 0.4, 0.2),
+    field("EDDD", 0.4 + 46 / width, 0.2),
+  ];
+  const map = { files: [], nm: 80, routes, fields, others, ground: null };
+  const boxes = boxesOf(mapElement(map, how));
+  const [one, other] = ["EDCC", "EDDD"].map((id) =>
+    boxes.find(({ name }) => name === id),
+  );
+  assert.ok(
+    one.right + 4 <= other.left ||
+      other.right + 4 <= one.left ||
+      one.bottom <= other.top ||
+      other.bottom <= one.top,
+  );
+});

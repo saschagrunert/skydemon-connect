@@ -152,8 +152,14 @@
 }
 
 .tally ~ .fine,
-.two ~ .fine {
+.two ~ .fine,
+.panel :is(.fine, .unkept) + .foot {
   margin-top: 14px;
+}
+
+/* What of a sheet isn't taken yet, before the first field. */
+.panel .unapplied {
+  margin: 0 0 10px;
 }
 
 .tally li {
@@ -294,6 +300,13 @@
 
 .tiles.three {
   grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* A large text has the third below the two. */
+@media (max-width: 17em) {
+  .tiles.three {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 /* Its line is kept free, so that no field moves as it comes. */
@@ -540,9 +553,10 @@
   font-size: var(--t6);
 }
 
-/* Apply and Undo stay in sight below a long route, where there is the room. */
+/* What the sheet is for stays in sight below a long one, where there is the
+   room. */
 @media (min-height: 30em) {
-  .route-form .foot {
+  .panel .foot {
     position: sticky;
     z-index: 1;
     bottom: 0;
@@ -553,15 +567,19 @@
   }
 
   @media (min-width: 64em) {
-    .route-form .foot {
+    .panel .foot {
       margin: 0 -24px -24px;
       padding: 12px 24px 20px;
     }
   }
 
   /* Nor is a field behind them that the keys go to. */
-  .pane:has(.route-form) {
-    scroll-padding: 9rem 0 6.5rem;
+  .pane:has(.foot) {
+    scroll-padding: 3rem 0 6.5rem;
+  }
+
+  .pane:has(.sums) {
+    scroll-padding-top: 9rem;
   }
 }
 

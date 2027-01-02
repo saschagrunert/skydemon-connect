@@ -20,6 +20,7 @@ import { factsPart } from "./facts.js";
 import { fold } from "./fold.js";
 import { key, percent } from "./gauge.js";
 import { skyPart } from "./minima.js";
+import { closuresOf, toNotams } from "./notams.js";
 import { classes, dot, goes, link, sign } from "./parts.js";
 import { craftOf } from "./picks.js";
 import { reportsLine } from "./reports.js";
@@ -68,6 +69,7 @@ export function runwaysPart(app, flight, plan) {
   const there = fields.filter(({ sums }) => sums.ends.length > 0);
   const assumed = common(there.map(({ sums }) => sums.assumed));
   const [reason = ""] = common(there.map(reasonsOf));
+  const shut = closuresOf(app, flight, plan);
   return [
     h(
       "div",
@@ -82,8 +84,9 @@ export function runwaysPart(app, flight, plan) {
     h(
       "ul",
       { class: "lanes" },
-      fields.map((field) =>
+      fields.map((field, i) =>
         lanePart(app, field, whole, {
+          shut: shut[i] ?? "",
           reason,
           assumed,
           canKeep,
@@ -376,11 +379,12 @@ const VERDICTS = {
  * @param {App} app
  * @param {PlanField} field
  * @param {number} whole see wholeOf
- * @param {{ reason: string, assumed: string[], canKeep: boolean, over: Child }} said
- *   what is said for all of them, whether the aircraft can have own distances,
- *   and what is said of too much crosswind
+ * @param {{ shut: string, reason: string, assumed: string[], canKeep: boolean, over: Child }} said
+ *   what closes it, what is said for all of them, whether the aircraft can have
+ *   own distances, and what is said of too much crosswind
  */
-function lanePart(app, field, whole, { reason, assumed, canKeep, over }) {
+function lanePart(app, field, whole, said) {
+  const { shut, reason, assumed, canKeep, over } = said;
   const { role, airfield, sums } = field;
   /** @type {EndSums | undefined} */
   const end = sums.ends[0];
@@ -403,6 +407,14 @@ function lanePart(app, field, whole, { reason, assumed, canKeep, over }) {
       (end || field.code) && runwayButton(app, field),
     ),
     end && end.needM > 0 && sparePart(end),
+    shut &&
+      h(
+        "p",
+        { class: "barred" },
+        dot(),
+        h("b", null, shut),
+        toNotams(airfield.id, `barred-${role}`),
+      ),
     end ? picture(role, end, whole) : lacksRunway(field),
     skyPart(field),
     toldPart(app, field, { own, others, canKeep, over }),

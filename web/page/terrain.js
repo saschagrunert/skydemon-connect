@@ -52,6 +52,7 @@ export function terrainWords({ terrain, points, flown }) {
   return {
     isLow: tightest.above < CLEAR,
     ground: `Highest ${nameOf(obstacle)} within 5 NM: ${feet(highest)}.`,
+    brief: `${tightest.above < 0 ? "Below" : "No higher than"} the highest ${nameOf(tightest.obstacle)}${leg}`,
     above: `${aboveWords(tightest.above)} the highest ${nameOf(tightest.obstacle)} within 5 NM${leg}.`,
   };
 }

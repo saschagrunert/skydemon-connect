@@ -18,16 +18,17 @@
 
 import { balanceWords } from "../draw/limits.js";
 import { fill, h, refill } from "./dom.js";
+import { Draft } from "./draft.js";
 import { settleTaps } from "./frame.js";
 import {
   chip,
   focusField,
+  foot,
   form,
   leave,
   shownOf,
   submit,
   textField,
-  twoButtons,
 } from "./lengthform.js";
 import { figureOf, hintOf } from "./loadwords.js";
 import { button, classes, dot, goes, nb } from "./parts.js";
@@ -43,16 +44,12 @@ const MOST_KG = 9999;
 
 /**
  * @typedef {object} LoadsTyped
- * @property {string} of the flight, see Flight.id
  * @property {string} fuel
  * @property {string[]} kg by the places of Loading
  * @property {string[]} wrong the fields that can't be, by their IDs
- * @property {HTMLElement} summary what it makes of the flight, kept as the
- *   fillings are, so that these follow while a field stays as it is typed in
- * @property {HTMLElement} fillings
  */
 
-let typed = /** @type {LoadsTyped | null} */ (null);
+const draft = /** @type {Draft<LoadsTyped>} */ (new Draft());
 
 const FUEL = "load-fuel";
 const placeId = (/** @type {number} */ i) => `load-${i}`;
@@ -98,12 +95,16 @@ function openLoads(app, from) {
   if (!shown?.plan.loading) {
     return;
   }
+  const { flight, plan } = shown;
   const { places, tanks } = shown.plan.loading;
-  typed = {
-    of: shown.flight.id,
+  const { name, registration } = craftOf(app, flight, plan);
+  const names = places.map(({ name }) => name);
+  draft.open([flight.id, name, registration, names], {
     fuel: typedOf(tanks),
     kg: places.map(({ kg }) => typedOf(kg)),
     wrong: [],
+  });
+  const parts = {
     summary: h("div", { class: "sums", "aria-live": "polite" }),
     fillings: h("div", { class: "fillings" }),
   };
@@ -111,11 +112,15 @@ function openLoads(app, from) {
     "Fuel and loading",
     () => {
       const now = shownOf(app);
+      const { typed } = draft;
       // Another aircraft may have come meanwhile, with other places.
       return now?.plan.loading &&
-        typed?.of === now.flight.id &&
-        typed.kg.length === now.plan.loading.places.length
-        ? loadsPanel({ app, ...now, loading: now.plan.loading, typed, from })
+        flight.id === now.flight.id &&
+        typed?.kg.length === now.plan.loading.places.length
+        ? loadsPanel({
+            ...{ app, ...now, loading: now.plan.loading, typed, from },
+            ...parts,
+          })
         : null;
     },
     () => leave(app, from),
@@ -132,6 +137,9 @@ function openLoads(app, from) {
  * @property {Loading} loading
  * @property {LoadsTyped} typed
  * @property {string} from the button that opened it, by its data-do
+ * @property {HTMLElement} summary what it makes of the flight, kept as the
+ *   fillings are, so that these follow while a field stays as it is typed in
+ * @property {HTMLElement} fillings
  */
 
 /**
@@ -191,8 +199,7 @@ function loaded({ app, flight }, loads) {
  * @param {Of} of
  */
 function count(of) {
-  const { flight, typed } = of;
-  const { summary, fillings } = typed;
+  const { flight, typed, summary, fillings } = of;
   const { loads } = loadsOf(of);
   summary.classList.toggle("old", loads === null);
   if (!loads) {
@@ -251,6 +258,7 @@ function change({ app, flight, from }, loads) {
   } else {
     delete picks.loads;
   }
+  draft.drop();
   settleTaps();
   app.closeSheet();
   leave(app, from);
@@ -265,9 +273,10 @@ function loadsPanel(of) {
     "loads",
     () => apply(of),
     h("h2", null, "Loading of ", nb(registration || name)),
-    typed.summary,
+    of.summary,
+    draft.backPart(app, "Not applied yet."),
     loading.hasTanks &&
-      h("div", { class: "filled" }, fuelField(of), typed.fillings),
+      h("div", { class: "filled" }, fuelField(of), of.fillings),
     h(
       "div",
       { class: "grid" },
@@ -288,7 +297,7 @@ function loadsPanel(of) {
         }),
       ),
     ),
-    twoButtons(
+    foot(
       submit("apply-loads", "Apply"),
       app.flightState(flight.id).picks.loads &&
         button(

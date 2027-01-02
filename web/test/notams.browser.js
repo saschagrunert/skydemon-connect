@@ -94,6 +94,37 @@ async function getAll(page) {
 }
 
 notamTest(
+  "a closed runway is told at the top, with the way to its NOTAM",
+  PHONE,
+  async ({ page }) => {
+    const tile = page.locator('[data-do="tile-runways"]');
+    const note = page.locator(".notes p", { hasText: "closed" });
+    assert.equal(await tile.evaluate((one) => one.className), "tile open");
+    await getAll(page);
+    assert.equal(await tile.evaluate((one) => one.className), "tile amber");
+    assert.match(
+      await tile.getAttribute("aria-label"),
+      /^Runways: Runway closed, 210\sm left at EDKB/,
+    );
+    assert.match(await textOf(note), /^Runway closed at EDKB NOTAM/);
+    const lanes = page.locator(".lanes .lane");
+    assert.match(await textOf(lanes.first()), /Runway closed NOTAM/);
+    assert.doesNotMatch(await textOf(lanes.last()), /closed/);
+    assert.deepEqual(await faults(page, { touch: true, cuts: true }), []);
+
+    await tap(page, "barred-EDKB");
+    const shown = group(page, "EDKB").getByText("closed for grass cutting");
+    await shown.waitFor();
+    await becomesTrue(() =>
+      shown.evaluate((one) => {
+        const { top, bottom } = one.getBoundingClientRect();
+        return top > 0 && bottom < globalThis.innerHeight;
+      }),
+    );
+  },
+);
+
+notamTest(
   "a tap signs the pilot in, and the flight is there again with its NOTAMs",
   PC,
   async ({ page, url, easy }) => {
@@ -297,9 +328,7 @@ notamTest(
     await failed(page).getByText("This route is too long").waitFor();
     easy.brief = () => refused(429, "rate_limited");
     await tap(page, "notams-again");
-    await failed(page)
-      .getByText("too often. It takes more from 13:4")
-      .waitFor();
+    await failed(page).getByText("takes no more requests until 13:4").waitFor();
     const asked = easy.asked.length;
     await again(page);
     // It isn't asked any more until then.
@@ -783,11 +812,11 @@ notamTest(
     await settled(page);
     const profile = page.locator(".fd-profile");
     const words = (await profile.locator("text").allTextContents()).join("|");
-    assert.match(words, /R 99\|GND – FL 80 · not active then/);
+    assert.match(words, /R 99\|GND – FL80 · not active then/);
     assert.match(words, /active 13:00 to 16:00Z/);
     assert.match(
       await profile.getAttribute("aria-label"),
-      /a danger area 98 from GND to FL 70 \(active 13:00 to 16:00Z\)/,
+      /a danger area 98 from GND to FL70 \(active 13:00 to 16:00Z\)/,
     );
     await page
       .locator(".big-map .credit")

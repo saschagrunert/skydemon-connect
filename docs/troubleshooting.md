@@ -1842,6 +1842,11 @@ figures. How they are made is in
   **Get NOTAMs** again. In a private window, and after a week without a visit
   in Safari, you have to sign in anew.
 
+- `NOTAMbriefing.com takes no more requests until 14:30Z.`
+
+  It limits how often one may ask. Tap **Get NOTAMs** again after that
+  time.
+
 - `Some are missing here. Look on NOTAMbriefing.com, too.`
 
   NOTAMbriefing.com didn't send all there are, or one the page can't read. Get

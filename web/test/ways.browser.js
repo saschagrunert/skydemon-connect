@@ -89,12 +89,18 @@ browserTest(
         const { activeElement: at } = document;
         // The field for files lies over what shows it, and isn't seen.
         const element = at.closest(".file") ?? at;
+        // What is picked has a line of its own, in another colour.
+        const isMarked = (one) => {
+          const hit = one.matches(".fd-option") && one.querySelector(".fd-hit");
+          const { stroke, color } = getComputedStyle(hit || one);
+          return hit && stroke === color;
+        };
         const { outlineStyle, strokeWidth } = getComputedStyle(element);
         return {
           name: (at.getAttribute("aria-label") ?? at.textContent).trim(),
           isSeen:
             outlineStyle !== "none" ||
-            element.matches(".fd *") ||
+            isMarked(element) ||
             parseFloat(strokeWidth) > 1 ||
             getComputedStyle(element.closest("li") ?? element).outlineStyle !==
               "none",
@@ -154,6 +160,53 @@ browserTest(
     await keyboard.press("Enter");
     await page.locator(".only").waitFor();
     assert.equal((await at()).name, "EDKB-EDFE");
+  },
+);
+
+for (const forcedColors of ["none", "active"]) {
+  browserTest(
+    `the keys are seen on the choice picked, with forced colors ${forcedColors}`,
+    { ...PHONE, answer },
+    async ({ page, url }) => {
+      await page.emulateMedia({ forcedColors });
+      await page.goto(url);
+      await open(page, THERE);
+      await flight(page);
+      const picked = page.locator('.fd-option[aria-checked="true"]');
+      const line = () =>
+        picked.locator(".fd-hit").evaluate((one) => {
+          const { stroke, strokeWidth } = getComputedStyle(one);
+          return { stroke, width: parseFloat(strokeWidth) };
+        });
+      const before = await line();
+      await page.keyboard.press("Tab");
+      await picked.evaluate((one) => one.focus());
+      const now = await line();
+      assert.notEqual(now.stroke, before.stroke);
+      assert.ok(now.width > before.width, `${before.width}, ${now.width} px`);
+    },
+  );
+}
+
+browserTest(
+  "with a reader's own spacing nothing is wider than a phone",
+  { ...PHONE, answer },
+  async ({ page, url }) => {
+    await page.goto(url);
+    await page.evaluate(() => {
+      const sheet = new globalThis.CSSStyleSheet();
+      sheet.replaceSync(
+        "* { line-height: 1.5 !important; letter-spacing: 0.12em !important; word-spacing: 0.16em !important }",
+      );
+      document.adoptedStyleSheets = [sheet];
+    });
+    await open(page, THERE);
+    await flight(page);
+    await settled(page);
+    const wide = await page.evaluate(
+      () => document.documentElement.scrollWidth,
+    );
+    assert.equal(wide, 390);
   },
 );
 
@@ -229,7 +282,7 @@ const STAGES = {
 
 /** The sheets of a page, opened by what does their name, where it is. */
 const SHEETS = {
-  flight: ["rate"],
+  flight: ["rate", "load-fuel"],
   "flight in the wind": ["wind"],
   aircraft: ["to-simbrief", "to-skydemon"],
 };

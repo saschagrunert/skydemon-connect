@@ -97,13 +97,14 @@ import {
   undo,
 } from "./planhead.js";
 import { CallError, QUESTIONS, airAt, ownPicks } from "./planner.js";
-import { notesOf, runwaysNote } from "./plannotes.js";
+import { firstNotes, groundNote, notesOf, runwaysNote } from "./plannotes.js";
 import { askReports, leaveReports, watchReports } from "./reports.js";
 import { changeLink } from "./routesheet.js";
 import { fitRunways, runwaysPart } from "./runways.js";
 import { sendButton } from "./send.js";
 import { sincePart } from "./since.js";
 import { sourcesPart } from "./sources.js";
+import { groundState } from "./state.js";
 import { terrainLine } from "./terrain.js";
 import { listed, unbroken } from "./text.js";
 import { tilesPart } from "./tiles.js";
@@ -624,6 +625,7 @@ class PlanPage {
   }
 
   updateTerrain() {
+    const before = groundState(this.plan);
     try {
       this.plan = this.#planned();
       this.#drawing?.updateGround();
@@ -635,6 +637,10 @@ class PlanPage {
         return;
       }
       throw error;
+    }
+    if (groundState(this.plan) !== before) {
+      // Its first note, see groundNote.
+      fill(this.head, this.#headParts());
     }
     this.#writeTerrain();
     // The areas there may need the airspace, or the ground below them.
@@ -763,29 +769,44 @@ class PlanPage {
     const checks = notes.filter(({ check }) => check).length;
     const few = this.app.room.tablet ? FEW : clamp(checks, 1, FEW);
     const isAll = this.#allNotes || notes.length <= FEW;
-    const some = isAll ? notes : notes.slice(0, few);
-    const more = link("more-notes", `${notes.length - few} more`, () => {
+    const { app, flight, plan } = this;
+    const ground = notes.length > 0 && groundNote(app, plan);
+    // In as many lines as without it.
+    const lines = (isAll ? notes.length : few) - Number(Boolean(ground));
+    const some = this.#allNotes ? notes : notes.slice(0, lines);
+    const rest = notes.length - some.length;
+    const more = link("more-notes", `${rest} more`, () => {
       this.#allNotes = true;
       this.app.draw();
     });
-    const runways = runwaysNote(this.app, this.plan);
-    if (notes.length === 0 && !runways) {
+    const first = firstNotes(app, flight, plan);
+    const runways = runwaysNote(app, flight, plan);
+    if (notes.length === 0 && !runways && first.length === 0) {
       return null;
+    }
+    /** @type {[string, "red" | "amber" | "open"][]} */
+    const said = some.map(({ text, check }) => [
+      text,
+      check ? "amber" : "open",
+    ]);
+    if (ground) {
+      said.unshift([ground, "red"]);
     }
     return h(
       "div",
       { class: "notes" },
       runways,
-      some.map(({ text, check }, i) =>
+      first,
+      said.map(([text, mark], i) =>
         h(
           "p",
           null,
-          dot(check ? "amber" : "open"),
+          dot(mark),
           h(
             "span",
             null,
             unbroken(text),
-            !isAll && i === few - 1 && [" ", more],
+            rest > 0 && i === said.length - 1 && [" ", more],
           ),
         ),
       ),

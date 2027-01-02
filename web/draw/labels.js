@@ -21,6 +21,7 @@ import { nameElements } from "./names.js";
 import { Places } from "./places.js";
 import { sentenceOf } from "./sentence.js";
 import { levelsOn, spotsOf } from "./shape.js";
+import { dipOf } from "./slopes.js";
 import {
   DOT_RADIUS,
   SYMBOL_RADIUS,
@@ -102,7 +103,8 @@ export function labelsOf(frame, flight, scene, picks, around) {
   places.sweep();
 
   const over = leastOver(pick, around.ground);
-  const forms = sentenceOf(flight, scene, picks, over);
+  const dip = dipOf(pick, around.ground);
+  const forms = sentenceOf(flight, scene, picks, over, dip);
   const sentence = sentenceElements(frame, forms, around.adds);
   words.push(...sentence.elements, ...headElements(frame));
   let note = "";

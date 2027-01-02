@@ -82,11 +82,15 @@ export class MapView {
     this.chart.show(map.world, view, width, height);
     const part = seen(map, view);
     this.#drawLines = () => {
-      // The chart has the other airfields itself, and is light on any page.
-      const isThere = this.chart.state === "there";
-      this.element.classList.toggle("fd-charted", isThere);
-      const lines = mapElement(isThere ? { ...part, others: [] } : part, {
+      // The chart is light on any page, and has the other airfields itself: as
+      // far away as a phone's large map begins without their names.
+      const { state, isNameless } = this.chart;
+      const isCharted = state === "there";
+      this.element.classList.toggle("fd-charted", isCharted);
+      const hasOthers = isCharted && !isNameless;
+      const lines = mapElement(hasOthers ? { ...part, others: [] } : part, {
         ...how,
+        isCharted,
         width: width / scale,
         height: height / scale,
         marks: how.marks.map((mark) => seenAt(mark, view)),

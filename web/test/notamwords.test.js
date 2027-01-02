@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  closuresIn,
   daysOf,
   groupsOf,
   limitWords,
@@ -319,4 +320,55 @@ test("a limit that isn't given is missing in the words, too", () => {
   assert.equal(limitWords(["FL245", ""]), "From FL245");
   assert.equal(limitWords(["", "FL80"]), "Up to FL80");
   assert.equal(limitWords(["", ""]), "");
+});
+
+test("what closes an airfield or its runway then is told with them", () => {
+  const ends = (...names) => ({ ends: names.map((name) => ({ name })) });
+  const closed = (given, { runways = ends("29", "11"), isVFR = true } = {}) => {
+    const { all } = notamsOf([said(given)]);
+    const plan = planOf([3500], "EDKB", "EDFE");
+    const fields = plan.fields.map((one) => ({ ...one, sums: runways }));
+    const times = { leaves: NOW, lands: NOW + 3600_000 };
+    return closuresIn(groupsOf(all, plan, isVFR, times), fields, isVFR);
+  };
+  const one = (code, text, more = {}) => [
+    notam("A1/26", "EDKB", text, { code, ...more }),
+  ];
+  assert.deepEqual(closed(SOME), ["Runway closed", ""]);
+  assert.deepEqual(closed(one("QFALC", "AD closed.")), ["Airfield closed", ""]);
+  assert.deepEqual(closed(one("QFAXX", "AD CLSD.")), ["May be closed", ""]);
+  assert.deepEqual(closed(one("QFULC", "No fuel.")), ["", ""]);
+  // Of several what says most, whichever came first.
+  const both = [
+    ...one("QMXLC", "TWY A CLSD, AD may be CLSD."),
+    notam("A2/26", "EDKB", "AD closed.", { code: "QFALC" }),
+  ];
+  assert.deepEqual(closed(both), ["Airfield closed", ""]);
+  // By who flies.
+  const visual = one("QFALV", "Closed to VFR.");
+  assert.deepEqual(closed(visual), ["Closed to VFR", ""]);
+  assert.deepEqual(closed(visual, { isVFR: false }), ["", ""]);
+  // Not while the flight is there.
+  const over = { validUntil: "2026-06-20T06:00:00Z" };
+  assert.deepEqual(closed(one("QMRLC", "RWY closed.", over)), ["", ""]);
+
+  // Another runway than the one taken, by its number from either end.
+  const two = ends("07R", "25L", "07L", "25R");
+  /** @type {[string, string][]} */
+  const texts = [
+    ["RWY 07L/25R closed.", ""],
+    ["Runway 25R closed.", ""],
+    ["RWY 07R/25L closed.", "Runway closed"],
+    ["RWY 25L CLSD.", "Runway closed"],
+    ["Runways 07L/25R and 07R/25L closed.", "Runway closed"],
+    // A new number, or none.
+    ["RWY 08L/26R closed.", "Runway closed"],
+    ["Runway closed for works.", "Runway closed"],
+  ];
+  for (const [text, words] of texts) {
+    const given = one("QMRLC", text);
+    assert.deepEqual(closed(given, { runways: two }), [words, ""], text);
+  }
+  // Nobody knows its runways.
+  assert.deepEqual(closed(SOME, { runways: ends() }), ["Runway closed", ""]);
 });

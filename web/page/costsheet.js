@@ -9,16 +9,17 @@
 
 import { isSameCraft } from "./carry.js";
 import { h } from "./dom.js";
+import { Draft } from "./draft.js";
 import { settleTaps } from "./frame.js";
 import {
   chip,
   focusField,
+  foot,
   form,
   keepOwn,
   keptPart,
   submit,
   textField,
-  twoButtons,
 } from "./lengthform.js";
 import {
   CURRENCIES,
@@ -43,7 +44,7 @@ import { button, nb } from "./parts.js";
  * @property {string[]} wrong which of the fields can't be
  */
 
-let typed = /** @type {RateTyped | null} */ (null);
+const draft = /** @type {Draft<RateTyped>} */ (new Draft());
 
 /**
  * What an aircraft costs, null where it isn't here any more.
@@ -74,18 +75,19 @@ export function openRate(app, craft) {
     return;
   }
   const { currency } = app;
-  typed = {
+  draft.open([craft.id], {
     hourly: typedOf(rate.hourly),
     withFuel: rate.withFuel,
     price: typedOf(rate.price),
     per: rate.price > 0 ? rate.per : usualPer(currency),
     currency,
     wrong: [],
-  };
+  });
   app.sheet(
     "Cost of the aircraft",
     () => {
       const now = rateOf(app, craft);
+      const { typed } = draft;
       return now && typed && ratePanel(app, craft, now, typed);
     },
     () => leave(app),
@@ -140,6 +142,7 @@ function change(app, craft, own, price) {
     app.draw();
     return;
   }
+  draft.drop();
   settleTaps();
   app.closeSheet();
   leave(app);
@@ -207,6 +210,7 @@ function ratePanel(app, craft, rate, typed) {
       { class: "lead" },
       "It counts for the flight time alone, without taxi.",
     ),
+    draft.backPart(app, "Not kept yet."),
     h(
       "div",
       { class: "grid" },
@@ -244,14 +248,14 @@ function ratePanel(app, craft, rate, typed) {
       ),
     ),
     !typed.withFuel && pricePart(rate, typed, symbol),
-    twoButtons(
+    keptPart(app),
+    foot(
       submit("keep-rate", "Keep"),
       own &&
         button("drop-rate", skydemon > 0 ? "Use SkyDemon's" : "Remove it", () =>
           change(app, craft, null, null),
         ),
     ),
-    keptPart(app),
   );
 }
 

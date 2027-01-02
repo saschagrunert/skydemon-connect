@@ -10,6 +10,7 @@ import {
   CESSNA,
   PC,
   PHONE,
+  act,
   answers,
   changed,
   goTo,
@@ -248,5 +249,38 @@ browserTest(
     assert.match(await answers(page), /^Time 42 min \+1 min Left at /);
     assert.match(await row(page, "D-EYYY").textContent(), /£137\s?−£68/);
     assert.deepEqual(await faults(page, { touch: true }), []);
+  },
+);
+
+browserTest(
+  "what is typed in a sheet is there again until it is kept",
+  { ...PC, ...AT_HOME },
+  async ({ page, url }) => {
+    await fly(page, url, THERE);
+    for (const [opener, id, keep] of [
+      ["rate", "#rate-hourly", "keep-rate"],
+      ["own", "#own-cross", "keep-own"],
+    ]) {
+      const back = act(page, "undo-typed");
+      await tap(page, opener);
+      const before = await page.locator(id).inputValue();
+      assert.equal(await back.count(), 0);
+      await page.locator(id).fill("12");
+      await page.keyboard.press("Escape");
+      await pane(page).waitFor({ state: "hidden" });
+      await tap(page, opener);
+      assert.equal(await page.locator(id).inputValue(), "12");
+      await back.click();
+      assert.equal(await page.locator(id).inputValue(), before);
+      // Kept it counts, and nothing is left to undo.
+      await page.locator(id).fill("13");
+      await tap(page, keep);
+      await pane(page).waitFor({ state: "hidden" });
+      await tap(page, opener);
+      assert.equal(await page.locator(id).inputValue(), "13");
+      assert.equal(await back.count(), 0);
+      await page.keyboard.press("Escape");
+      await pane(page).waitFor({ state: "hidden" });
+    }
   },
 );

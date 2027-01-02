@@ -83,6 +83,16 @@
   flex: none;
 }
 
+/* What a NOTAM has closed, and the way there. */
+.lane > .barred {
+  margin-top: 4px;
+}
+
+.barred .link {
+  margin-block: -12px;
+  margin-left: 10px;
+}
+
 .lane .role {
   display: block;
   color: var(--dim);
@@ -599,6 +609,10 @@
   .lane .needs,
   .lane .asks {
     grid-area: 1 / 2;
+  }
+
+  .lane > .barred {
+    grid-column: 2;
   }
 
   .lane .spare {

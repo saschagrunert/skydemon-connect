@@ -11,6 +11,7 @@ import { faults } from "./measures.js";
 import {
   PC,
   PHONE,
+  changed,
   drop,
   exampleFile,
   goOn,
@@ -104,6 +105,48 @@ browserTest(
     await steep(page).waitFor();
     assert.ok((await tooLow(page).count()) > 0);
     assert.deepEqual(asked, [CENTRAL_EUROPE]);
+  },
+);
+
+browserTest(
+  "a flight below the ground is told first of the notes on a phone",
+  PHONE,
+  async ({ page, url }) => {
+    let come;
+    const held = new Promise((done) => (come = done));
+    await filesBy(page, async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.goto(url);
+    // With a note of its own.
+    await open(
+      page,
+      await changed("EDKB-EDFE.flightplan", (text) =>
+        text.replace(/ServiceCeiling="\d+"/, ""),
+      ),
+    );
+    await page.locator(".draw svg text").first().waitFor();
+    const pick = (name) =>
+      page.locator(".draw").getByRole("radio", { name }).click();
+    await pick(/2,500 ft/);
+    await settled(page);
+    const notes = page.locator(".notes p");
+    assert.match(await textOf(notes), /^This aircraft has no ceiling/);
+    const note = page.locator(".notes p", { hasText: "the highest ground" });
+    assert.equal(await note.count(), 0);
+    // As soon as the ground is there.
+    come();
+    await note.waitFor();
+    assert.equal(await textOf(note), "Below the highest ground 1 more");
+    assert.equal(await note.locator(".dot.red").count(), 1);
+    // In its place, as no pick may move the page.
+    assert.equal(await notes.count(), 1);
+    await tap(page, "more-notes");
+    assert.equal(await notes.count(), 2);
+    await pick(/4,500 ft/);
+    await note.waitFor({ state: "detached" });
+    assert.equal(await notes.count(), 1);
   },
 );
 

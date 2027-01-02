@@ -5,7 +5,7 @@
  * can't read one, or there are more than came, it says so.
  */
 
-/** @import { NotamLimit, Plan } from "../planner.d.ts" */
+/** @import { NotamLimit, Plan, PlanField } from "../planner.d.ts" */
 /** @import { Outlines } from "./notamareas.js" */
 
 import { limitOf, outlinesOf } from "./notamareas.js";
@@ -527,3 +527,85 @@ export function daysOf(leaves, lands, now) {
   const from = Math.max(now, Math.floor(leaves / DAY) * DAY);
   return { from, to: Math.min((last + 1) * DAY, from + LONGEST) };
 }
+
+// ---- What of them the runways' part tells
+
+/** Why an airfield, or its runway, may not be there to take off or land on, the
+ * one that says most first. */
+const CLOSES = [
+  "Airfield closed",
+  "Closed to VFR",
+  "Runway closed",
+  "May be closed",
+];
+
+/** The runways a text names, e.g. "RWY 08L/26R" or "Runways 11 and 29". */
+const NAMED =
+  /\b(?:RWYS?|RUNWAYS?)[ :]*(\d\d[LCR]?(?:(?: *[/,&+-] *| (?:and|or|und) )(?:RWY )?\d\d[LCR]?)*)/gi;
+
+/**
+ * The runways in a text, each by one of its two names.
+ *
+ * @param {string} text
+ */
+const runwaysIn = (text) =>
+  [...text.matchAll(NAMED)].flatMap(([, names]) =>
+    (names.toUpperCase().match(/\d\d[LCR]?/g) ?? []).map(bothWays),
+  );
+
+/** The sides as seen from the other end. @type {Record<string, string>} */
+const ACROSS = { L: "R", R: "L" };
+
+/**
+ * A runway by the lower one of its two names.
+ *
+ * @param {string} name e.g. "26R"
+ */
+function bothWays(name) {
+  const number = parseInt(name, 10);
+  const side = name.replace(/\d+/, "");
+  return number > 18
+    ? `${number - 18}${ACROSS[side] ?? side}`
+    : `${number}${side}`;
+}
+
+/**
+ * Whether a NOTAM closes only other runways of an airfield than the one taken
+ * there: not where it names one that isn't known, as they get new numbers.
+ *
+ * @param {string} text
+ * @param {Pick<PlanField, "sums">} field
+ */
+function isOfOthers(text, { sums }) {
+  const [taken, ...others] = sums.ends.map(({ name }) => bothWays(name));
+  const named = runwaysIn(text);
+  return (
+    named.length > 0 &&
+    !named.includes(taken) &&
+    named.every((one) => others.includes(one))
+  );
+}
+
+/**
+ * What closes each airfield of a flight, or the runway taken there, as it takes
+ * off or lands, "" for nothing known of.
+ *
+ * @param {Group[]} groups see groupsOf
+ * @param {Pick<PlanField, "airfield" | "sums">[]} fields
+ * @param {boolean} isVFR
+ */
+export const closuresIn = (groups, fields, isVFR) =>
+  fields.map((field) => {
+    const { airfield } = field;
+    const group = airfield.coded && groups.find(({ id }) => id === airfield.id);
+    const all = group ? group.items : [];
+    const looks = all
+      .filter(
+        ({ notam, look, isThen }) =>
+          isThen &&
+          (isVFR || look !== "Closed to VFR") &&
+          !(look === "Runway closed" && isOfOthers(notam.text, field)),
+      )
+      .map(({ look }) => look);
+    return CLOSES.find((look) => looks.includes(look)) ?? "";
+  });

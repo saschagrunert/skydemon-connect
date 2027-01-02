@@ -294,7 +294,7 @@ test("those in the way come first, and none far above the flight", () => {
 // ---- In the drawing
 
 const space = (kind, more = {}) => ({
-  ...{ kind, name: "99", floor: "GND", ceiling: "FL 80", nm: [20.1, 30.2] },
+  ...{ kind, name: "99", floor: "GND", ceiling: "FL80", nm: [20.1, 30.2] },
   ...{
     low: [0, 0],
     high: [8000, 8000],

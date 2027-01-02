@@ -664,7 +664,7 @@ browserTest(
     const told =
       /Kept only until you close or reload this page: this browser keeps no more\./;
     await tap(page, "own");
-    assert.match(await textOf(pane(page)), /Kept in this browser\.$/);
+    assert.match(await textOf(pane(page)), /Kept in this browser\. Keep$/);
     await page.locator("#own-takeoff").fill("1100");
     await tap(page, "keep-own");
     assert.match(await textOf(pane(page)), told);
@@ -970,7 +970,7 @@ browserTest(
     await tap(page, "own");
     assert.match(
       await textOf(pane(page)),
-      /Your figures for D-EXXX .*At 1,150 kg, sea level, 15 °C, no wind, paved, dry and level\..*Kept in this browser\.$/,
+      /Your figures for D-EXXX .*At 1,150 kg, sea level, 15 °C, no wind, paved, dry and level\..*Kept in this browser\. Keep$/,
     );
     const takeoff = page.locator("#own-takeoff");
     const landing = page.locator("#own-landing");
