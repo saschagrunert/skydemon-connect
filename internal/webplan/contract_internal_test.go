@@ -238,7 +238,7 @@ func kindIn(text string) string {
 	case strings.Contains(text, `"`), slices.Contains(
 		[]string{
 			"Question", "PointKind", "FuelUnit", "BalanceState", "BalanceLimit", "Whose",
-			"RunwaySurface", "ReportKind", "SpaceKind", "RadioKind",
+			"RunwaySurface", "ReportKind", "AskedFor", "SpaceKind", "RadioKind",
 		}, text):
 		return "string"
 	}
@@ -300,6 +300,7 @@ func TestContractCodes(t *testing.T) {
 		"BalanceLimit": {`(?s)export type BalanceLimit =([^;]*);`},
 		"FieldRole":    {`(?s)export interface PlanField \{.*?role:([^;]*);`},
 		"ReportKind":   {`export type ReportKind = ([^;]*);`},
+		"AskedFor":     {`export type AskedFor = ([^;]*);`},
 		"SpaceKind":    {`(?s)export type SpaceKind =([^;]*);`},
 		"Verdict":      {`(?s)export interface EndSums \{.*?verdict:([^;]*);`},
 		"Why":          {`(?s)export interface Sums \{.*?why:([^;]*);`},

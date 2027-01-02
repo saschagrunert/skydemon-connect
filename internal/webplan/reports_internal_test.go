@@ -41,12 +41,12 @@ func takeReport(
 	}
 }
 
-// askedText are the asks of a plan for its airfields, e.g. "metar EDKB, taf EDFE".
+// askedText are the asks of a plan that its airfields may take, e.g. "metar EDKB, taf EDFE".
 func askedText(plan *Plan) string {
 	var out []string
 
 	for _, one := range plan.Asks {
-		if !one.Way {
+		if one.For == ForField {
 			out = append(out, string(one.Kind)+" "+one.Station)
 		}
 	}
@@ -104,7 +104,9 @@ func TestReportSteps(t *testing.T) {
 		return got
 	}
 
-	got := step("metar EDKB, metar EDFE, taf EDFE")
+	// EDDF is the alternate nearby, which EDFE has the reports of, too, where it
+	// has none.
+	got := step("metar EDKB, metar EDFE, taf EDFE, metar EDDF, taf EDDF")
 	if want := "https://metars.eu/api/metars/EDKB"; got.Asks[0].URL != want {
 		t.Errorf("%s, not %s", got.Asks[0].URL, want)
 	}
@@ -115,7 +117,7 @@ func TestReportSteps(t *testing.T) {
 
 	takeReport(t, p, KindMETAR, "EDKB", "", now)
 
-	got = step("metar EDDK, taf EDDK, metar EDFE, taf EDFE")
+	got = step("metar EDDK, taf EDDK, metar EDFE, taf EDFE, metar EDDF, taf EDDF")
 	if one := got.Fields[0]; one.METAR != nil || one.TAF != nil {
 		t.Errorf("shown before it is there: %+v", one)
 	}
@@ -210,6 +212,9 @@ func TestReportHours(t *testing.T) {
 		t.Errorf("lands after %s, not %s", lands, shown)
 	}
 
+	// Of the alternate nearby, which EDFE may come to take.
+	const there = ", metar EDDF, taf EDDF"
+
 	for _, tc := range []struct {
 		why  string
 		now  time.Time
@@ -218,11 +223,14 @@ func TestReportHours(t *testing.T) {
 		{"30 h before the first is there", off.Add(-30 * time.Hour), "taf EDKB"},
 		{"earlier", off.Add(-30*time.Hour - time.Minute), ""},
 		{"30 h before both are", off.Add(lands - 30*time.Hour), "taf EDKB, taf EDFE"},
-		{"3 h before", off.Add(-3 * time.Hour), "metar EDKB, metar EDFE, taf EDFE"},
-		{"a little more", off.Add(-3*time.Hour - time.Minute), "taf EDKB, taf EDFE"},
-		{"30 min after the takeoff", off.Add(30 * time.Minute), "metar EDKB, metar EDFE, taf EDFE"},
-		{"later", off.Add(31 * time.Minute), "metar EDFE, taf EDFE"},
-		{"30 min after the landing", off.Add(lands + 30*time.Minute - time.Second), "metar EDFE, taf EDFE"},
+		{"3 h before", off.Add(-3 * time.Hour), "metar EDKB, metar EDFE, taf EDFE" + there},
+		{"a little more", off.Add(-3*time.Hour - time.Minute), "taf EDKB, taf EDFE, taf EDDF"},
+		{"30 min after the takeoff", off.Add(30 * time.Minute), "metar EDKB, metar EDFE, taf EDFE" + there},
+		{"later", off.Add(31 * time.Minute), "metar EDFE, taf EDFE" + there},
+		{
+			"30 min after the landing", off.Add(lands + 30*time.Minute - time.Second),
+			"metar EDFE, taf EDFE" + there,
+		},
 		{"long after", off.Add(lands + 31*time.Minute), ""},
 	} {
 		got := planAt(t, p, off, tc.now)
@@ -237,7 +245,7 @@ func TestReportHours(t *testing.T) {
 	takeReport(t, early, KindMETAR, "EDKB", "", off.Add(-5*time.Hour))
 
 	again := planAt(t, early, off, off.Add(-5*time.Hour))
-	if s := askedText(&again); s != "taf EDDK, taf EDFE" {
+	if s := askedText(&again); s != "taf EDDK, taf EDFE, taf EDDF" {
 		t.Errorf("without a METAR: %q", s)
 	}
 

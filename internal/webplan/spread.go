@@ -23,7 +23,7 @@ func (a *airfieldAir) blows() *blows {
 // spread is where the models disagree on the runway taken of out, whose sums are
 // those of ask, for a pilot's limit of crosswind, 0 for none.
 func (w *worst) spread(
-	air *airfieldAir, out *PlanField, ask *distances.Field, limitKt int,
+	air *airfieldAir, out *PlanField, ask *distances.Field, figures *craftFigures,
 ) Spread {
 	said := Spread{Across: []int{}, Words: []string{}}
 	if air == nil || w.METAR != nil || len(out.Sums.Ends) == 0 ||
@@ -47,11 +47,11 @@ func (w *worst) spread(
 	}
 
 	// What is over it already is said elsewhere.
-	if limitKt > 0 && out.OverCross[0] == nil {
+	if limitKt := figures.CrossLimitKt; limitKt > 0 && out.OverCross[0] == nil {
 		said.Words = append(said.Words, overLimit(all, taken, limitKt)...)
 	}
 
-	said.Words = append(said.Words, otherRunways(all, taken, ask)...)
+	said.Words = append(said.Words, otherRunways(all, taken, ask, figures)...)
 
 	return said
 }
@@ -70,8 +70,11 @@ func overLimit(all []*blows, taken *distances.EndSums, limitKt int) []string {
 }
 
 // otherRunways are the words of the models that favour another runway than the one
-// that counts, the first of all, and than the one taken.
-func otherRunways(all []*blows, taken *distances.EndSums, ask *distances.Field) []string {
+// that counts, the first of all, and than the one taken: none that is too short in
+// their wind, as in bestOf.
+func otherRunways(
+	all []*blows, taken *distances.EndSums, ask *distances.Field, figures *craftFigures,
+) []string {
 	alone := *ask
 	alone.Ends = slices.Clone(ask.Ends)
 
@@ -81,8 +84,9 @@ func otherRunways(all []*blows, taken *distances.EndSums, ask *distances.Field) 
 
 	favoured := func(one *blows) string {
 		alone.Wind = &one.Wind
+		sums := figures.Sums(&alone)
 
-		return distances.Favoured(&alone)
+		return bestOf(&alone, &sums)
 	}
 
 	var (

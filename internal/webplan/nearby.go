@@ -148,18 +148,21 @@ func (r *reporter) near(
 		return nil
 	}
 
-	all := slices.DeleteFunc(r.p.stationsOf(field, place.Lat, place.Lon), func(one station) bool {
-		return !one.Known || !one.near(field)
-	})
-	if len(all) == 0 {
+	all := r.p.stationsAround(field, place.Lat, place.Lon)
+
+	first := slices.IndexFunc(all, func(one station) bool { return one.Known && one.near(field) })
+	if first < 0 {
 		return nil
 	}
 
 	from := len(r.Asks)
-	reports := r.of(field, all[:1], when)
+	reports := r.of(field, all[first:first+1], when)
 
+	// One that an airfield of the flight may take changes the figures there.
 	for i := range r.Asks[from:] {
-		r.Asks[from+i].Way = true
+		if ask := &r.Asks[from+i]; !slices.Contains(r.Open, reportKey{ask.Kind, ask.Station}) {
+			ask.For = ForNearby
+		}
 	}
 
 	return &NearbyWeather{

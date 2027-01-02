@@ -7,11 +7,11 @@
  * What comes makes the runways' part higher and may change its figures, so it
  * isn't counted, nor shown, while that is in sight, but once it isn't, or at a
  * tap: until then all figures are the ones before, then all are the new ones.
- * What is of the way alone, see onway.js, changes no figure and moves nothing,
- * so it is shown as it comes.
+ * What is of the way or the alternates nearby alone, see onway.js and nearby.js,
+ * changes no figure and moves nothing, so it is shown as it comes.
  */
 
-/** @import { Flight, Plan, ReportAsk } from "../planner.d.ts" */
+/** @import { AskedFor, Flight, Plan, ReportAsk } from "../planner.d.ts" */
 /** @import { Answer } from "./fetch.js" */
 /** @import { App } from "./types.d.ts" */
 /** @import { Child } from "./dom.js" */
@@ -46,17 +46,15 @@ const LARGEST = 128 * 1024;
 
 /**
  * What is asked for, by its address, and whether an older one of the same is on
- * the page, see isShown. An airfield may come to lack what was asked for the
- * way alone: it is the airfield's from then on.
+ * the page, see isShown. An airfield may come to lack what was asked for
+ * something else alone: it is the airfield's from then on.
  */
 const coming =
   /** @type {Map<string, { ask: ReportAsk, isNewer: boolean }>} */ (new Map());
 /** What came and isn't counted yet. */
 let held = /** @type {Came[]} */ ([]);
-/** Until when nothing is asked for, after a failure. */
-let restsUntil = 0;
-/** And until when nothing for the way, which many are asked for at once. */
-let wayRestsUntil = 0;
+/** Until when nothing is asked for each, after a failure. */
+const restsUntil = { field: 0, way: 0, nearby: 0 };
 /** Whether the line is there, see reportsLine. */
 let hasLine = false;
 
@@ -116,10 +114,10 @@ export function leaveReports(app) {
 /**
  * Whether any is on its way.
  *
- * @param {boolean} isOfWay those of the way alone, or those of the airfields
+ * @param {AskedFor} what what for
  */
-export const isAsking = (isOfWay) =>
-  [...coming.values()].some(({ ask }) => ask.way === isOfWay);
+export const isAsking = (what) =>
+  [...coming.values()].some(({ ask }) => ask.for === what);
 
 /**
  * Whether those of the way were asked for, where none is on its way: else the
@@ -128,7 +126,7 @@ export const isAsking = (isOfWay) =>
  * @param {Pick<Plan, "asks">} plan
  */
 export const wayCame = ({ asks }) =>
-  Date.now() < wayRestsUntil || !asks.some(({ way }) => way);
+  Date.now() < restsUntil.way || !asks.some((ask) => ask.for === "way");
 
 /** Whether a change of the runways' part would move what is in sight. */
 const isSeen = () =>
@@ -146,18 +144,18 @@ const isSeen = () =>
  */
 export function askReports(app, flight, plan) {
   const now = Date.now();
-  if (now < restsUntil || !isWanted(app, flight.id, now)) {
+  if (!isWanted(app, flight.id, now)) {
     return;
   }
-  const isResting = now < wayRestsUntil;
-  for (const ask of plan.asks.filter(({ way }) => !way || !isResting)) {
-    const isNewer = !ask.way && isShown(plan, ask);
+  for (const ask of plan.asks.filter((one) => now >= restsUntil[one.for])) {
+    const isOfField = ask.for === "field";
+    const isNewer = isOfField && isShown(plan, ask);
     const waits = held.find((one) => one.ask.url === ask.url);
     // Where each airfield has one, it is only whether a nearer station has.
     hasLine ||=
-      !ask.way && !isNewer && plan.fields.some((field) => !field[ask.kind]);
+      isOfField && !isNewer && plan.fields.some((field) => !field[ask.kind]);
     if (coming.has(ask.url)) {
-      if (!ask.way) {
+      if (isOfField) {
         coming.set(ask.url, { ask, isNewer });
       }
     } else if (!waits || now - waits.got > REST) {
@@ -202,7 +200,7 @@ async function get(app, asked) {
   const { url } = asked;
   const now = () => coming.get(url) ?? { ask: asked, isNewer: false };
   /** @type {boolean} */
-  let isOfWay;
+  let isOfField;
   try {
     const answer = await answerOf(url, new AbortController(), {
       patience: PATIENCE,
@@ -210,19 +208,19 @@ async function get(app, asked) {
       redirect: "error",
     });
     const { ask, isNewer } = now();
-    isOfWay = ask.way;
+    isOfField = ask.for === "field";
     const what = whatOf(answer, ask);
     const came = { ask, answer, got: Date.now() };
     if (what === "wrong") {
       rest(ask);
-    } else if (ask.way || (what === "none" && !isNewer)) {
+    } else if (!isOfField || (what === "none" && !isNewer)) {
       // None changes nothing to be seen, and the next station may have one.
       app.readReport(came.ask, came.answer, came.got);
     } else {
       held = [...held.filter((one) => one.ask.url !== ask.url), came];
     }
   } catch {
-    isOfWay = now().ask.way;
+    isOfField = now().ask.for === "field";
     rest(now().ask);
   } finally {
     coming.delete(url);
@@ -234,10 +232,10 @@ async function get(app, asked) {
     return;
   }
   askReports(app, flight, planOf(app, flight, null));
-  if (asked.way) {
-    showWay(app);
+  if (asked.for !== "field") {
+    showAll(app, asked.for);
   }
-  if (!isOfWay && !isAsking(false)) {
+  if (isOfField && !isAsking("field")) {
     show(app);
     if (held.length > 0) {
       lookAgain();
@@ -246,26 +244,31 @@ async function get(app, asked) {
 }
 
 /**
- * Draws the page once all there is of the way is here, or didn't come.
+ * Draws the page once all there is for the way, or for the alternates nearby, is
+ * here, or didn't come.
  *
  * @param {App} app
+ * @param {AskedFor} what
  */
-function showWay(app) {
-  if (!isAsking(true)) {
+function showAll(app, what) {
+  if (!isAsking(what)) {
     unpressed(() => section !== null && app.draw());
   }
 }
 
 /**
  * Has nothing be asked for: what is wrong once is so for all of them. But what
- * is wrong with one of the way doesn't keep the airfields from theirs.
+ * is wrong with one of the way, or of an alternate nearby, keeps only these from
+ * theirs, as they are many at once and the airfields count more.
  *
  * @param {ReportAsk} ask the one that failed
  */
-function rest({ way }) {
-  wayRestsUntil = Date.now() + REST;
-  if (!way) {
-    restsUntil = wayRestsUntil;
+function rest(ask) {
+  const until = Date.now() + REST;
+  restsUntil[ask.for] = until;
+  if (ask.for === "field") {
+    restsUntil.way = until;
+    restsUntil.nearby = until;
   }
 }
 
@@ -360,7 +363,7 @@ export function reportsLine(app, { fields }) {
   return h(
     "p",
     { class: "reporting" },
-    isAsking(false)
+    isAsking("field")
       ? "Getting METAR and TAF"
       : held.length > 0
         ? goes("reports", "Show METAR and TAF", () => {

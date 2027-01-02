@@ -131,3 +131,26 @@ func TestSpreadWithout(t *testing.T) {
 		t.Errorf("%+v", still.Spread)
 	}
 }
+
+// A runway that is too short in a model's wind isn't told, as the forecast's
+// isn't by the compass.
+func TestSpreadShort(t *testing.T) {
+	t.Parallel()
+
+	for runways, want := range map[string]string{
+		"08 1400 asphalt,17 1400 asphalt": "ICON-EU favours 17",
+		"08 1400 asphalt,17 400 asphalt":  "",
+	} {
+		p := openedPlanner(t, opening{Name: exampleFile, With: nil})
+		p.flights[0].Head.To.Runways = runways
+
+		air := airOf(264, 10, 15, 1018)
+		air.Others = []*airfieldAir{airOf(174, 12, 15, 1018)}
+		air.Others[0].Of = models()[1]
+
+		got := fieldIn(t, p, RoleTo, nil, air, reportsOf(t, june20(14, 0), "", "", ""))
+		if s := strings.Join(got.Spread.Words, "; "); s != want || got.Sums.Ends[0].Name != "26" {
+			t.Errorf("%s: %q, want %q", runways, s, want)
+		}
+	}
+}

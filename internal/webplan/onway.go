@@ -109,7 +109,7 @@ func (r *reporter) onStretch(all []besides, minima *PlanMinima) *WayReport {
 	shown := r.first(KindMETAR, stations, r.isNew)
 
 	for i := range r.Asks[from:] {
-		r.Asks[from+i].Way = true
+		r.Asks[from+i].For = ForWay
 	}
 
 	if shown == nil {

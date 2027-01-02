@@ -62,13 +62,14 @@ func onWayText(plan *Plan) string {
 	return strings.Join(out, ", ")
 }
 
-// askedOnWay are the asks of a plan that are of the way alone.
-func askedOnWay(plan *Plan) string {
+// askedBeside are the asks of a plan that are of no airfield of the flight, e.g.
+// "metar EDXA way, taf EDXB nearby".
+func askedBeside(plan *Plan) string {
 	var out []string
 
 	for _, one := range plan.Asks {
-		if one.Way {
-			out = append(out, string(one.Kind)+" "+one.Station)
+		if one.For != ForField {
+			out = append(out, string(one.Kind)+" "+one.Station+" "+string(one.For))
 		}
 	}
 
@@ -81,7 +82,7 @@ func checkWay(
 ) {
 	tb.Helper()
 
-	if s := askedOnWay(got); s != asks {
+	if s := askedBeside(got); s != asks {
 		tb.Errorf("asks %q, not %q", s, asks)
 	}
 
@@ -121,10 +122,10 @@ func TestOnWay(t *testing.T) {
 		return got
 	}
 
-	step("metar EDXA, metar EDXD", "")
+	step("metar EDXA way, metar EDXD way", "")
 	takeReport(t, p, KindMETAR, "EDXD", "EDXD 201320Z 29006KT CAVOK 15/08 Q1018", now)
 	takeReport(t, p, KindMETAR, "EDXA", "", now)
-	step("metar EDXB", "EDXD 44/4 fine")
+	step("metar EDXB way", "EDXD 44/4 fine")
 	takeReport(t, p, KindMETAR, "EDXB", "EDXB 201320Z 29006KT 9999 BKN009 15/12 Q1018", now)
 
 	got := step("", "EDXB 18/13 look, EDXD 44/4 fine")
@@ -166,7 +167,7 @@ func TestOnWay(t *testing.T) {
 	// Once it is old it is asked for again, and shown until that came.
 	now = now.Add(metarFresh)
 
-	step("metar EDXB, metar EDXD", "EDXB 18/13 look, EDXD 44/4 fine")
+	step("metar EDXB way, metar EDXD way", "EDXB 18/13 look, EDXD 44/4 fine")
 }
 
 // A METAR is of now, so it is asked for only where the flight is soon.

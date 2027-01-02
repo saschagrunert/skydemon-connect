@@ -36,7 +36,7 @@ export function wayLine(app, plan) {
   }
   const { reports } = plan.onWay;
   if (reports.length === 0) {
-    if (isAsking(true)) {
+    if (isAsking("way")) {
       return "Getting METARs on the way";
     }
     return wayCame(plan) ? "No METAR on the way came" : null;

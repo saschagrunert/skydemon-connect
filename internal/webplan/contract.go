@@ -1231,9 +1231,19 @@ type ReportAsk struct {
 	Kind    ReportKind `json:"kind"`
 	Station string     `json:"station"`
 	URL     string     `json:"url"`
-	// Way is that it is of Plan.OnWay or Plan.Nearby alone, and so in no figure.
-	Way bool `json:"way"`
+	For     AskedFor   `json:"for"`
 }
+
+// AskedFor is what a report is asked for.
+type AskedFor string
+
+// What reports are for: those of the last two are in no figure.
+const (
+	// ForField is also for one of the others that an airfield may come to take.
+	ForField  AskedFor = "field"
+	ForWay    AskedFor = "way"
+	ForNearby AskedFor = "nearby"
+)
 
 // WayWeather is the weather on the way: Reports are from the start on.
 type WayWeather struct {
