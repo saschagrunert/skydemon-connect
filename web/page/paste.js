@@ -153,7 +153,8 @@ function write(app, form) {
   refill(find("#paste-unknown", form), unknown || null);
   form.classList.toggle("touched", paste.isUsed);
   form.classList.toggle("ready", hasCraft(app) === false);
-  writeCraft(app, find(".in", form), "paste-aircraft");
+  form.classList.toggle("own", hasCraft(app) === true);
+  writeCraft(app, find(".in", form));
 }
 
 /** @param {ParentNode} form */

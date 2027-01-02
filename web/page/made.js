@@ -64,41 +64,49 @@ const hasOwn = (crafts) => crafts.some(({ name }) => !isReadyMade(name));
  *
  * @param {App} app
  * @param {Element} place
- * @param {string} name its data-do
  */
-export function writeCraft(app, place, name) {
+export function writeCraft(app, place) {
   // Not while the list is open, which would close it.
   if (place.contains(document.activeElement)) {
     return;
   }
-  if (hasCraft(app) === false) {
-    const now = readyOf();
-    const options = READY.map((ready) => ({ id: ready, name: shortOf(ready) }));
-    fill(place, pickOf(name, options, now));
-    return;
-  }
-  const crafts = app.isOwn ? app.state.list.aircraft : [];
-  const now = craftOf(crafts);
+  const { crafts, now } = craftsOf(app);
+  const one = crafts.find(({ id }) => id === now);
   fill(
     place,
-    crafts.length > 1
-      ? pickOf(
-          name,
-          crafts.map(({ id, registration, name }) => ({
-            ...{ id, name: registration || name },
-          })),
-          now?.id ?? "",
-        )
-      : now && ["In ", now.registration || now.name],
+    crafts.length > 1 ? pickOf(crafts, now) : one && ["In ", one.name],
   );
 }
 
 /**
- * @param {string} name its data-do
+ * The aircraft there are to pick from, and the id of the one picked, "" for none:
+ * the pilot's own, or the ready-made ones.
+ *
+ * @param {App} app
+ * @returns {{ crafts: { id: string, name: string }[], now: string }}
+ */
+export function craftsOf(app) {
+  if (hasCraft(app) === false) {
+    const crafts = READY.map((ready) => ({ id: ready, name: shortOf(ready) }));
+    return { crafts, now: readyOf() };
+  }
+  const own = app.isOwn ? app.state.list.aircraft : [];
+  const crafts = own.map(({ id, registration, name }) => ({
+    ...{ id, name: registration || name },
+  }));
+  return { crafts, now: craftOf(own)?.id ?? "" };
+}
+
+/** Picks an aircraft. @param {string} id of craftsOf */
+export function pickCraft(id) {
+  picked = id;
+}
+
+/**
  * @param {{ id: string, name: string }[]} crafts
  * @param {string} now the id of the one picked
  */
-const pickOf = (name, crafts, now) =>
+const pickOf = (crafts, now) =>
   h(
     "label",
     { class: "with" },
@@ -109,10 +117,10 @@ const pickOf = (name, crafts, now) =>
       h(
         "select",
         {
-          "data-do": name,
+          "data-do": "paste-aircraft",
           /** @param {Event} event */
           onchange: ({ target }) => {
-            picked = /** @type {HTMLSelectElement} */ (target).value;
+            pickCraft(/** @type {HTMLSelectElement} */ (target).value);
           },
         },
         crafts.map(({ id, name }) =>

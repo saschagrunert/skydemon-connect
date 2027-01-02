@@ -1,19 +1,40 @@
 /* The sheet "Where to?": what is looked for, and what came, see
    page/destinations.js. The times are laid out as the forecast's in sheet.css. */
 
+/* What was read in the field stands above it, beside what it is called, as the
+   times have theirs on the device's clock. */
 .destinations .from {
   position: relative;
   display: grid;
-  gap: 4px;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 7px 10px;
+  align-items: end;
   margin-top: 14px;
 }
 
-.destinations .from label {
+.destinations .from label,
+.destinations .from .is,
+.destinations .choices span {
   color: var(--pale);
   font-size: var(--t6);
 }
 
+.destinations .from .is {
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.destinations .from .is.wrong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.destinations .from .is.wrong::before {
+  content: "";
+}
+
 .destinations .from input {
+  grid-column: 1 / -1;
   width: 100%;
   min-height: 48px;
   padding: 0 10px;
@@ -33,34 +54,41 @@
 /* Below the field, whose row is the second. */
 .destinations .from .suggest {
   top: 4px;
-  grid-area: 3 / 1;
+  grid-area: 3 / 1 / auto / -1;
 }
 
-.destinations .from .is {
-  min-height: 1.4em;
-  color: var(--dim);
-  font-size: var(--t6);
+/* A row for the way there and one for the way back, each a day and its time, and
+   one for what goes for both. */
+.destinations .choices {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: 14px 10px;
+  align-items: end;
+  margin: 14px 0 20px;
 }
 
-.destinations .from .is.wrong {
-  color: inherit;
-  font-weight: 600;
+.destinations .choices > * {
+  display: grid;
+  gap: 4px;
 }
 
-.destinations .from .is.wrong::before {
-  content: "";
+/* No time without a flight back: the next begins a row all the same. */
+.destinations .choices > :has([data-do="destination-minutes"]) {
+  grid-column: 1;
 }
 
-.destinations .when {
-  margin: 10px 0;
+/* The only aircraft there is can't be picked, and so has no box. */
+.destinations .only-one b {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  overflow-wrap: anywhere;
 }
 
-.destinations .in {
-  margin: 10px 0 14px;
-}
-
-.destinations .in select {
-  font-size: 1rem;
+@media (max-width: 17em) {
+  .destinations .choices {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* What was looked for, and the way back to that. */

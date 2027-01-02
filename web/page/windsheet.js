@@ -725,7 +725,7 @@ function stop(app, flight) {
  * A choice of a time, which the device shows its own way.
  *
  * @param {string} name as button's
- * @param {string} label
+ * @param {Child} label
  * @param {object} of
  * @param {[number, string][]} of.options
  * @param {number} of.shown

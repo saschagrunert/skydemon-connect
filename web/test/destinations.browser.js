@@ -102,7 +102,15 @@ for (const [device, options] of Object.entries({ PC, phone: PHONE })) {
       assert.deepEqual(urls, []);
 
       await pick(page, "day").selectOption("Tomorrow");
+      await pick(page, "time").focus();
       await pick(page, "time").selectOption("10:00Z");
+      // An iPhone opens the list that gets the focus, just after one was picked.
+      assert.equal(
+        await page.evaluate(
+          () => document.activeElement?.getAttribute("data-do") ?? "",
+        ),
+        touch ? "" : "destination-time",
+      );
       await find(page);
       assert.equal(urls.length, 2);
       assert.ok(
@@ -210,5 +218,6 @@ browserTest(
     await rows(page).first().waitFor();
     await tap(page, "change");
     assert.equal((await from(page).inputValue()).trim(), "EDKB");
+    await page.locator("#from-is").getByText("Bonn-Hangelar").waitFor();
   },
 );
