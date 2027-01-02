@@ -47,14 +47,17 @@ type runway struct {
 	parts []string
 }
 
-// The parts of a runway that others need: its number, "" where not known, by how
-// many degrees its course is more than that says, see courseOff, and how many
-// metres its threshold is displaced at the lower and at the other end.
+// The parts of a runway that others need: its number, "" where not known, what it
+// is made of, by how many degrees its course is more than the number says, see
+// courseOff, by how many metres the other end is higher than the lower one, and how
+// many its threshold is displaced at the lower and at the other end.
 const (
-	nameAt   = 0
-	courseAt = 3
-	lowerAt  = 5
-	higherAt = 6
+	nameAt    = 0
+	surfaceAt = 2
+	courseAt  = 3
+	slopeAt   = 4
+	lowerAt   = 5
+	higherAt  = 6
 )
 
 // text is r as the file has it, without the empty parts at its end.
@@ -78,6 +81,17 @@ func runwayOf(r row) (runway, bool) {
 
 	lower, higher := endOf(r, "le_"), endOf(r, "he_")
 
+	return runway{
+		ident:   r("airport_ident"),
+		lengthM: length,
+		isLit:   r("lighted") == "1",
+		parts:   partsOf(length, surface, lower, higher),
+	}, true
+}
+
+// partsOf are the parts of a runway between two ends, of which one may not be
+// known, or both.
+func partsOf(length int, surface distances.Surface, lower, higher end) []string {
 	switch {
 	case higher.number == 0:
 		higher.number, higher.side = other(lower.number), otherSide(lower.side)
@@ -97,15 +111,10 @@ func runwayOf(r row) (runway, bool) {
 	if lower.number != 0 {
 		parts[nameAt] = fmt.Sprintf("%02d%s", lower.number, lower.side)
 		parts[courseAt] = courseOff(&lower, &higher)
-		parts[4] = higherBy(&lower, &higher)
+		parts[slopeAt] = higherBy(&lower, &higher)
 	}
 
-	return runway{
-		ident:   r("airport_ident"),
-		lengthM: length,
-		isLit:   r("lighted") == "1",
-		parts:   parts,
-	}, true
+	return parts
 }
 
 // end is one of a runway's, with a number of 0 where that isn't known, and
@@ -128,12 +137,22 @@ func endOf(r row, prefix string) end {
 		displacedFt: number(r(prefix + "displaced_threshold_ft")),
 	}
 
-	if match := numberRE.FindStringSubmatch(strings.ToUpper(r(prefix + "ident"))); match != nil {
-		out.number, _ = strconv.Atoi(match[1])
-		out.side = match[2]
-	}
+	out.number, out.side = numberOf(strings.ToUpper(r(prefix + "ident")))
 
 	return out
+}
+
+// numberOf is the number in the name of a runway's end, 0 without one, and what
+// tells it from another one.
+func numberOf(name string) (int, string) {
+	match := numberRE.FindStringSubmatch(name)
+	if match == nil {
+		return 0, ""
+	}
+
+	number, _ := strconv.Atoi(match[1])
+
+	return number, match[2]
 }
 
 // other is the number of a runway's other end, 0 for that of none.

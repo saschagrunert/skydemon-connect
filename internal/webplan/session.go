@@ -191,7 +191,9 @@ type place struct {
 	Fix bool
 	// Code is e.g. "EDKB", Name e.g. "Bonn-Hangelar".
 	Code, Name string
-	Lat, Lon   float64
+	// Also are other names of it that are typed, see germanNames.
+	Also     []string
+	Lat, Lon float64
 	// ElevationFt is nil where the data has none.
 	ElevationFt *int
 	// Runways are an airfield's as in the file, "" for none known: runwaysOf

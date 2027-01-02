@@ -109,7 +109,7 @@ function rowsOf({ fields, points, onWay }, isWindy, notams) {
       ],
     },
     {
-      what: "Obstacles, IFR waypoints, airfield hours",
+      what: "Obstacles, IFR waypoints, airfield hours, runways",
       whose: ["© ", away("https://aip.dfs.de/datasets/", "DFS"), byLicence()],
     },
     { what: "Chart", whose: chartOwners(), isPrinted: false },

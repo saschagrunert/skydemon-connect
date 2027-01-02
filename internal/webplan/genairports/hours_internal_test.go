@@ -44,9 +44,32 @@ func TestHoursOf(t *testing.T) {
 		notes  []aixmNote
 		want   string
 	}{
-		"none":              {nil, nil, ""},
-		"all on request":    {nil, noted("PPR"), "- * 0000/2400 ?"},
-		"in words alone":    {nil, noted("As the owner likes"), "- * 0000/2400 ~;+"},
+		"none":           {nil, nil, ""},
+		"all on request": {nil, noted("PPR"), "- * 0000/2400 ?"},
+		"in words alone": {nil, noted("As the owner likes"), "- * 0000/2400 ~;+"},
+		"all on request with a phone": {
+			nil, noted("PPR (+49 1234 5678)"), "- * 0000/2400 ?;+",
+		},
+		"all on request but at times": {
+			[]aixmSheet{daily("08:00", "16:00", "")},
+			noted("Tower closed\nAll times PPR"),
+			"- * 0800/1600 ?;?+",
+		},
+		"on request at night": {
+			[]aixmSheet{daily("07:00", "21:00", "")},
+			noted("Mind the noise\nPPR 2100 (2000) – 0700 (0600)"),
+			"- * 0700/2100,- * 2100/0700 L?;?+",
+		},
+		"on request in the morning": {
+			[]aixmSheet{daily("07:00", "21:00", "")},
+			noted("PPR: 0500 – 0700"),
+			"- * 0700/2100,- * 0500/0700 ?;?+",
+		},
+		"on request, in passing": {
+			[]aixmSheet{daily("08:00", "16:00", "")},
+			noted("Gliders ask for PPR by phone"),
+			"- * 0800/1600;?+",
+		},
 		"of the aircraft":   {nil, []aixmNote{{About: "usage", Text: "PPR"}}, ""},
 		"by the sun":        {[]aixmSheet{bySun}, nil, "- * 0800/SS+30"},
 		"until the earlier": {[]aixmSheet{earliest}, nil, "S-E * 0700/1830<SS+30"},
@@ -73,6 +96,17 @@ func TestHoursOf(t *testing.T) {
 		"on request by phone": {
 			[]aixmSheet{daily("08:00", "16:00", "PPR by phone")}, nil, "- * 0800/1600 ?;+",
 		},
+		"on request a day before": {
+			[]aixmSheet{daily("08:00", "16:00", "24 HR vorher")}, nil, "- * 0800/1600 ?;+",
+		},
+		"on request later on": {
+			[]aixmSheet{daily("08:00", "16:00", "PPR nach 1600")}, nil, "- * 0800/1600;?+",
+		},
+		"but for some days of the year": {
+			[]aixmSheet{daily("08:00", "16:00", "EXC 24.12. and 31.12.")},
+			nil,
+			"- * 0800/1600 ~;+",
+		},
 		"both on request": {
 			[]aixmSheet{daily("08:00", "16:00", "PPR, O/T PPR")}, nil, "- * 0800/1600 ?;?",
 		},
@@ -86,6 +120,21 @@ func TestHoursOf(t *testing.T) {
 		},
 		"that of the clock in words": {
 			[]aixmSheet{daily("00:00", "00:00", "0700 (0600) – SS")}, nil, "- * 0700/SS L;+",
+		},
+		"until the clock in words": {
+			[]aixmSheet{daily("00:00", "00:00", "0800 (0700) – 1900 (1800) MAX ECET")},
+			nil,
+			"- * 0800/1900<SS+30 L;+",
+		},
+		"on some days in words": {
+			[]aixmSheet{daily("05:00", "21:00", "Sat, Sun, HOL 0800 (0700) – 1900 MAX SS+30, O/T PPR")},
+			nil,
+			"- * 0500/2100,- 67H 0800/1900<SS+30 L;?+",
+		},
+		"from day to day in words": {
+			[]aixmSheet{daily("00:00", "00:00", "Mon–Fri 0800 – SS")},
+			nil,
+			"- 12345 0800/SS;+",
 		},
 		"a day in words": {
 			[]aixmSheet{daily("00:00", "00:00", "When the cows are in")}, nil, "- * 0000/2400 ~;+",

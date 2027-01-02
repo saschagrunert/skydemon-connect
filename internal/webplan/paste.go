@@ -2,6 +2,7 @@ package webplan
 
 import (
 	"cmp"
+	"math"
 	"regexp"
 	"slices"
 	"strconv"
@@ -204,7 +205,8 @@ type textReader struct {
 }
 
 // ends finds the airfields of the first and the last word. Of one whose code
-// another has, too, it is the nearest to the other end.
+// another has, too, it is the nearest to the other end, and one of that name comes
+// before a code that is none of an airfield, or of one on another continent.
 func (t *textReader) ends() {
 	t.First, t.Last = 0, len(t.Words)-1
 	for t.First < t.Last && speedRE.MatchString(t.Words[t.First]) {
@@ -215,8 +217,41 @@ func (t *textReader) ends() {
 		t.Last--
 	}
 
-	t.From, t.Dest = t.places.ends(
-		withoutRunway(t.Words[t.First]), withoutRunway(t.Words[t.Last]))
+	first, last := withoutRunway(t.Words[t.First]), withoutRunway(t.Words[t.Last])
+	t.From, t.Dest = t.places.ends(first, last)
+	t.Dest = t.orNamed(t.Dest, last, t.From)
+	t.From = t.orNamed(t.From, first, t.Dest)
+}
+
+// orNamed is the airfield of a code at an end of the route, or else the nearest to
+// the one at its other end, nil for not known, whose whole name that is.
+func (t *textReader) orNamed(coded *place, word string, other *place) *place {
+	nmTo := func(lat, lon float64) float64 {
+		if other == nil {
+			return 0
+		}
+
+		return position.DistanceM(lat, lon, other.Lat, other.Lon) / position.MetersPerNM
+	}
+
+	if coded != nil && nmTo(coded.Lat, coded.Lon) <= farthestNM {
+		return coded
+	}
+
+	best, least := coded, math.Inf(1)
+
+	for i := range t.Named[word] {
+		one := &t.Named[word][i]
+		if one.Kind != PointAerodrome || one.Small || one.Match != matchName {
+			continue
+		}
+
+		if nm := nmTo(one.Point.Lat, one.Point.Lon); nm <= farthestNM && nm < least {
+			best, least = t.places.at(one.Point.Lat, one.Point.Lon, PointAerodrome), nm
+		}
+	}
+
+	return best
 }
 
 // take reads the words at i, and says how many it took.
@@ -357,7 +392,7 @@ func (t *textReader) pointAt(text string, i, n int) *candidate {
 
 	isEnd := i == t.First || i+n-1 == t.Last
 
-	one := t.nearest(t.Named[text], !isEnd && airwayRE.MatchString(text))
+	one := t.nearest(t.Named[text], !isEnd && airwayRE.MatchString(text), isEnd)
 	if one != nil && one.Match == matchName && one.Kind == PointRadioAid {
 		return t.orItsField(one, text)
 	}
@@ -371,7 +406,7 @@ func (t *textReader) pointAt(text string, i, n int) *candidate {
 func (t *textReader) orItsField(one *candidate, name string) *candidate {
 	field := t.places.at(one.Point.Lat, one.Point.Lon, PointAerodrome)
 	if want := newSought(name); field == nil || field.Small ||
-		want.matchesName(field.Name) == noMatch {
+		want.matchesNames(field) == noMatch {
 		return one
 	}
 
@@ -386,8 +421,9 @@ func (a *place) candidate() *candidate {
 // nearest is the one of several that is meant, nil for none: the nearest, see
 // away, but a reporting point for an airfield of the text before others,
 // as each airfield has an E, and an airfield before the radio aid of its name. What
-// looks like an airway is one but for reporting points for one of the text.
-func (t *textReader) nearest(all []candidate, isAirway bool) *candidate {
+// looks like an airway is one but for reporting points for one of the text. At an end
+// of the route an airfield is before all others.
+func (t *textReader) nearest(all []candidate, isAirway, isEnd bool) *candidate {
 	var best *candidate
 
 	for i := range all {
@@ -401,6 +437,7 @@ func (t *textReader) nearest(all []candidate, isAirway bool) *candidate {
 
 		if ok && (best == nil || cmp.Or(cmp.Compare(one.Match, best.Match),
 			compareBools(one.Small, best.Small),
+			compareBools(isEnd && !one.IsField, isEnd && !best.IsField),
 			cmp.Compare(t.fieldsOf(one), t.fieldsOf(best)),
 			cmp.Compare(one.off(), best.off())) < 0) {
 			best = one
@@ -498,7 +535,7 @@ func (t *textReader) levels() {
 // tens of thousands.
 func (p *Planner) named(routes ...[]string) map[string][]candidate {
 	all := wantedTexts{
-		Found: make(map[string][]candidate), Names: make(map[[2]byte][]string),
+		Found: make(map[string][]candidate), Names: make(map[[2]byte][]wantedName),
 	}
 
 	for _, words := range routes {
@@ -514,8 +551,11 @@ func (p *Planner) named(routes ...[]string) map[string][]candidate {
 type wantedTexts struct {
 	Found map[string][]candidate
 	// Names are those that may be names, by their first two letters.
-	Names map[[2]byte][]string
+	Names map[[2]byte][]wantedName
 }
+
+// wantedName is a text that may be a name, as names are compared.
+type wantedName struct{ Text, Plain string }
 
 // wantWords has what may be points of the words of a route looked for.
 func (w *wantedTexts) wantWords(words []string) {
@@ -540,9 +580,11 @@ func (w *wantedTexts) want(text string) {
 
 	w.Found[text] = nil
 
-	if name := ident.Plain(text, ident.MaxName); len(name) >= leastName {
-		start := [2]byte{name[0], name[1]}
-		w.Names[start] = append(w.Names[start], text)
+	for _, name := range plainNames(text) {
+		if len(name) >= leastName {
+			start := [2]byte{name[0], name[1]}
+			w.Names[start] = append(w.Names[start], wantedName{Text: text, Plain: name})
+		}
 	}
 }
 
@@ -559,7 +601,16 @@ func (w *wantedTexts) take(point *place) {
 		w.Found[code] = append(w.Found[code], one)
 	}
 
-	name := point.Name
+	w.takeNamed(point, point.Name, &one)
+
+	for _, name := range point.Also {
+		w.takeNamed(point, name, &one)
+	}
+}
+
+// takeNamed notes a point with the texts that are a name of it, but for its code,
+// as one.
+func (w *wantedTexts) takeNamed(point *place, name string, one *candidate) {
 	if len(name) < leastName {
 		return
 	}
@@ -571,14 +622,15 @@ func (w *wantedTexts) take(point *place) {
 		}
 	}
 
-	for _, text := range w.Names[[2]byte{capital(name[0]), capital(name[1])}] {
-		word, whole := wordAt(name, ident.Plain(text, ident.MaxName))
-		if text != code && word == 0 && whole {
-			one.Point = filePoint(point.Lat, point.Lon, point.Kind)
+	for _, want := range w.Names[[2]byte{capital(name[0]), capital(name[1])}] {
+		word, whole := wordAt(name, want.Plain)
+		if !strings.EqualFold(want.Text, point.Code) && word == 0 && whole {
+			named := *one
+			named.Point = filePoint(point.Lat, point.Lon, point.Kind)
 			// Also of a radio aid that may be no more: another of its name far off is
 			// less likely to be meant.
-			one.Match = matchName
-			w.Found[text] = append(w.Found[text], one)
+			named.Match = matchName
+			w.Found[want.Text] = append(w.Found[want.Text], named)
 		}
 	}
 }

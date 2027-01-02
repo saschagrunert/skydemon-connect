@@ -531,8 +531,8 @@ WebAssembly, `cmd/web`, with all that is worked out in `internal/webplan`.
 OurAirports' newest lists, with their runways of `runways.csv`
 (`make web-airports` alone, which `internal/webplan/genairports` makes
 smaller), openAIP's reporting points, radio aids, frequencies and facts of
-airfields, and DFS's waypoints, radio aids, opening hours and declared distances
-of Germany, if `make web-openaip` and `make web-dfs` fetched them before, the
+airfields, and DFS's waypoints, radio aids, opening hours, runways and declared
+distances of Germany, if `make web-openaip` and `make web-dfs` fetched them before, the
 towns' `places.bin.gz` as the release zip has it (`make places` alone), which
 the page loads only for a route with a town, the ground of `web/terrain`, with DFS's obstacles in
 it if they were fetched, of which it loads the files a flight goes over, mostly

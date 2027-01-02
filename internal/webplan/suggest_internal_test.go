@@ -35,7 +35,7 @@ func TestSuggest(t *testing.T) {
 	for text, want := range map[string]string{
 		"|":                     "",
 		"E|":                    "",
-		"ed|":                   "EDFE 0, EDDF 0, EDXH 0, EDKM 0",
+		"ed|":                   "EDFE 0, EDDF 0, EDDK 0, EDXH 0",
 		"EDKB|":                 "",
 		"SG|":                   "SGB 0",
 		"EDKB DCT QQ|":          "EDKB DCT QQV 21, EDKB DCT QQQQA 40, EDKB DCT QQQQB 59",

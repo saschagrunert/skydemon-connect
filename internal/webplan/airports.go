@@ -126,6 +126,14 @@ func readPlaces(data []byte) (*places, error) {
 		}
 	}
 
+	names := germanNames()
+
+	for i := range out.All {
+		if one := &out.All[i]; one.Reports {
+			one.Also = names[one.Code]
+		}
+	}
+
 	for i := range len(out.All) - 1 {
 		if out.All[i].Lat > out.All[i+1].Lat {
 			return nil, problem(ProblemDamaged, "airports not by latitude")
@@ -174,6 +182,7 @@ func placeOf(line string) (place, bool) {
 		Fix:         fields[placeKindAt] == kindFix,
 		Code:        fields[placeCodeAt],
 		Name:        fields[placeNameAt],
+		Also:        nil,
 		Lat:         lat,
 		Lon:         lon,
 		ElevationFt: nil,

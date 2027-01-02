@@ -1002,12 +1002,14 @@ A point to put into a route:
     radio aids not known to be in service come last, and the start of the code
     counts before that of the name, and that before a later word's. Of those
     alike the shorter way is first, that of an airfield found by its name taken
-    as 5 NM shorter, as a radio aid beside it may have that name, too. The
-    whole name of a radio aid not known to be in service counts as the start of
-    it. The code of an airfield is as a whole name of its reporting points, and
-    with one of theirs, e.g. `E EDFE`, as their code. Many share the code of a
-    reporting point, or one of two letters of a radio aid: where such a point
-    makes the way over 50 NM longer, its code counts as the start of one.
+    as 5 NM shorter, as a radio aid beside it may have that name, too. About 50
+    airports have their German name, too, e.g. `Köln` or `Prag`, and an umlaut
+    may be typed as in `Koeln` or as in `Koln`. The whole name of a radio aid
+    not known to be in service counts as the start of it. The code of an
+    airfield is as a whole name of its reporting points, and with one of
+    theirs, e.g. `E EDFE`, as their code. Many share the code of a reporting
+    point, or one of two letters of a radio aid: where such a point makes the
+    way over 50 NM longer, its code counts as the start of one.
 20. Five are offered, none of which makes the way over 500 NM longer. It goes
     in where the way gets least longer, at the altitude of the leg there. On
     the map one dragged goes to the nearest point up to 24 px from the finger,
@@ -1022,12 +1024,19 @@ A route typed or pasted:
     airfields behind them. Then the shorter way counts: from the point before,
     with what it adds from there to the destination, as in rule 19. One that
     adds over 500 NM is none. The two ends are airfields where there are some
-    of that code. The name of a radio aid within 2 NM of an airfield that has
+    of that code, unless it is over 500 NM from the other end and the word is the
+    name of an airfield that isn't. One of that name is before a radio aid, too.
+    Between the ends the name of a radio aid within 2 NM of an airfield that has
     it in its name is that airfield's. Of a word being typed, from two
     characters of a code or three of a name on, four at most are suggested that
     the text is read with then: as the first point airfields first, then those
     that add at most 500 NM, then by rule 19, with the way from the point
     before, and what it adds from there. Of those further off only codes are.
+    Near is, for the first point, what is near the departure of the last flight
+    open, else the last airfield of the files you opened before. Without any come
+    first the airfields of the country your clock is set to, then those within 500 NM
+    of its middle, then all others, in each of these two airports likely to have
+    a METAR before the rest.
 22. What looks like an airway, e.g. `Z850`, is none but for a reporting point of
     an airfield in the text. `DCT`, `VFR`, `IFR`, speeds and the runway behind
     an airfield are passed over.
@@ -1185,8 +1194,9 @@ What there is to know of an airfield:
     airfield's, and holidays are those of all of Germany: a state's own count as
     any other day.
 51. Outside of them is an amber triangle where the airfield opens at some time of
-    that season without asking, or where it is closed. One that always wants to be
-    asked has an open ring. Hours that DFS has only in words are `Hours in the AIP`.
+    that season without asking, or where it is closed. None is told as closed
+    whose notes speak of PPR at other times. One that always wants to be asked
+    has an open ring. Hours that DFS has only in words are `Hours in the AIP`.
 52. Without DFS's hours PPR is openAIP's, as are fuel, circuits, parachutes and
     winches. Avgas will do for an aircraft that burns mogas, but not the other way
     round, and Jet A or A-1 for a diesel. Of circuits only those on the right are
@@ -1195,7 +1205,9 @@ What there is to know of an airfield:
 53. Less runway than OurAirports has counts where at least 10 m less is declared,
     the takeoff run or the landing distance available: by DFS, and where it has
     nothing by openAIP, for a runway of about the same length. A runway of your own
-    counts as you typed it in.
+    counts as you typed it in. In Germany a runway has DFS's number, where that
+    is at most one off OurAirports', by the nearest length and grass only for
+    grass, and an airfield without a runway of OurAirports' has DFS's.
 
 Heights, weather and mountains, with a forecast:
 

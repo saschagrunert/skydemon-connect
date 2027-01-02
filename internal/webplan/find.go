@@ -239,14 +239,14 @@ func (p *Planner) candidates(text string, points []RoutePoint) []candidate {
 	}
 
 	want := newSought(text)
-	if want.Name == "" {
+	if want.Names == nil {
 		return nil
 	}
 
 	var out []candidate
 
 	p.eachPoint(func(one *place) {
-		how := min(want.matches(one.Code, one.Name), want.matchesFields(one))
+		how := min(want.matches(one), want.matchesFields(one))
 		if how == noMatch {
 			return
 		}
@@ -274,6 +274,7 @@ func (p *Planner) eachPoint(take func(one *place)) {
 			Kind:        kind,
 			Code:        code,
 			Name:        name,
+			Also:        nil,
 			Lat:         lat,
 			Lon:         lon,
 			Small:       false,
@@ -308,19 +309,39 @@ func (p *Planner) eachPoint(take func(one *place)) {
 
 // sought is what is typed, as it is compared: in capitals A-Z and digits, its
 // words apart by single spaces.
-type sought struct{ Code, Name string }
-
-func newSought(text string) sought {
-	return sought{Code: strings.ToUpper(text), Name: ident.Plain(text, ident.MaxName)}
+type sought struct {
+	Code string
+	// Names are the name as it is typed and, where that may stand for umlauts,
+	// without these, as names are compared: "KOELN" and "KOLN".
+	Names []string
 }
 
-// matches is how well a point of the code and the name is what is sought.
-func (s *sought) matches(code, name string) match {
+func newSought(text string) sought {
+	return sought{Code: strings.ToUpper(text), Names: plainNames(text)}
+}
+
+// umlautsRE are two letters that may stand for an umlaut.
+var umlautsRE = regexp.MustCompile(`([AOU])E`)
+
+// plainNames are the names that text may be, see sought, none for one without a
+// letter or a digit.
+func plainNames(text string) []string {
+	name := ident.Plain(text, ident.MaxName)
+	if name == "" {
+		return nil
+	}
+
+	return slices.Compact([]string{name, umlautsRE.ReplaceAllString(name, "$1")})
+}
+
+// matches is how well a point is what is sought by its code and its names.
+func (s *sought) matches(one *place) match {
+	code := one.Code
 	if code != "" && strings.EqualFold(code, s.Code) {
 		return matchCode
 	}
 
-	byName := s.matchesName(name)
+	byName := s.matchesNames(one)
 	if byName > matchCodeStart && len(s.Code) >= leastCode && len(code) > len(s.Code) &&
 		strings.EqualFold(code[:len(s.Code)], s.Code) {
 		return matchCodeStart
@@ -365,13 +386,27 @@ func (a *place) sharesCode() bool {
 		a.Kind == PointRadioAid && len(a.Code) <= sharedLetters
 }
 
-// matchesName is how well the name alone is what is sought.
-func (s *sought) matchesName(name string) match {
-	if len(s.Name) < leastName {
+// matchesNames is how well a name of a point alone is what is sought.
+func (s *sought) matchesNames(one *place) match {
+	best := noMatch
+
+	for _, want := range s.Names {
+		best = min(best, matchOf(one.Name, want))
+		for _, name := range one.Also {
+			best = min(best, matchOf(name, want))
+		}
+	}
+
+	return best
+}
+
+// matchOf is how well a name is the one that is wanted.
+func matchOf(name, want string) match {
+	if len(want) < leastName {
 		return noMatch
 	}
 
-	switch word, whole := wordAt(name, s.Name); {
+	switch word, whole := wordAt(name, want); {
 	case word < 0:
 		return noMatch
 	case word > 0:

@@ -24,6 +24,7 @@ import {
   soonest,
 } from "./air.js";
 import { limit, spend } from "./budget.js";
+import { usualCountry } from "./country.js";
 import { foundPart, uncertain } from "./destinationlist.js";
 import {
   TIMES,
@@ -129,7 +130,7 @@ function makePlace(app) {
     fieldOf,
     async (before, after) =>
       (await app.named())
-        .ask("suggest", { before, after })
+        .ask("suggest", { before, after, country: usualCountry() })
         .found.filter(({ point }) => point.kind === "Aerodrome"),
     (text) => type(app, text),
   );

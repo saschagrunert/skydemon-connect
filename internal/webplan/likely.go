@@ -49,6 +49,10 @@ type likely struct {
 	Here bool
 	// Off is how far off the way it is, in NM.
 	Off float64
+	// Strange is how unlikely it is meant by the country it is in, and Minor whether
+	// it is an airfield without reports, where nothing says what is near.
+	Strange int
+	Minor   bool
 }
 
 // likelyOf is how likely one is, which matches so well and is so far off: a code
@@ -57,7 +61,7 @@ type likely struct {
 func likelyOf(one *place, how match, isShared bool, off float64) likely {
 	out := likely{
 		Match: how, Small: one.Small, Old: one.isOld(), IsField: one.Kind == PointAerodrome,
-		Here: false, Off: off,
+		Here: false, Off: off, Strange: 0, Minor: false,
 	}
 
 	switch {
@@ -108,7 +112,9 @@ func compareLikely(a, b *likely, near float64) int {
 		compareBools(a.Here, b.Here),
 		compareBools(a.isBegun() && a.Off > near, b.isBegun() && b.Off > near),
 		compareBools(a.isBegun() && a.Old, b.isBegun() && b.Old),
+		cmp.Compare(a.Strange, b.Strange),
 		cmp.Compare(a.Match, b.Match),
+		compareBools(a.Minor, b.Minor),
 		cmp.Compare(a.off(), b.off()),
 	)
 }

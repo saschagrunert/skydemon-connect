@@ -63,6 +63,12 @@ type aixmAirfield struct {
 	Notes  []aixmNote  `xml:"availability>AirportHeliportAvailability>annotation>Note"`
 }
 
+// A day, and the end of a time, as the notes of DFS's that have a time write them.
+const (
+	someDay = `(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun|HOL)`
+	someEnd = `(SS\+0?30|SS|ECET|\d{4})(?: \(\d{4}\))?`
+)
+
 // What DFS's notes say beside a time: that one has to ask first then, or so at
 // all others, or on a day that it isn't of. PPR is "prior permission required",
 // O/R "on request" and O/T "other times".
@@ -74,16 +80,25 @@ var (
 	nothingRE = regexp.MustCompile(`^(?:attended|GLD \(P\))$`)
 	bothRE    = regexp.MustCompile(`^PPR, (?:und/and )?O/T PPR$`)
 	// asksRE begins a longer one that is of its own time, but not where that of
-	// another one follows, and restRE is in one that tells of the others, too.
-	asksRE    = regexp.MustCompile(`^(?:PPR|O/R)(?:\W|$)`)
+	// another one follows, and speaksRE is in one that tells of the others, too.
+	asksRE    = regexp.MustCompile(`^(?:PPR|O/R)(?:\W|$)|^\(?\d+ HR vorher\b`)
 	elsewhere = regexp.MustCompile(`^PPR (?:\d{4}\b|vor\b|nach\b)`)
-	restRE    = regexp.MustCompile(`(?i)\b(?:O/T|other times)\b.*\b(?:PPR|O/R)\b`)
-	// wordsRE begins one that has the time itself, in place of all of a day: until
-	// the sunset, or the end of the twilight, and then mostly "MAX" a clock's time,
-	// each of those with that in summer in brackets, or without.
-	wordsRE = regexp.MustCompile(`^(\d{4})(?: (\()\d{4}\))? – (SS\+30|SS|ECET)` +
-		`(?: MAX (\d{4})(?: \(\d{4}\))?)?(?:$|\n)`)
-	generalRE  = regexp.MustCompile(`^PPR(?: unattended)?\s*(?:$|[;.(\n])`)
+	speaksRE  = regexp.MustCompile(`\b(?:PPR|O/R)\b`)
+	// exceptRE is in one that leaves out days of the year, which the file can't.
+	exceptRE = regexp.MustCompile(`\bEXC \d\d\.\d\d\.`)
+	// wordsRE begins one that has the time itself, maybe behind its days: until the
+	// sunset, the end of the twilight or a clock's time, and then mostly "MAX"
+	// another of these, each of a clock with that in summer in brackets, or without.
+	wordsRE = regexp.MustCompile(`^(?:(` + someDay + `(?:(?:, |–)` + someDay + `)*) )?` +
+		`(\d{4})(?: (\()\d{4}\))? – ` + someEnd + `(?: MAX ` + someEnd + `)?(?:$|[\n,])`)
+	// generalRE begins one of the whole airfield by which one has to ask at all of
+	// its times, or has a line for that, and askedRE is a line with a time of its own
+	// at which one has to.
+	generalRE = regexp.MustCompile(
+		`^PPR(?: unattended)?\s*(?:$|[;.(\n])|(?m:^All times PPR$)`)
+	askedRE = regexp.MustCompile(
+		`(?m)^PPR(?: from|:)? (\d{4})(?: (\()\d{4}\))? ?[–-] ?(\d{4})\b`,
+	)
 	sheetDayRE = regexp.MustCompile(`^(\d\d)-(\d\d)$`)
 	clockRE    = regexp.MustCompile(`^(\d\d):(\d\d)$`)
 )
@@ -96,21 +111,10 @@ func (a *aixmAirfield) hoursOf() string {
 	sheets, rest := a.sheets()
 
 	for _, text := range a.notes() {
-		isAll := askRE.MatchString(text) || otherRE.MatchString(text)
-		rest.More = rest.More || !isAll
-
-		if len(a.Sheets) > 0 {
-			rest.Others = rest.Others || isAll || restRE.MatchString(text)
-
-			continue
-		}
-
-		mark := markUnclear
-		if isAll || generalRE.MatchString(text) {
-			mark = markAsk
-		}
-
-		sheets = append(sheets, sheet{allYear, anyDay, whole, mark})
+		rest.More = rest.More || !askRE.MatchString(text) && !otherRE.MatchString(text)
+		// Who has to ask isn't told that it is closed.
+		rest.Others = rest.Others || len(a.Sheets) > 0 && speaksRE.MatchString(text)
+		sheets = a.withNote(sheets, text)
 	}
 
 	if len(sheets) == 0 {
@@ -118,6 +122,54 @@ func (a *aixmAirfield) hoursOf() string {
 	}
 
 	return strings.Join(joinedDays(sheets), ",") + rest.text()
+}
+
+// withNote are the times with what a note of the whole airfield says: all of them on
+// request, or more such times, and without any of its own all of the day.
+func (a *aixmAirfield) withNote(sheets []sheet, text string) []sheet {
+	isAll := askRE.MatchString(text) || generalRE.MatchString(text)
+
+	switch {
+	case len(a.Sheets) > 0:
+		sheets = append(sheets, askedIn(text)...)
+
+		if isAll {
+			allAsk(sheets)
+		}
+
+		return sheets
+	case isAll || otherRE.MatchString(text):
+		return append(sheets, sheet{allYear, anyDay, whole, markAsk})
+	}
+
+	return append(sheets, sheet{allYear, anyDay, whole, markUnclear})
+}
+
+// askedIn are the times of a note of a whole airfield at which one has to ask,
+// beside those that it has on their own.
+func askedIn(text string) []sheet {
+	all := askedRE.FindAllStringSubmatch(text, -1)
+	out := make([]sheet, 0, len(all))
+
+	for _, match := range all {
+		mark := markAsk
+		if match[2] != "" {
+			mark = markSummer + markAsk
+		}
+
+		out = append(out, sheet{allYear, anyDay, match[1] + "/" + match[3], mark})
+	}
+
+	return out
+}
+
+// allAsk has one ask first at all of the sheets that are open.
+func allAsk(sheets []sheet) {
+	for i := range sheets {
+		if one := &sheets[i]; one.Mark == "" || one.Mark == markSummer {
+			one.Mark += markAsk
+		}
+	}
 }
 
 // notes are those on its times: the others are of the aircraft that may come.
@@ -139,7 +191,7 @@ func (a *aixmAirfield) sheets() ([]sheet, says) {
 
 	for i := range a.Sheets {
 		one, more := a.Sheets[i].read()
-		out = append(out, one)
+		out = append(out, one...)
 		rest = says{Others: rest.Others || more.Others, More: rest.More || more.More}
 	}
 
@@ -168,8 +220,9 @@ func (s says) text() string {
 	return afterAll + out
 }
 
-// read is s as the file has it, with what its notes say.
-func (s *aixmSheet) read() (sheet, says) {
+// read is s as the file has it, with what its notes say, and behind it a time of
+// other days that these have.
+func (s *aixmSheet) read() ([]sheet, says) {
 	out := sheet{
 		Season: season(s.From, s.To), Days: daysOf(s.Day, s.DayTo),
 		Window: edge(s.Starts, s.StartsAt, s.StartsBy, s.StartIs) + "/" +
@@ -184,35 +237,48 @@ func (s *aixmSheet) read() (sheet, says) {
 
 	if !out.isWhole() {
 		// A time without an end, or of a day nobody has heard of.
-		return sheet{allYear, anyDay, whole, markUnclear}, says{Others: false, More: true}
+		return []sheet{{allYear, anyDay, whole, markUnclear}}, says{Others: false, More: true}
 	}
 
 	isDay := out.Window == whole || out.Window == noDay
 	text := strings.TrimSpace(strings.Join(texts, "\n"))
 
-	if isDay && wordsRE.MatchString(text) {
-		out.Window, out.Mark = inWords(wordsRE.FindStringSubmatch(text))
+	var others []sheet
 
-		return out, says{Others: strings.Contains(text, "PPR"), More: true}
-	}
-
-	mark, more := noteOf(text, isDay)
-
-	if out.Window == noDay {
-		out.Window = whole
-		// Without a word it may as well be closed.
-		if mark == "" {
-			mark, more.More = markUnclear, true
+	if match := wordsRE.FindStringSubmatch(text); len(match) > 0 && (isDay || match[1] != "") {
+		one := inWords(match, &out)
+		if isDay {
+			return []sheet{one}, says{Others: speaksRE.MatchString(text), More: true}
 		}
+
+		others = append(others, one)
 	}
 
 	if s.Summer == "YES" {
 		out.Mark = markSummer
 	}
 
-	out.Mark += mark
+	more := out.note(text, isDay)
 
-	return out, more
+	return append([]sheet{out}, others...), more
+}
+
+// note gives s the mark of its note, and says what else that does; isDay is whether
+// the time is all of a day.
+func (s *sheet) note(text string, isDay bool) says {
+	mark, more := noteOf(text, isDay)
+
+	if s.Window == noDay {
+		s.Window = whole
+		// Without a word it may as well be closed.
+		if mark == "" {
+			mark, more.More = markUnclear, true
+		}
+	}
+
+	s.Mark += mark
+
+	return more
 }
 
 // isWhole reports whether s has a season, days, a start and an end.
@@ -221,23 +287,50 @@ func (s *sheet) isWhole() bool {
 		!strings.HasPrefix(s.Window, "/") && !strings.HasSuffix(s.Window, "/")
 }
 
-// inWords is the time of day that a match of wordsRE has, and its mark. The
-// twilight ends half an hour after the sunset, or a little later.
-func inWords(match []string) (string, string) {
-	from, isSummer, sun, most := match[1], match[2] != "", match[3], match[4]
-	if sun == "ECET" {
-		sun = "SS+30"
+// inWords is the time that a match of wordsRE has in the season of another one, and
+// on its days but for those the match has. The twilight ends half an hour after the
+// sunset, or a little later.
+func inWords(match []string, of *sheet) sheet {
+	out := sheet{Season: of.Season, Days: cmp.Or(daysIn(match[1]), of.Days), Window: "", Mark: ""}
+	if match[3] != "" {
+		out.Mark = markSummer
 	}
 
-	if most != "" {
-		sun = most + "<" + sun
+	end, most := sunIn(match[4]), sunIn(match[5])
+
+	switch {
+	case most == "":
+	case strings.HasPrefix(end, "S"):
+		end = most + "<" + end
+	default:
+		end += "<" + most
 	}
 
-	if isSummer {
-		return from + "/" + sun, markSummer
+	out.Window = match[2] + "/" + end
+
+	return out
+}
+
+// sunIn is the end of a time in words as the file has it.
+func sunIn(text string) string {
+	if text == "ECET" || text == "SS+030" {
+		return "SS+30"
 	}
 
-	return from + "/" + sun, ""
+	return text
+}
+
+// daysIn are the days of the week in words, e.g. "Sat, Sun, HOL", as the file has
+// them.
+func daysIn(text string) string {
+	var out strings.Builder
+
+	for part := range strings.SplitSeq(strings.ToUpper(text), ", ") {
+		first, last, _ := strings.Cut(part, "–")
+		_, _ = out.WriteString(daysOf(first, last))
+	}
+
+	return out.String()
 }
 
 // noteOf is the mark of a time with the note, and what else that says; isDay is
@@ -259,12 +352,18 @@ func noteOf(text string, isDay bool) (string, says) {
 
 // longNoteOf is noteOf of a text that says more than one of those.
 func longNoteOf(text string, isDay bool) (string, says) {
-	rest := says{Others: restRE.MatchString(text), More: true}
+	own := ""
+	if !elsewhere.MatchString(text) {
+		own = asksRE.FindString(text)
+	}
+
+	// Who has to ask at some other time isn't told that it is closed then.
+	rest := says{Others: speaksRE.MatchString(text[len(own):]), More: true}
 
 	switch {
-	case asksRE.MatchString(text) && !elsewhere.MatchString(text):
+	case own != "":
 		return markAsk, rest
-	case isDay:
+	case isDay || exceptRE.MatchString(text):
 		return markUnclear, rest
 	}
 

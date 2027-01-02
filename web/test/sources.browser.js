@@ -31,7 +31,7 @@ for (const [on, options] of Object.entries({ "a phone": PHONE, "a PC": PC })) {
       await act(page, "fold-sources").click();
       assert.deepEqual(await rows.allTextContents(), [
         "Airspace, frequencies, reporting points, airfield facts",
-        "Obstacles, IFR waypoints, airfield hours",
+        "Obstacles, IFR waypoints, airfield hours, runways",
         "Chart",
         "Rain radar",
         "GAFOR",
