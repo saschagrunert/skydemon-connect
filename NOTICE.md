@@ -167,7 +167,7 @@ Users' License, with the ground of © OpenStreetMap contributors, under the
 data of NASA. It isn't certified, and never a primary source for navigation.
 Neither the page nor the source contains any of it.
 
-On the large one it shows, at a tap, the rain radar of the
+On the large one it shows the rain radar of the
 [Deutscher Wetterdienst](https://www.dwd.de) (DWD), under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), see-through, else
 unchanged. Neither the page nor the source contains any of it.

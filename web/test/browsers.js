@@ -13,8 +13,10 @@ import { count, keep } from "./coverage.js";
 import { TODAY, dateFrom } from "./date.js";
 import { CLEAR, asksForTile } from "./charts.js";
 import { keepFailed, watch } from "./failed.js";
+import { ALL_FINE, asksForGafor } from "./gafors.js";
 import { leave, nameOf, partToRun, split, timesToSplitBy } from "./parts.js";
 import { answered } from "./pilot.js";
+import { asksForRain } from "./rains.js";
 import { serve } from "./serve.js";
 import { asksForReport } from "./weather.js";
 
@@ -223,7 +225,7 @@ function patient(page) {
  * No request leaves the PC, so that no test asks SimBrief: one to another
  * host is answered by options.answer, given Playwright's request, with
  * what its route.fulfill takes, else refused, and counts as wrong: but there
- * is no METAR nor TAF then.
+ * is no METAR nor TAF then, no rain, and a GAFOR that is fine everywhere.
  * options.from gives another server, serve's, for this test alone, which fn
  * gets too. The browser keeps the page, see sw.js, only with
  * options.serviceWorkers "allow": else it would answer in the place of what a
@@ -262,12 +264,15 @@ export function browserTest(name, options, fn) {
       await context.route(
         (to) => !to.href.startsWith(url),
         async (route) => {
-          // No test is about METARs, TAFs and the chart but those that answer
-          // them.
+          // No test is about METARs, TAFs, the chart, the GAFOR and the rain but
+          // those that answer them.
           const given =
             (await answer(route.request())) ??
             (asksForReport(route.request()) ? answered("[]", 200) : null) ??
-            (asksForTile(route.request()) ? CLEAR : null);
+            (asksForTile(route.request()) || asksForRain(route.request())
+              ? CLEAR
+              : null) ??
+            (asksForGafor(route.request()) ? ALL_FINE : null);
           if (given) {
             await route.fulfill(given);
             return;

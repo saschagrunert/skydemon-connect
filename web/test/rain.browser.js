@@ -24,7 +24,7 @@ import { HOUR, NOW, THERE } from "./skies.js";
 const FAULT = { status: 503, body: "" };
 const MINUTE = 60_000;
 const rain = (page) => act(page, "rain");
-const time = (page) => textOf(page.locator(".time-shown"));
+const time = (page) => textOf(page.locator(".time-play ~ .time-shown"));
 const slider = (page) => page.getByLabel("Time of the radar");
 const timeOf = (url) => new URL(url).searchParams.get("time");
 
@@ -61,13 +61,10 @@ function rainTest(name, options, fn) {
 
 for (const [device, options] of Object.entries({ PC, phone: PHONE })) {
   rainTest(
-    `the radar comes at a tap, and its time is picked, on a ${device}`,
+    `the radar is there, its time is picked, and off it stays, on a ${device}`,
     options,
     async ({ page, radar }) => {
-      const bar = page.locator(".time-bar");
-      assert.equal(await bar.isVisible(), false);
-      assert.deepEqual(radar.asked, []);
-      await rain(page).click();
+      const bar = page.locator(".layer:has(.time-play)");
       await page.locator(".fd-rain .fd-seen").waitFor();
       assert.equal(radar.asked.length, 1);
       const { searchParams: asked } = new URL(radar.asked[0]);
@@ -88,7 +85,7 @@ for (const [device, options] of Object.entries({ PC, phone: PHONE })) {
       assert.equal(await time(page), "13:35Z radar");
       await page
         .locator(".big-map")
-        .getByRole("link", { name: "Deutscher Wetterdienst" })
+        .getByRole("link", { name: "DWD" })
         .waitFor();
       assert.deepEqual(
         await faults(page, { touch: options === PHONE, cuts: true }),
@@ -110,6 +107,14 @@ for (const [device, options] of Object.entries({ PC, phone: PHONE })) {
       await rain(page).click();
       await bar.waitFor({ state: "hidden" });
       assert.equal(await page.locator(".fd-rain img").count(), 0);
+      await page.reload();
+      await tap(page, "map");
+      await page.locator(".big-map svg").first().waitFor();
+      await settled(page);
+      assert.equal(await rain(page).getAttribute("aria-pressed"), "false");
+      assert.equal(radar.asked.length, 3);
+      await rain(page).click();
+      await page.locator(".fd-rain .fd-seen").waitFor();
     },
   );
 }
@@ -118,7 +123,6 @@ rainTest(
   "the radar plays from the hour before to two hours ahead",
   PC,
   async ({ page, radar }) => {
-    await rain(page).click();
     await page.locator(".fd-rain .fd-seen").waitFor();
     await tap(page, "rain-play");
     await becomesTrue(() => radar.asked.length >= 13);
@@ -144,8 +148,9 @@ rainTest(
   { ...PHONE, wrong: /503/ },
   async ({ page, radar }) => {
     radar.answer = FAULT;
-    await rain(page).click();
-    await page.locator(".time-shown", { hasText: "didn't come" }).waitFor();
+    await page
+      .locator(".time-play ~ .time-shown", { hasText: "didn't come" })
+      .waitFor();
     radar.answer = RAINY;
     await page
       .locator("body")
@@ -154,7 +159,9 @@ rainTest(
           new globalThis.Event("online"),
         ),
       );
-    await page.locator(".time-shown", { hasText: "radar" }).waitFor();
+    await page
+      .locator(".time-play ~ .time-shown", { hasText: "radar" })
+      .waitFor();
     assert.deepEqual(await faults(page, { touch: true, cuts: true }), []);
   },
 );
@@ -176,13 +183,13 @@ rainTest(
   "the radar goes as the flight has landed meanwhile",
   PC,
   async ({ page }) => {
-    await rain(page).click();
     await page.locator(".fd-rain .fd-seen").waitFor();
     await dateIs(page.context(), NOW + 300 * MINUTE);
     await page.locator(".big-map .fd-map").focus();
     await page.keyboard.press("+");
     await rain(page).waitFor({ state: "hidden" });
-    assert.equal(await page.locator(".fd-rain img").count(), 0);
+    // Once the map has the room of the bar.
+    await page.locator(".fd-rain img").waitFor({ state: "detached" });
   },
 );
 
@@ -190,7 +197,6 @@ rainTest(
   "a newer radar comes by itself, and a time picked stays",
   PC,
   async ({ page, radar }) => {
-    await rain(page).click();
     await page.locator(".fd-rain .fd-seen").waitFor();
     await slider(page).focus();
     await page.keyboard.press("ArrowRight");

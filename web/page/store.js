@@ -11,7 +11,7 @@
  *   localStorage, likewise,
  * - whether each flight gets its forecast by itself, in localStorage,
  *   likewise,
- * - whether the maps have the aeronautical chart, in localStorage, likewise,
+ * - which layers of the large map are switched off, in localStorage, likewise,
  * - the SimBrief user, in localStorage, only where the pilot ticked it,
  * - the sign-in for NOTAMs, in localStorage, until the pilot signs out,
  * - what is open, the forecasts, the METARs and the TAFs got last, and who
@@ -646,6 +646,24 @@ export const keepAlways = (isOn) =>
 export function keptAlways() {
   const isOn = get(browserStorage, ALWAYS);
   return typeof isOn === "boolean" ? isOn : null;
+}
+
+// ---- The browser: which layers the large map is without
+
+const LAYERS = "layers";
+
+/**
+ * Keeps those switched off, [] for none. It says whether they are kept.
+ *
+ * @param {string[]} off
+ */
+export const keepLayersOff = (off) =>
+  put(browserStorage, LAYERS, off.length > 0 ? off : null);
+
+/** Those kept. */
+export function keptLayersOff() {
+  const off = get(browserStorage, LAYERS);
+  return Array.isArray(off) ? off : [];
 }
 
 // ---- The browser: what earlier pages kept

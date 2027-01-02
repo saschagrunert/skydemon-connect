@@ -1,5 +1,6 @@
 /** The GAFOR that the tests answer with, of all its places, made up. */
 import { readFile } from "node:fs/promises";
+import { answered } from "./pilot.js";
 
 const FORECAST =
   "https://raw.githubusercontent.com/saschagrunert/skydemon-connect/gafor/gafor.json";
@@ -40,3 +41,8 @@ export const gaforFrom = (from, others = {}, count = 23) => ({
     }),
   ),
 });
+
+/** What there is for the tests that aren't about it. */
+export const ALL_FINE = answered(
+  JSON.stringify(gaforFrom("2026-06-20T12:00:00Z")),
+);

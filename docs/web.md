@@ -440,6 +440,10 @@ official one from the DWD, [Austro Control](https://www.austrocontrol.at) or
 [skybriefing](https://www.skybriefing.com) before a real flight. It is the real
 weather, too.
 
+Both are on as you open the large map, the GAFOR for a flight by sight that
+leaves within its two days. Tap **Rain** or **GAFOR** there to switch it off:
+it stays off, also for your next flights, until you tap it again.
+
 ### Cost
 
 A flight costs what your aircraft has as its hourly cost in SkyDemon, for the
@@ -778,6 +782,7 @@ its own, no cookies and no statistics. It keeps in this browser:
 - your SimBrief user, while **Remember it on this device** is ticked, as it is
   at first; else only until you close the tab,
 - whether each flight gets its forecast by itself,
+- whether you switched off the rain or the GAFOR on the large map,
 - your sign-in with EasyVFR, not its password, until you tap **Sign out of
   EasyVFR**; the NOTAMs themselves are never kept,
 - what is open, and the forecasts, METARs and TAFs you got for it, until you
@@ -825,10 +830,11 @@ What it sends, and to whom:
   tap. It sees **which part of the chart you look at, so about where the flight
   goes**.
 - **Rain** loads the radar's pictures from the Deutscher Wetterdienst
-  (`maps.dwd.de`), which sees **which area the map has, so about where the
-  flight goes**.
-- **GAFOR** loads one file from GitHub (`raw.githubusercontent.com`), the same
-  for everyone, which tells nothing of your flight.
+  (`maps.dwd.de`) as you open the large map, until you switch it off there. It
+  sees **which area the map has, so about where the flight goes**.
+- **GAFOR** loads one file from GitHub (`raw.githubusercontent.com`) as you open
+  the large map, until you switch it off there. It is the same for everyone, and
+  tells nothing of your flight.
 - **Get NOTAMs** sends EasyVFR (`dynam.easyvfr.stream`) the points of the route
   and the alternate, to some 10 m, and the day, not your file, your altitude or
   your aircraft. Once you are signed in, the page sends them **without a tap**

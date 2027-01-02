@@ -17,6 +17,7 @@ import {
   open,
   settled,
   tap,
+  tappable,
   textOf,
 } from "./pilot.js";
 import { HOUR, NOW, THERE } from "./skies.js";
@@ -33,6 +34,7 @@ const sent = gaforFrom(FROM, {
 });
 
 const gafor = (page) => act(page, "gafor");
+const isPressed = (page) => gafor(page).getAttribute("aria-pressed");
 const time = (page) => textOf(page.locator(".gafor-bar .time-shown"));
 const label = (page, words) =>
   page.locator(".big-map .fd-gafor-label", { hasText: words });
@@ -40,7 +42,7 @@ const told = (page) => page.locator(".big-map .map-station");
 
 /** Tests with the example's flight, its map open large. */
 function gaforTest(name, options, fn) {
-  const { now = NOW, files = [THERE], ...rest } = options;
+  const { now = NOW, files = [THERE], comes = sent, ...rest } = options;
   const branch = { asked: 0, answer: null };
   browserTest(
     name,
@@ -53,13 +55,13 @@ function gaforTest(name, options, fn) {
         // Not told the page's address.
         assert.equal(request.headers().referer, undefined);
         branch.asked++;
-        return branch.answer;
+        return branch.answer ?? FAULT;
       },
     },
     async ({ page, url }) => {
       Object.assign(branch, {
         asked: 0,
-        answer: answered(JSON.stringify(sent)),
+        answer: comes && answered(JSON.stringify(comes)),
       });
       await dateIs(page.context(), now);
       await page.goto(url);
@@ -78,6 +80,7 @@ async function openMap(page) {
 
 /** Clicks a label's middle: it lets a tap through to the map. */
 async function tapLabel(page, words) {
+  await tappable(page);
   const { x, y, width, height } = await label(page, words).boundingBox();
   await page.mouse.click(x + width / 2, y + height / 2);
 }
@@ -85,17 +88,14 @@ async function tapLabel(page, words) {
 for (const [device, options] of Object.entries({ PC, phone: PHONE })) {
   const how = { touch: options === PHONE, cuts: true };
   gaforTest(
-    `the GAFOR comes at a tap, and its time is picked, on a ${device}`,
+    `the GAFOR is there, its time is picked, and off it stays, on a ${device}`,
     options,
     async ({ page, branch }) => {
       const bar = page.locator(".gafor-bar");
-      assert.equal(await bar.isVisible(), false);
-      assert.equal(branch.asked, 0);
-      await gafor(page).click();
       // That of the departure, after 14Z.
       await label(page, `${HANGELAR} D4`).waitFor();
       await label(page, `${EGELSBACH} C`).waitFor();
-      assert.equal(await time(page), "14–16Z");
+      assert.equal(await time(page), "14–16Z GAFOR");
       assert.match(
         await textOf(bar),
         /Calculated by SkyDemonConnect from DWD's weather model, not an official GAFOR\./,
@@ -105,7 +105,7 @@ for (const [device, options] of Object.entries({ PC, phone: PHONE })) {
       await page.getByLabel("Time of the GAFOR").focus();
       await page.keyboard.press("ArrowRight");
       await label(page, `${HANGELAR} X`).waitFor();
-      assert.equal(await time(page), "16–18Z");
+      assert.equal(await time(page), "16–18Z GAFOR");
 
       await tapLabel(page, `${HANGELAR} X`);
       await told(page).getByText("Widespread fog").waitFor();
@@ -122,13 +122,18 @@ for (const [device, options] of Object.entries({ PC, phone: PHONE })) {
       assert.equal(await told(page).locator("table").count(), 2);
       assert.deepEqual(await faults(page, how), []);
 
-      // It is on for the next map, too, and asked for once.
+      // It is asked for once, and off it stays, also as the page is loaded
+      // anew.
       await tap(page, "close");
       await openMap(page);
       await label(page, `${HANGELAR} D4`).waitFor();
       await gafor(page).click();
       await bar.waitFor({ state: "hidden" });
       assert.equal(await page.locator(".big-map .fd-gafor-area").count(), 0);
+      await page.reload();
+      await openMap(page);
+      assert.equal(await isPressed(page), "false");
+      assert.equal(await bar.isVisible(), false);
       assert.equal(branch.asked, 1);
     },
   );
@@ -136,10 +141,8 @@ for (const [device, options] of Object.entries({ PC, phone: PHONE })) {
 
 gaforTest(
   "the map stays where no GAFOR comes, and says so",
-  { ...PHONE, wrong: /503/ },
+  { ...PHONE, wrong: /503/, comes: null },
   async ({ page, branch }) => {
-    branch.answer = FAULT;
-    await gafor(page).click();
     await page.getByText("No GAFOR came.").waitFor();
     assert.deepEqual(await faults(page, { touch: true, cuts: true }), []);
     branch.answer = answered("<html>");
@@ -156,6 +159,7 @@ gaforTest(
   "a GAFOR that is over isn't shown",
   { ...PC, now: NOW + 72 * HOUR },
   async ({ page }) => {
+    assert.equal(await isPressed(page), "false");
     await gafor(page).click();
     await page.getByText("No GAFOR came.").waitFor();
     assert.equal(await page.locator(".big-map .fd-gafor-area").count(), 0);
@@ -166,7 +170,6 @@ gaforTest(
   "a newer GAFOR comes by itself, and a time picked stays",
   PC,
   async ({ page, branch }) => {
-    await gafor(page).click();
     await label(page, `${HANGELAR} D4`).waitFor();
     await page.getByLabel("Time of the GAFOR").focus();
     await page.keyboard.press("ArrowRight");
@@ -178,31 +181,32 @@ gaforTest(
     await page.keyboard.press("+");
     await page.keyboard.press("-");
     await label(page, `${HANGELAR} C`).waitFor();
-    assert.equal(await time(page), "16–18Z");
+    assert.equal(await time(page), "16–18Z GAFOR");
     assert.equal(branch.asked, 2);
   },
 );
 
 gaforTest(
-  "a flight that left has the GAFOR of now",
+  "a flight that left has the GAFOR of now, at a tap",
   { ...PC, now: NOW + 4 * HOUR },
   async ({ page }) => {
+    assert.equal(await isPressed(page), "false");
     await gafor(page).click();
     await label(page, `${EGELSBACH} C`).waitFor();
     // At 17:42Z.
-    assert.equal(await time(page), "16–18Z");
+    assert.equal(await time(page), "16–18Z GAFOR");
   },
 );
 
 gaforTest(
   "a flight after the GAFOR's end has its last period, and is told so",
-  { ...PC, now: NOW - 40 * HOUR },
-  async ({ page, branch }) => {
-    branch.answer = answered(
-      JSON.stringify(gaforFrom("2026-06-18T22:00:00Z", {}, 3)),
-    );
-    await gafor(page).click();
+  {
+    ...PC,
+    now: NOW - 40 * HOUR,
+    comes: gaforFrom("2026-06-18T22:00:00Z", {}, 3),
+  },
+  async ({ page }) => {
     await page.getByText("It doesn't go as far as your departure.").waitFor();
-    assert.equal(await time(page), "Fri 02–04Z");
+    assert.equal(await time(page), "Fri 02–04Z GAFOR");
   },
 );

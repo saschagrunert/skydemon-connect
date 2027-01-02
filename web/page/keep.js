@@ -12,6 +12,7 @@
 import { forgetAlways } from "./always.js";
 import { isSameCraft } from "./carry.js";
 import { signOut } from "./easyvfr.js";
+import { forgetLayers } from "./layers.js";
 import { nb } from "./parts.js";
 import { aircraftOf } from "./picks.js";
 import {
@@ -312,6 +313,7 @@ export async function forgetAll(app) {
   const isGone = await forgetEverything();
   // Once more: a forecast that came meanwhile may have turned it on.
   forgetAlways();
+  forgetLayers();
   if (!isGone) {
     app.closeSheet();
     app.state.notice = notForgotten("everything");

@@ -720,18 +720,19 @@ ask it for anything.
   for nothing in the 10 minutes after a request that failed, unless the page
   is loaded anew. For the map of the routes the page loads the pictures of an
   aeronautical chart from the server of open flightmaps
-  (`nwy-tiles-api.prod.newaydata.com`), by itself with each flight shown, until
-  you turn off **Chart** there: those of the squares that the map has, or that
-  you look at on the large one, some 6 to 200 km wide, so it can tell about
-  where the flight goes. It gets nothing else. Once you tap **Rain** on the
-  large map, and only then, the page loads the pictures of the rain radar from
-  the Deutscher Wetterdienst (`maps.dwd.de`): each of all of that map, so it can
-  tell about where the flight goes, and nothing else. Once you tap **GAFOR**
-  there, it loads one file from GitHub (`raw.githubusercontent.com`), the same
-  for everyone, which tells nothing of the flight. To the requests to
-  SimBrief, to Open-Meteo, to metars.eu, to EasyVFR and to open flightmaps the
-  browser adds the site it is on, `https://saschagrunert.de`. GitHub sees the requests for
-  the page's files, as for any site: of the flight shown that tells the part of
+  (`nwy-tiles-api.prod.newaydata.com`), by itself with each flight shown: those
+  of the squares that the map has, or that you look at on the large one, some 6
+  to 200 km wide, so it can tell about where the flight goes. It gets nothing
+  else. As you open the large map of a flight that leaves within 2 hours or is
+  on its way, in or near Germany, until you switch off **Rain** there, the page
+  loads the pictures of the rain radar from the Deutscher Wetterdienst (`maps.dwd.de`): each of all of that map, so it can
+  tell about where the flight goes, and nothing else. As you open that map for
+  a flight in or near Germany, Austria or Switzerland, until you switch off
+  **GAFOR** there, it loads one file from GitHub
+  (`raw.githubusercontent.com`), the same for everyone, which tells nothing
+  of the flight. To the requests to SimBrief, to Open-Meteo, to metars.eu, to
+  EasyVFR and to open flightmaps the browser adds the site it is on,
+  `https://saschagrunert.de`. GitHub sees the requests for the page's files, as for any site: of the flight shown that tells the part of
   the world, 20° by 20°, whose ground the page loads, and after an update those
   of flights before, where the ground changed. SimBrief, Open-Meteo, metars.eu,
   open flightmaps and the Deutscher Wetterdienst see those to them, each with
@@ -800,7 +801,8 @@ ask it for anything.
   aircraft's name and registration, the airfield's code and the kind of fuel,
   with the currency, the lowest ceiling and the least visibility you entered
   as your weather minima, whether each flight gets its forecast by itself, and
-  whether the maps have the chart, in its localStorage; of a tab that opened a
+  whether you switched off the rain or the GAFOR on the large map, in its
+  localStorage; of a tab that opened a
   link, nothing of yours before you tap **Keep**; your sign-in with EasyVFR, in
   its localStorage until you sign out, also from the tab of a link, as you
   signed in there yourself, but no NOTAM; your SimBrief user,

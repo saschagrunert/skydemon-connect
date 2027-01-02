@@ -184,6 +184,12 @@
   max-height: 200vw;
 }
 
+/* What is below it may take more than a small screen has: the sheet scrolls
+   then. */
+.big-map .map-frame {
+  min-height: min(17rem, 50dvh);
+}
+
 :is(.big-map, .on-a-map) .fd-map {
   height: 100%;
   border-radius: 0;
