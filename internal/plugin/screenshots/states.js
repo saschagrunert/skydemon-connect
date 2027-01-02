@@ -396,6 +396,7 @@
     book: { takeoffM: 650, landingM: 750 },
     own: { takeoffM: 0, landingM: 0 },
   };
+  const FINAL = { setting: "flaps LDG", fromKt: 62, toKt: 62 };
   const EDDK_AIR = "Wind, temperature and QNH of METAR EDDK, 6 NM";
 
   /**
@@ -418,7 +419,11 @@
           from: TAKEOFF,
           to: LANDING,
           alternate: ALTERNATE,
-          rotates: [{ flaps: false, fromKt: 50, toKt: 58 }],
+          rotates: [
+            { flaps: true, setting: "flaps T/O", fromKt: 50, toKt: 58 },
+            { flaps: false, setting: "", fromKt: 50, toKt: 58 },
+          ],
+          finals: { to: FINAL, alternate: FINAL },
         },
         answer,
       ),
@@ -790,6 +795,8 @@
             "PLANE LONGITUDE": lon,
             "GPS GROUND TRUE TRACK": track,
             "GROUND VELOCITY": kt,
+            "AIRSPEED INDICATED": kt - 2,
+            "FLAPS HANDLE PERCENT": 1,
             "PLANE ALTITUDE": GROUND_FT + high(d) / 0.3048,
             "PLANE ALT ABOVE GROUND": high(d) / 0.3048,
           });
@@ -1678,6 +1685,29 @@
           { to: TAGIL, altFt: 3000, head: 3 },
           { to: beside(TAGIL, OSPAK, 0.7, 0, 0), altFt: 2000, kt: 95 },
         ]),
+    },
+    // The same way in with avionics that tell of no approach, e.g. a GTN: the
+    // ILS that NAV1's standby is on.
+    "ils-radio": {
+      widths: TABLET,
+      simVars: AIRCRAFT,
+      async setup(app) {
+        const { sender, get, values } = app;
+        await flyingAlong(
+          app,
+          toEDFE()
+            .slice(0, 4)
+            .concat([
+              { to: TAGIL, altFt: 3000, head: 3 },
+              { to: beside(TAGIL, OSPAK, 0.7, 0, 0), altFt: 2000, kt: 95 },
+            ]),
+        );
+        withFields(app);
+        sender.fieldLooks.place(1, LANDED_ON[1], "EDFE");
+        values["NAV STANDBY FREQUENCY:1"] = 110.3;
+        sender.radios.set(get("radiosNow")());
+        sender.lookAtApproach("");
+      },
     },
     // Taxiing to an IFR flight, its SID and its STAR loaded in the avionics:
     // each named in the pilot log, above its points.

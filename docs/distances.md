@@ -72,9 +72,12 @@ figure, and none where 30 °C is beyond the handbook.
 - The Cessna 172N's are one figure each, at sea level, the longer of two
   copies. The rules above count for the rest.
 
-The speeds to rotate at, which
-[the flight summed up](efb.md#the-flight-summed-up) measures your takeoff by,
-in KIAS:
+### The speeds
+
+The EFB app shows them [ahead of the takeoff and the
+landing](efb.md#takeoff-and-landing), and [the flight summed
+up](efb.md#the-flight-summed-up) measures yours by them. In KIAS, to rotate
+at:
 
 | Aircraft      | Flaps up                      | Flaps set                                    |
 | ------------- | ----------------------------- | -------------------------------------------- |
@@ -83,6 +86,16 @@ in KIAS:
 | DA20-A1       |                               | 51 to 57                                     |
 | A36TC         | 67 at 1,270 to 74 at 1,656 kg | 57 at 1,270 to 68 at 1,656 kg                |
 | Cessna 182T   | 50 to 60                      | 42 to 60 at 1,043 kg, 49 to 60 at 1,406 kg   |
+
+On final, with the flaps of the landing above, over 50 ft:
+
+| Aircraft      | On final                                                           |
+| ------------- | ------------------------------------------------------------------ |
+| DA40-180, XLT | 58 at 850 kg, 63 at 1,000, 67 at 1,092, 71 at 1,150, 73 at 1,200   |
+| DA40 D        | 58 at 850 kg, 63 at 1,000, 67 at 1,092, 71 at 1,150                |
+| DA20-A1       | 57                                                                 |
+| A36TC         | 74 at 1,270 kg, 77 at 1,361, 78 at 1,451, 77 at 1,542, 76 at 1,656 |
+| Cessna 182T   | 60 to 70                                                           |
 
 Between two weights it is in proportion. The others have none yet.
 

@@ -721,6 +721,8 @@ In MSFS, with any aircraft:
 - A helicopter's `CATEGORY` says so (`efb/touchdown.js`).
 - `FLAPS HANDLE INDEX` is above 0 with the flaps set for the takeoff
   (`efb/takeoff.js`): the log's `takeoff: …` says `flaps set`.
+- `FLAPS HANDLE PERCENT` is 1 with the flaps full (`efb/final.js`): the log's
+  `approach to …` says `not all of the flaps` otherwise.
 - An airport without a region gets its altimeter's unit by its place
   (`shared/setup-steps.js`); Bahamian airfields use inHg, by their AIP
   (`shared/constants.js`).
@@ -740,7 +742,7 @@ With particular avionics or aircraft:
   (`shared/setup-steps.js`).
 - TDS GTN: that it tells the sim of OBS mode, how it names a point no chart
   shows, and that it tunes the sim's NAV radios (`efb/course.js`,
-  `efb/planned-way.js`, `efb/final.js`).
+  `efb/planned-way.js`, `efb/final.js`, `efb/fields.js`).
 - An autopilot in **NAV** takes a course that moves with the legs
   (`efb/course.js`).
 - An aircraft with an autopilot of its own tells the sim of HDG mode

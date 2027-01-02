@@ -122,7 +122,8 @@ its points' names to the GTN's user waypoints,
 7. For an IFR flight, load the SID, the STAR and the approach there, as the
    file can't have them. Of a [SimBrief plan](simbrief.md#the-sid-and-the-star)
    the EFB app shows the points of the SID and the STAR planned, and
-   [follows along](efb.md#the-sid-and-the-star-without-the-avionics-plan).
+   [follows along](efb.md#the-sid-and-the-star-without-the-avionics-plan). Of an
+   ILS it shows [the frequency and the rate of descent](efb.md#the-approach).
 
 Of a plan with [several landings](routes.md#routes-with-several-landings),
 the user waypoints hold every route's points: at a stop, only import

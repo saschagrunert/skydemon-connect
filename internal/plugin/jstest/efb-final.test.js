@@ -803,3 +803,94 @@ test("the log has what was found of an approach, once a landing", async () => {
     /^approach to RWY 26: straight from 19\d\d ft, 6\.0 NM; NAV1 110\.30, its ILS, localizer needle [\d.-]+\u00b0, -?\d m beside the threshold, glideslope needle 3\.0\u00b0, 15 m over the threshold; 5 stars: ILS 26, on the path, localizer within \u00bd dot, glideslope within \u00bd dot$/,
   );
 });
+
+/** An ILS flown well at kias, with book the handbook's speed, and sim. */
+const atSpeed = (kias, book, sim = {}) =>
+  said(
+    finals(
+      [runway(1400, ils())],
+      { "FLAPS HANDLE PERCENT": 1, ...sim },
+      book && { setting: "flaps LDG", ...book },
+    ),
+    {
+      high,
+      says: (/** @type {any} */ p) => ({
+        ...says(p),
+        // The flare and what was before it count for nothing.
+        "AIRSPEED INDICATED":
+          p.h > 60 || p.h < 14
+            ? 120
+            : typeof kias === "number"
+              ? kias
+              : kias(p),
+      }),
+    },
+  );
+const BOOK = { fromKt: 71, toKt: 71 };
+const SIDES = "localizer within \u00bd dot \u00b7 glideslope within \u00bd dot";
+
+test("the speed on final costs stars off the handbook's, slow more than fast, and is told", async () => {
+  for (const [kias, stars, how] of [
+    [71, 5, ""],
+    [66, 5, ""],
+    [65, 4, ", 6 kt slow"],
+    [61, 4, ", 10 kt slow"],
+    [60, 3, ", 11 kt slow"],
+    [76, 5, ""],
+    [79, 4, ", 8 kt fast"],
+    [86, 4, ", 15 kt fast"],
+    [87, 3, ", 16 kt fast"],
+  ]) {
+    assert.deepEqual(await atSpeed(kias, BOOK), [
+      stars,
+      "ILS 26, on the path" + how,
+      SIDES + " \u00b7 final " + kias + " KIAS \u00b7 handbook 71",
+    ]);
+  }
+});
+
+test("the speed on final is a mean, so that a gust costs nothing", async () => {
+  const gusty = ({ h }) => (h > 18 && h < 23 ? 84 : 71);
+  const [stars, , more] = await atSpeed(gusty, BOOK);
+  assert.equal(stars, 5);
+  assert.match(more, /final 7[2-5] KIAS/);
+});
+
+test("within the handbook's range nothing is off, beyond it from its ends", async () => {
+  const range = { fromKt: 60, toKt: 70 };
+  for (const [kias, text] of [
+    [60, "on the path"],
+    [70, "on the path"],
+    [54, "on the path, 6 kt slow"],
+    [76, "on the path, 6 kt fast"],
+  ]) {
+    const [, how, more] = await atSpeed(kias, range);
+    assert.equal(how, "ILS 26, " + text);
+    assert.match(more, /handbook 60\u201370$/);
+  }
+});
+
+test("half of a headwind may be flown faster, up to 10 kt, a tailwind not", async () => {
+  for (const [kias, dir, kt, stars] of [
+    [84, 260, 16, 5],
+    [85, 260, 16, 4],
+    [86, 260, 40, 5],
+    [87, 260, 40, 4],
+    [77, 80, 16, 4],
+    // Nor slower.
+    [65, 260, 16, 4],
+  ]) {
+    const wind = { "AMBIENT WIND DIRECTION": dir, "AMBIENT WIND VELOCITY": kt };
+    const [got, text] = await atSpeed(kias, BOOK, wind);
+    assert.equal(got, stars, kias + " in " + kt + ": " + text);
+  }
+});
+
+test("without the handbook's speed, or with other flaps, that on final is only told", async () => {
+  const told = [5, "ILS 26, on the path", SIDES + " \u00b7 final 90 KIAS"];
+  assert.deepEqual(await atSpeed(90, null), told);
+  for (const flaps of [0, 0.5]) {
+    const sim = { "FLAPS HANDLE PERCENT": flaps };
+    assert.deepEqual(await atSpeed(90, BOOK, sim), told);
+  }
+});

@@ -542,3 +542,24 @@ test("view: the approach's card, its button, and nothing made anew under the fin
   sender.lookAtApproach("");
   assert.equal(html(), "");
 });
+
+test("view: without an approach told the ILS shows, and never beside one the avionics tell of", () => {
+  const { sender, r } = viewed(Object.assign({}, NEAR, GPS, TUNED(113, 0)));
+  const html = () => r.approachCard.instance.innerHTML;
+  const { approachOf } = app();
+  const alone = { ...approachOf(ILS), name: "ILS 08", freq: "111.50" };
+  sender.fieldLooks.ils = () => ({ ...alone, cdi: "", down: null });
+  sender.lookAtApproach("");
+  assert.match(html(), /ILS\s08.*111\.50/);
+  sender.lookAtApproach(ILS);
+  assert.match(html(), /ILS\s26/);
+  // Nor beside a visual one.
+  sender.lookAtApproach(ILS.replace("n", "v"));
+  assert.equal(html(), "");
+  // A failure is no approach, and ends nothing.
+  sender.fieldLooks.ils = () => {
+    throw new Error("odd");
+  };
+  sender.lookAtApproach("");
+  assert.equal(html(), "");
+});

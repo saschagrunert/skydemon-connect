@@ -49,6 +49,9 @@
       {"mass": 3100, "kt": [49, 60]}
     ]}
   ],
+  "finals": [
+    {"mass": 3100, "kt": [60, 70]}
+  ],
   "landing": {
     "setting": "full flaps, short field, maximum braking",
     "temps": [0, 10, 20, 30, 40],

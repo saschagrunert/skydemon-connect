@@ -839,14 +839,17 @@
 
     /**
      * Has the page show the approach told, near it in the air, see
-     * approachNow. A failure stops nothing else.
+     * approachNow, else, with none told, the ILS, see FieldLooks.ils. A
+     * failure stops nothing else.
      * @param {string} told
      */
     lookAtApproach(told) {
       /** @type {ApproachShown | null} */
       let shown = null;
       try {
-        shown = approachNow(told, this.approachCheck);
+        shown =
+          approachNow(told, this.approachCheck) ||
+          (told === "" ? this.fieldLooks.ils() : null);
       } catch (e) {
         this.lookFailed(this.approachCheck, "the approach", e);
       }

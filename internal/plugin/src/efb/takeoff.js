@@ -449,6 +449,15 @@
   }
 
   /**
+   * A handbook's speeds, from its slowest to its fastest, e.g. "59" and
+   * "50\u201360".
+   * @param {{ fromKt: number, toKt: number }} book
+   */
+  function rangeText({ fromKt, toKt }) {
+    return fromKt + (toKt > fromKt ? "\u2013" + toKt : "");
+  }
+
+  /**
    * speeds as the page has them, and the handbook's, book, null for none.
    * @param {TakeoffSpeeds} speeds
    * @param {DistancesRotate | null} book
@@ -462,8 +471,7 @@
         ? ["off at " + off + " KIAS"]
         : ["rotated at " + rotated + " KIAS", "off at " + off];
     if (book) {
-      const to = book.toKt > book.fromKt ? "\u2013" + book.toKt : "";
-      notes.push("handbook " + book.fromKt + to);
+      notes.push("handbook " + rangeText(book));
     }
     return notes;
   }

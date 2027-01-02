@@ -180,9 +180,10 @@ the cockpit anew, see [Anew with a tap](cockpit-setup.md#anew-with-a-tap).
   crosswind. Where the engine burns from one of two tanks at a time, a line
   and a notification tell when to change them.
 - [The approach](#the-approach) loaded in the avionics, from 30 NM before its
-  final approach fix on.
+  final approach fix on, or the ILS there.
 - [The takeoff](#takeoff-and-landing) from the engine start on, and within 30
-  NM of the destination the landing there and at the alternate.
+  NM of the destination the landing there and at the alternate, each with the
+  handbook's speed.
 - **Frequencies** [to tap](#tap-a-frequency),
   [the FIS](#the-fis-where-you-are), [the pilot log](#the-pilot-log),
   [the METAR](#the-metar) and [the block times](#the-block-times).
@@ -382,6 +383,20 @@ The card says nothing of the CDI with the G3X Touch, which flies every
 approach by GPS, for an NDB approach, and where you are vectored to final
 without activating the leg to the fix.
 
+**With no approach told by the avionics**, e.g. with a GTN or only NAV radios,
+a smaller card has the ILS within 30 NM of the destination or the alternate:
+its frequency to tap, its course and glidepath, and the rate that takes at
+your ground speed. It is the ILS a NAV radio is on, active or standby. Before
+you tune one, an IFR route has that of the runway below
+[Takeoff and landing](#takeoff-and-landing).
+
+<img src="images/efb/ils-radio-936.png" width="420"
+alt="The page Flight on the way to an ILS the avionics don't tell of: its
+frequency as a button, the course, the glidepath and the rate of descent it
+takes at 95 kt">
+
+The ILS alone, in an aircraft with a GTN.
+
 ### Tap a frequency
 
 The page shows the frequencies you need now by themselves, in the order you
@@ -449,10 +464,10 @@ has fewer than five:
 Landed at EDFE  ★★★½☆
 Takeoff   ★★★★☆  Rotated 7 kt early
                  rotated at 62 KIAS · off at 71 · handbook 69 · 4 kt crosswind · 1 kt headwind
-Approach  ★★★★☆  ILS 26, a bit high at first
-                 localizer within 1 dot · glideslope up to 1.3 dots high
+Approach  ★★★☆☆  ILS 26, a bit high at first, 8 kt fast
+                 localizer within 1 dot · glideslope up to 1.3 dots high · final 79 KIAS · handbook 71
 Landing   ★★★☆☆  Firm, bounced once
-                 62 KIAS · 2 kt crosswind · 14 kt headwind
+                 62 KIAS · 2 kt crosswind · 4 kt headwind
 ```
 
 They say how near you were to the usual way up and down, no more: they are no
@@ -462,7 +477,8 @@ judgement of safety. What gives five:
   without settling back or sinking, and straight on until 500 ft above the
   ground;
 - **an approach** within half a dot of the glideslope and the localizer, or by
-  eye of one straight way down;
+  eye of one straight way down, at the end within 5 kt of the handbook's
+  speed;
 - **a soft landing** within the first third of the runway, near its centre
   line and without a bounce.
 
@@ -726,6 +742,12 @@ field and 3000 ft above it. The card says so, as the wind on the ground may be
 another. Without a temperature the card has what 15 to 30 °C need: the drawing
 and what is left are of 30 °C. Where rain freezes there is no figure, until you
 tap what else lies on the runway.
+
+In flight the handbook's speed for your weight stands beside the wind, with
+the flaps it is for, e.g. `Flaps T/O · rotate 59 KIAS` or
+`Flaps LDG · final 71 KIAS`, for the
+[aircraft whose speeds are known](distances.md#the-speeds). The same speeds
+count in the [stars](rules.md#the-stars).
 
 Tap a field for what the colours are, another runway, its slope, what lies on
 it, 50 m less at a time, e.g. from an intersection, and how the figure comes

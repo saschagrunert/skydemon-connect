@@ -27,6 +27,9 @@
       {"mass": 730, "kt": [51, 57]}
     ]}
   ],
+  "finals": [
+    {"mass": 730, "kt": [57, 57]}
+  ],
   "landing": {
     "setting": "flaps LDG",
     "grass": 25,

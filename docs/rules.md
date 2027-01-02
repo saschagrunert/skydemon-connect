@@ -531,7 +531,11 @@ How it follows the flight:
     the missed approach, for an NDB's, with a G3X Touch, nor without that
     fix. Past it, once so near, the trip leads down to the runway, if any,
     with its glidepath's rate from 30 kt, until such a climb, missed
-    approach or landing.
+    approach or landing. With none told by the avionics it is an ILS or a
+    localizer of the destination, else the alternate, by MSFS's data,
+    airborne within 30 NM: one on a NAV radio, active or standby, first the
+    runway's shown, then the one most ahead; on none, unless VFR, the runway's
+    shown.
 12. Where no route plugin loads the routes, the log has SimBrief's SID and
     STAR, at most 24 points each, that join the route within 1 NM. Next is
     the one the GPS names, one passed only if ahead. Those not flown go
@@ -638,6 +642,8 @@ Guide: [The flight summed up](efb.md#the-flight-summed-up).
 | farther off, for over a tenth of the time | 2                        |
 | farther off, for over a third of it       | 3                        |
 | at full deflection for 5 seconds          | 2, below 1,000 ft 3 or 4 |
+| `… kt fast`, over 5 kt                    | 1 more, over 15 kt 2     |
+| `… kt slow`, over 5 kt                    | 1 more, over 10 kt 2     |
 
 A dot is half the needle's full deflection. The 4 is for one farther off for
 over a third of the time, too. One star is always left. The stars at the top
@@ -664,6 +670,10 @@ What of it counts:
 - By eye from where you were on your path, at most 3 NM out and at the latest
   from 500 ft, a shorter final from where you were straight, e.g.
   `from 300 ft`; low counts twice.
+- The speed is the mean from 100 to 50 ft over the threshold, against the
+  [handbook's](distances.md#the-speeds) for your weight. Half of the headwind,
+  up to 10 kt, may come on top. With less than full flaps, or without the
+  handbook's, it is told but costs none.
 - No stars where it can't be told: straight for less than the last 200 ft, in
   a helicopter or a glider, or not seen whole, e.g. after a slew.
 
