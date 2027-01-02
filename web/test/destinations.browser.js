@@ -4,8 +4,10 @@
  */
 import assert from "node:assert/strict";
 import { browserTest } from "./browsers.js";
+import { TODAY, dateIs } from "./date.js";
 import { faults } from "./measures.js";
 import {
+  CESSNA,
   PC,
   PHONE,
   act,
@@ -20,7 +22,7 @@ import {
   textOf,
 } from "./pilot.js";
 import { asksForRain } from "./rains.js";
-import { asksForWind, windOf } from "./weather.js";
+import { asksForFields, asksForWind, windOf } from "./weather.js";
 
 const FLIGHT = "EDKB-EDFE.flightplan";
 
@@ -74,10 +76,10 @@ const everyText = async (some) => Promise.all((await some.all()).map(textOf));
 const from = (page) => page.getByLabel("From", { exact: true });
 
 /** The start page of a pilot who flew before, with the sheet open. */
-async function whereTo(page, url) {
+async function whereTo(page, url, ...more) {
   await withMore(page);
   await page.goto(url);
-  await open(page, FLIGHT);
+  await open(page, FLIGHT, ...more);
   await page.locator(".facts").waitFor();
   await flightsKept(page, 1);
   await page.goto(url);
@@ -130,10 +132,11 @@ for (const [device, options] of Object.entries({ PC, phone: PHONE })) {
         /^1\s*clear, EDFE Frankfurt-Egelsbach 4\d min 74 NM/,
       );
       const at = (code) => all.findIndex((text) => text.includes(code));
-      assert.match(all[at("EBQW")], /rain, EBQW Westfield, Belgium/);
+      assert.match(all[at("EBQW")], /rain, EBQW Westfield, Belgium.* m wet/);
+      assert.doesNotMatch(all[0], /wet/);
       assert.match(all[at("EDQS")], /thunderstorms, EDQS .* Thunderstorms/);
       assert.ok(at("EBQW") < at("EDQS"));
-      await page.getByText("EDKB, Wed 10:00Z, up to 1 h 00").waitFor();
+      await page.getByText("EDKB, Wed 10:00Z, up to 1 h 00, D-EXXX").waitFor();
 
       // The ground is below the places, asked for once, and cities are named.
       await page.locator(".around image.there").waitFor();
@@ -199,7 +202,7 @@ browserTest(
     const [best] = await everyText(rows(page));
     assert.match(best, /EDFE .* Back, clear, 09:00Z .* 4\d min/);
     const homes = await everyText(page.locator(".homes li"));
-    assert.match(homes[1], /EDKB Back home 10:00Z/);
+    assert.match(homes[1], /EDKB Back home 09:40Z to 09:4\dZ/);
 
     await rows(page).first().click();
     await page.locator('[data-do="wind"][data-wind="counted"]').waitFor();
@@ -208,6 +211,87 @@ browserTest(
     await headline(page).getByText("EDFE-EDKB", { exact: true }).waitFor();
     assert.match(await textOf(page.locator(".facts")), /Fri 09:00Z/);
     await page.locator('[data-do="wind"][data-wind="counted"]').waitFor();
+  },
+);
+
+browserTest(
+  "a flight back days later has a forecast of its own",
+  { ...PC, answer: weather },
+  async ({ page, url }) => {
+    await whereTo(page, url);
+    const days = await pick(page, "back").getByRole("option").allInnerTexts();
+    await pick(page, "back").selectOption(days.at(-2));
+    await find(page);
+    await rows(page).first().click();
+    await page.locator('[data-do="wind"][data-wind="counted"]').waitFor();
+    await page.locator(".leg").filter({ hasText: "EDFE-EDKB" }).click();
+    await headline(page).getByText("EDFE-EDKB", { exact: true }).waitFor();
+    await page.locator('[data-do="wind"][data-wind="counted"]').waitFor();
+    // And the one there keeps its own.
+    await page.locator(".leg").filter({ hasText: "EDKB-EDFE" }).click();
+    await headline(page).getByText("EDKB-EDFE", { exact: true }).waitFor();
+    await page.locator('[data-do="wind"][data-wind="counted"]').waitFor();
+  },
+);
+
+browserTest(
+  "what was found is in the aircraft it was looked for in, until it is old",
+  { ...PC, answer: weather },
+  async ({ page, url }) => {
+    await whereTo(page, url, CESSNA);
+    await find(page);
+    const line = page.locator(".asked");
+    await line.getByText(/, D-EXXX$/).waitFor();
+    await tap(page, "close");
+    await page.locator("#paste-text").fill("EDKB EDFE");
+    await act(page, "paste-aircraft").selectOption({ label: "D-EYYY" });
+    await tap(page, "where-to");
+    await line.getByText(/, D-EXXX$/).waitFor();
+    await rows(page).first().click();
+    await headline(page).getByText("EDKB-EDFE", { exact: true }).waitFor();
+    assert.match(await textOf(page.locator("#main")), /D-EXXX/);
+
+    await page.locator("a.brand").click();
+    await tap(page, "where-to");
+    await rows(page).first().waitFor();
+    await tap(page, "close");
+    await dateIs(page.context(), TODAY + 26 * 3600_000);
+    await tap(page, "where-to");
+    await act(page, "find").waitFor();
+    assert.equal(await rows(page).count(), 0);
+  },
+);
+
+browserTest(
+  "without the wind on the way in time the flights are counted in still air",
+  {
+    ...PC,
+    answer: (request) =>
+      asksForWind(request) && !asksForFields(request)
+        ? new Promise(() => {})
+        : weather(request),
+  },
+  async ({ page, url }) => {
+    await whereTo(page, url);
+    await find(page);
+    await page.getByText(/, the flights in still air\./).waitFor();
+  },
+);
+
+browserTest(
+  "that the airfields don't come is told as such",
+  { ...PC, wrong: /airports|Failed to load|ERR_FAILED|access control|load/ },
+  async ({ page, url }) => {
+    await page.route("**/airports.txt", (route) => route.abort());
+    await page.goto(url);
+    await awake(page);
+    await tap(page, "where-to");
+    await from(page).fill("EDKB");
+    await tap(page, "find");
+    await page
+      .getByRole("alert")
+      .getByText("The names and elevations of airfields are missing.")
+      .waitFor();
   },
 );
 

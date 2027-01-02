@@ -1816,10 +1816,13 @@ type DestinationsFindArg struct {
 // departure and all others that were looked at.
 type Destinations struct {
 	Home DestinationPlace `json:"home"`
-	// Back is the same about as the flight back lands, nil without one.
-	Back   *DestinationPlace  `json:"back"`
-	Found  []Destination      `json:"found"`
-	Others []DestinationPlace `json:"others"`
+	// Back is the same as the first flight back of Found lands, with the marks that
+	// are so for all of them, and BackLast when the last one does, in ms: nil
+	// without one.
+	Back     *DestinationPlace  `json:"back"`
+	BackLast *int64             `json:"backLast"`
+	Found    []Destination      `json:"found"`
+	Others   []DestinationPlace `json:"others"`
 	// Wind is whether the ways there are counted in the wind.
 	Wind bool `json:"wind"`
 	// By are the models the weather at the airfields is by.
@@ -1835,15 +1838,18 @@ type Destination struct {
 	Track   int     `json:"track"`
 	Minutes int     `json:"minutes"`
 	// LengthM is the runway for it in the wind, and LeftM what the landing
-	// leaves of it, nil for an aircraft without figures.
+	// leaves of it, nil for an aircraft without figures, Wet whether that is as it
+	// is wet by then.
 	LengthM int  `json:"lengthM"`
 	LeftM   *int `json:"leftM"`
+	Wet     bool `json:"wet"`
 	// Back is the flight back, nil without one.
 	Back *DestinationBack `json:"back"`
 }
 
 // DestinationBack is the flight back from a destination: Place is that as it leaves,
-// with the marks of the way home, too.
+// with the marks of the way home, too, and those of its landing that Destinations.Back
+// doesn't have.
 type DestinationBack struct {
 	Place   DestinationPlace `json:"place"`
 	Minutes int              `json:"minutes"`

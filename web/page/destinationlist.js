@@ -50,15 +50,15 @@ let all = /** @type {Destinations | null} */ (null);
  * @returns {Child}
  */
 export function foundPart(app, got, isFar, cities, take) {
-  const { home, back, found, by, wind } = got;
+  const { home, back, backLast, found, by, wind } = got;
   const shown = all === got ? found : found.slice(0, FIRST);
   const more = found.length - shown.length;
   return [
     h(
       "ul",
       { class: "homes" },
-      homeRow(home, "Takeoff"),
-      back && homeRow(back, "Back home", isFar),
+      homeRow(home, `Takeoff ${zulu(home.at)}`),
+      back && homeRow(back, backText(back.at, backLast), isFar),
     ),
     found.length === 0
       ? h(
@@ -104,6 +104,16 @@ export function foundPart(app, got, isFar, cities, take) {
 }
 
 /**
+ * When the flights back land.
+ *
+ * @param {number} first
+ * @param {number | null} last
+ */
+const backText = (first, last) =>
+  `Back home ${zulu(first)}` +
+  (last !== null && zulu(last) !== zulu(first) ? ` to ${zulu(last)}` : "");
+
+/**
  * The weather at home.
  *
  * @param {DestinationPlace} place
@@ -116,7 +126,7 @@ const homeRow = (place, what, isFar = false) =>
     null,
     skyOf(place.weather),
     h("b", null, place.airfield.id),
-    h("span", { class: "what" }, `${what} ${zulu(place.at)}`),
+    h("span", { class: "what" }, what),
     weatherOf(place.weather),
     marksOf(place.marks),
     isFar && uncertain(),
@@ -136,7 +146,8 @@ export const uncertain = () =>
  * @param {(one: Destination) => void} take
  */
 function row(one, i, take) {
-  const { place, country, nm, track, minutes, lengthM, leftM, back } = one;
+  const { place, country, nm, track, minutes, back } = one;
+  const { lengthM, leftM, wet } = one;
   const { airfield, weather, marks } = place;
   return h(
     "li",
@@ -171,7 +182,10 @@ function row(one, i, take) {
           sign("landing"),
           leftM === null
             ? heard(m(lengthM), `runway ${m(lengthM)} long`)
-            : heard(m(leftM), `${m(leftM)} of runway left`),
+            : heard(
+                `${m(leftM)}${wet ? " wet" : ""}`,
+                `${m(leftM)} of ${wet ? "wet " : ""}runway left`,
+              ),
         ),
       ),
       marksOf(marks),
@@ -191,20 +205,19 @@ function row(one, i, take) {
   );
 }
 
+const DOTS = /** @type {const} */ ({
+  bad: "red",
+  warning: "amber",
+  known: "open",
+});
+
 /** @param {Mark[]} marks */
 const marksOf = (marks) =>
   marks.length > 0 &&
   h(
     "span",
     { class: "judged" },
-    marks.map((mark) =>
-      h(
-        "span",
-        null,
-        dot(mark.kind === "known" ? "open" : "amber"),
-        markWords(mark),
-      ),
-    ),
+    marks.map((mark) => h("span", null, dot(DOTS[mark.kind]), markWords(mark))),
   );
 
 /**

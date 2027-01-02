@@ -196,12 +196,12 @@ Beyond three days the weather is marked uncertain. **Find destinations** looks a
 up to 39 airfields in reach, each with a paved runway long enough for your
 aircraft, and shows the best 12, also on a map.
 
-Each has its weather as you land, and as you leave again for home, with the
-flying time in the forecast wind and the runway left. The first has the best
-weather, there and on the way: a thunderstorm counts against one the most, then
-fog, wind across the runway, low clouds and rain. Tap one to open the flight
-there, with its forecast, and the one back. How they are picked is in
-[the exact rules](rules.md#the-web-planner).
+Each has its weather as you land, and as you leave for home, the flying time in
+the forecast wind, and the runway left, wet in rain. The first has the best
+weather, there, on the way and back home: thunderstorms count most, then fog,
+wind across the runway, low clouds and rain. Tap one to open the flight there,
+with its forecast, and the one back, in the search's aircraft. How they are
+picked: [the rules](rules.md#the-web-planner).
 
 <p>
 <img src="images/web/where-to-390.png" width="300"

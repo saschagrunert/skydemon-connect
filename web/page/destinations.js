@@ -9,12 +9,20 @@
  */
 
 /** @import { Destination, Destinations, DestinationsArg } from "../planner.d.ts" */
-/** @import { Failure } from "./air.js" */
 /** @import { City } from "./destinationwords.js" */
 /** @import { Child } from "./dom.js" */
 /** @import { App } from "./types.d.ts" */
 
-import { REACH, failureBy, seek, soonest } from "./air.js";
+import {
+  BESIDE_PATIENCE,
+  OLD,
+  REACH,
+  answerBeside,
+  failureBy,
+  onItsWay,
+  seek,
+  soonest,
+} from "./air.js";
 import { limit, spend } from "./budget.js";
 import { foundPart, uncertain } from "./destinationlist.js";
 import {
@@ -30,14 +38,16 @@ import { find, h, refill } from "./dom.js";
 import { STOPPED, answerOf } from "./fetch.js";
 import { settleTaps, startSheet } from "./frame.js";
 import { keptLast } from "./lastkept.js";
-import { load, tellMistake } from "./load.js";
+import { LoadError, load, tellMistake } from "./load.js";
 import {
+  craftName,
   craftPicked,
   craftsOf,
   goToMade,
   openMade,
   pickCraft,
 } from "./made.js";
+import { after } from "./pace.js";
 import { button, dot, link } from "./parts.js";
 import { readAs } from "./pastewords.js";
 import { flightOf } from "./picks.js";
@@ -71,6 +81,9 @@ const DAYS = 4;
 /** How long one stays there if the pilot says no more than to fly back, ms. */
 const STAY = 2 * HOUR;
 
+/** How much later than looked for a flight may leave, by about the same weather, ms. */
+const LATE = 30 * MINUTE;
+
 /** An airfield's code as SkyDemon has one for none. */
 const UNCODED = "ZZZZ";
 
@@ -84,15 +97,16 @@ const wanted = {
   minutes: 60,
 };
 
+/** @typedef {{ arg: DestinationsArg, got: Destinations, craft: string }} Found */
+
 /** What is wrong with that, "" for nothing. */
 let wrong = "";
 /** The request that is on its way. */
 let asking = /** @type {AbortController | null} */ (null);
-let failure = /** @type {Omit<Failure, "departure"> | null} */ (null);
-/** What came last, with what it was asked by. */
-let last = /** @type {{ arg: DestinationsArg, got: Destinations } | null} */ (
-  null
-);
+/** Why the last search found nothing out, null where it did. */
+let failure = /** @type {Child} */ (null);
+/** What came last, with what it was asked by, and that aircraft's name. */
+let last = /** @type {Found | null} */ (null);
 /** Those to name on the map, the largest first, none until they are there. */
 let cities = /** @type {City[]} */ ([]);
 /** Whether the sheet has the form, and not what came. */
@@ -211,32 +225,50 @@ export function openDestinations(app) {
       stop();
       app.draw();
     },
-    () => (last && !isForm ? foundWords(last.got.found.length) : ""),
+    () => {
+      const found = shown();
+      return found ? foundWords(found.got.found.length) : "";
+    },
   );
   // The pilot's own aircraft, as for a route as text, see paste.js. Where the
   // Go part didn't start app.js says so.
-  void app.own().then(() => app.draw(), tellMistake);
+  void app.own().then(() => {
+    // The flight would be another aircraft's.
+    isForm ||= last !== null && craftName(app, last.arg) === "";
+    app.draw();
+  }, tellMistake);
   void read(app);
 }
+
+/**
+ * What the sheet has in place of the form, null for that: what was found, as long as
+ * that flight can still be flown, and its weather isn't old.
+ */
+const shown = () => (last && !isForm && !isOver(last.arg) ? last : null);
+
+/** @param {DestinationsArg} arg */
+const isOver = ({ departure, now }) =>
+  Date.now() >= departure + LATE || Date.now() - now >= OLD;
 
 /**
  * @param {App} app
  * @returns {Child}
  */
 function panel(app) {
+  const found = shown();
   return h(
     "div",
     { class: "panel windy destinations" },
     h("h2", null, LABEL),
-    last && !isForm ? foundOf(app, last) : formOf(app),
+    found ? foundOf(app, found) : formOf(app),
   );
 }
 
 /**
  * @param {App} app
- * @param {NonNullable<typeof last>} last
+ * @param {Found} found
  */
-function foundOf(app, { arg, got }) {
+function foundOf(app, { arg, got, craft }) {
   const { back, now } = arg;
   return [
     h(
@@ -245,7 +277,7 @@ function foundOf(app, { arg, got }) {
       h(
         "span",
         null,
-        searchWords({ ...arg, from: got.home.airfield.id }, Date.now()),
+        searchWords({ ...arg, from: got.home.airfield.id }, craft, Date.now()),
       ),
       link("change", "Change", () => {
         isForm = true;
@@ -323,12 +355,7 @@ function formOf(app) {
       craftPart(app, isBusy),
     ),
     failure &&
-      h(
-        "p",
-        { class: "note", role: "alert" },
-        dot(),
-        h("span", null, failureWords(failure).text),
-      ),
+      h("p", { class: "note", role: "alert" }, dot(), h("span", null, failure)),
     isBusy
       ? button("find", "Looking at the weather", () => stop(app), {
           ...{ small: "Stop", label: "Stop looking at the weather" },
@@ -508,18 +535,34 @@ async function search(app) {
     if (mine.signal.aborted && mine.signal.reason === STOPPED) {
       return;
     }
-    failure = failureBy(error);
-    if (failure.code === "wind-limit") {
-      limit();
-    }
+    failure = told(app, error);
   }
   asking = null;
   app.draw();
-  if (!isForm) {
+  if (shown()) {
     startSheet();
   } else if (wrong) {
     fieldOf().focus();
   }
+}
+
+/**
+ * What to say of an error on the way: a file of the page may not have come, too.
+ *
+ * @param {App} app
+ * @param {unknown} error
+ * @returns {Child}
+ */
+function told(app, error) {
+  const notice = error instanceof LoadError ? app.nameless(error) : null;
+  if (notice) {
+    return [notice.lines, " ", notice.more];
+  }
+  const why = failureBy(error);
+  if (why.code === "wind-limit") {
+    limit(why.detail);
+  }
+  return failureWords(why).text;
 }
 
 /**
@@ -534,7 +577,8 @@ async function ask(app, mine) {
   const now = Date.now();
   const { departure, back } = times(now);
   const { from, minutes } = wanted;
-  const arg = { from, ...craftPicked(app), departure, back, minutes, now };
+  const craft = craftPicked(app);
+  const arg = { from, ...craft, departure, back, minutes, now };
   let asked = planner.ask("destinationsRequest", arg);
   if (asked.terrain.length > 0) {
     // As for a route that is made, see openMade.
@@ -548,11 +592,7 @@ async function ask(app, mine) {
   }
   mine.signal.throwIfAborted();
   void nameCities(app);
-  const [fields, way] = await Promise.all([
-    answerTo(fieldsUrl, mine),
-    // Without it the flights are counted in still air.
-    answerTo(wayUrl, mine).catch(() => null),
-  ]);
+  const { fields, way } = await answersTo(fieldsUrl, wayUrl, mine);
   mine.signal.throwIfAborted();
   const bytes = new Uint8Array(fields.bytes.length + (way?.bytes.length ?? 0));
   bytes.set(fields.bytes);
@@ -565,7 +605,7 @@ async function ask(app, mine) {
     },
     bytes,
   );
-  return { arg, got };
+  return { arg, got, craft: craftName(app, craft) };
 }
 
 /**
@@ -581,18 +621,33 @@ async function nameCities(app) {
   const bytes = await load("cities.txt").catch(tellMistake);
   if (bytes) {
     cities = citiesOf(new TextDecoder().decode(bytes));
-    unpressed(() => last && !isForm && app.draw());
+    unpressed(() => shown() && app.draw());
   }
 }
 
 /**
- * @param {string} url
+ * The weather at the airfields, and that on the ways there, null where it doesn't
+ * come in time: the flights are counted in still air without.
+ *
+ * @param {string} fieldsUrl
+ * @param {string} wayUrl
  * @param {AbortController} mine
  */
-function answerTo(url, mine) {
-  spend(url);
-  // An address of the Go part's stands for one host alone.
-  return answerOf(url, mine, { redirect: "error" });
+async function answersTo(fieldsUrl, wayUrl, mine) {
+  const stop = new AbortController();
+  mine.signal.addEventListener("abort", () => stop.abort(STOPPED));
+  const way = answerBeside(wayUrl, stop.signal);
+  try {
+    spend(fieldsUrl);
+    // An address of the Go part's stands for one host alone.
+    const fields = await answerOf(fieldsUrl, mine, { redirect: "error" });
+    const late = after(BESIDE_PATIENCE).then(() => null);
+    const there =
+      fields.status === 200 ? await Promise.race([way, late]) : null;
+    return { fields, way: there?.answer ?? null };
+  } finally {
+    stop.abort(STOPPED);
+  }
 }
 
 // ---- What is taken
@@ -606,21 +661,27 @@ function answerTo(url, mine) {
  * @param {Destination} one
  */
 async function take(app, arg, { home }, { place: { airfield } }) {
+  if (isOver(arg)) {
+    // While the sheet was open: it has the form now.
+    app.draw();
+    startSheet();
+    return;
+  }
   app.closeSheet();
   const departure = Math.max(arg.departure, soonest(Date.now()));
+  const backAt = Math.max(arg.back ?? 0, departure);
   let made = "";
+  let back = "";
   const isThere = await goToMade(app, {
     busy: "Planning the route",
     open: async () => {
       const planner = await app.named();
       const text = `${home.airfield.id} ${airfield.id}`;
-      made = await openMade(app, planner, text);
+      made = await openMade(app, planner, text, arg);
       app.flightState(made).departure = departure;
       if (arg.back !== null) {
         // Else the page offers it on the flight's own.
-        await makeWayBack(app, made, Math.max(arg.back, departure)).catch(
-          () => {},
-        );
+        back = await makeWayBack(app, made, backAt).catch(() => "");
       }
       return made;
     },
@@ -630,7 +691,32 @@ async function take(app, arg, { home }, { place: { airfield } }) {
   const flight = flightOf(app.state.list, made);
   if (isThere && flight) {
     // It was found by its forecast.
-    seek(app, flight, { departure, isOnce: true });
+    const { flights, outcome } = seek(app, flight, { departure, isOnce: true });
+    if (back && !flights.includes(back)) {
+      void seekBack(app, back, backAt, outcome);
+    }
   }
   app.draw();
+}
+
+/**
+ * Seeks the forecast of a flight back that is too long after the one there for one
+ * of both, once that has its own.
+ *
+ * @param {App} app
+ * @param {string} id Flight.id
+ * @param {number} departure
+ * @param {ReturnType<typeof seek>["outcome"]} there what became of the other one's
+ */
+async function seekBack(app, id, departure, there) {
+  if ((await there) === "came") {
+    unpressed(() => {
+      const flight = flightOf(app.state.list, id);
+      // Unless the pilot has gone on to another one.
+      if (flight && !onItsWay()) {
+        seek(app, flight, { departure, isOnce: true });
+        app.draw();
+      }
+    });
+  }
 }

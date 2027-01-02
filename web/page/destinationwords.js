@@ -19,13 +19,15 @@ export const timeText = (minutes) => shortClock(minutes, minutes >= 60);
  * @param {number} search.departure
  * @param {number | null} search.back
  * @param {number} search.minutes
+ * @param {string} craft the aircraft's name
  * @param {number} now
  */
-export const searchWords = ({ from, departure, back, minutes }, now) =>
+export const searchWords = ({ from, departure, back, minutes }, craft, now) =>
   [
     `${from}, ${zuluOfDay(departure, now)}`,
     `up to ${timeText(minutes)}`,
     back !== null && `back ${zuluOfDay(back, now)}`,
+    craft,
   ]
     .filter(Boolean)
     .join(", ");

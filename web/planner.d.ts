@@ -3349,8 +3349,13 @@ export interface DestinationsFindArg {
 export interface Destinations {
   /** The departure as the flight leaves. */
   home: DestinationPlace;
-  /** And as the flight back lands at the latest, null without one. */
+  /**
+   * And as the first of the flights back of found lands, with the marks that are
+   * so for all of them, null without one.
+   */
   back: DestinationPlace | null;
+  /** When the last of them lands, ms. */
+  backLast: number | null;
   /** The best first, 12 at most. */
   found: Destination[];
   /** Those that fit, too, the best first. */
@@ -3374,12 +3379,17 @@ export interface Destination {
   lengthM: number;
   /** What the landing leaves of it, null for an aircraft without figures. */
   leftM: number | null;
+  /** Whether that is on a wet runway, which the flight's page has as dry. */
+  wet: boolean;
   /** The flight back, null without one. */
   back: DestinationBack | null;
 }
 
 export interface DestinationBack {
-  /** The destination as the flight back leaves, its marks those of the way, too. */
+  /**
+   * The destination as the flight back leaves, its marks those of the way, too,
+   * and of its landing at home what Destinations.back doesn't have.
+   */
   place: DestinationPlace;
   minutes: number;
 }
