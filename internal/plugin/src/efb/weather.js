@@ -736,8 +736,9 @@
    * station, the name of its airport, "" for none, its text, and how far it
    * is, in metres; of a field, at, its place, and of, its name in the pilot
    * log, "" where the station is its own; favours, of that on the way in,
-   * which runway its wind favours, see favourRunway.
-   * @typedef {{ ident: string, name: string, text: string, m: number, of?: string, at?: number, favours?: FavouredRunway | null }} NearestMETAR
+   * which runway its wind favours, see favourRunway, and warns, what it warns
+   * of, see metarWarnings.
+   * @typedef {{ ident: string, name: string, text: string, m: number, of?: string, at?: number, favours?: FavouredRunway | null, warns?: MetarWarning[] }} NearestMETAR
    */
 
   // The runway surfaces the SDK counts as hard, see RunwayUtils, but

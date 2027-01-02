@@ -135,16 +135,9 @@
    * @returns {Wind | null}
    */
   function metarWind(metar) {
-    // After the time and e.g. "AUTO", not of a trend's after them.
-    const m =
-      /^(?:\d{6}Z )?(?:[A-Z]+ )?(\d{3})(\d{2,3})(?:G\d+)?(KT|MPS)(?: |$)/.exec(
-        metarBody(metar.text, metar.ident),
-      );
-    return m
-      ? {
-          dir: Number(m[1]),
-          kt: Number(m[2]) * (m[3] === "MPS" ? KT_PER_MPS : 1),
-        }
+    const blows = metarBlows(metar);
+    return blows && blows.dir !== null
+      ? { dir: blows.dir, kt: blows.kt }
       : null;
   }
 

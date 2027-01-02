@@ -381,10 +381,12 @@ interface DistancesField {
 }
 
 // routeserver.DistancesAsk: what the EFB app asks /distances with: of the
-// route by its ID, with own to keep first.
+// route by its ID, with own, the pilot's distances, and crossLimitKt, the most
+// crosswind the pilot wants, to keep first, each none to change nothing.
 interface DistancesAsk {
   route: string;
   own: DistancesOwn | null;
+  crossLimitKt?: number;
   from: DistancesField | null;
   to: DistancesField | null;
   alternate: DistancesField | null;
@@ -473,4 +475,6 @@ interface DistancesAnswer {
   rotates: DistancesRotate[];
   /** Without them by an older SkyDemonConnect, as of null. */
   finals: DistancesFinals;
+  /** The most crosswind the pilot wants, 0 for no limit, none by an older one. */
+  crossLimitKt: number;
 }

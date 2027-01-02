@@ -11,8 +11,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/saschagrunert/skydemon-connect/internal/distances"
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
+	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/userfolders"
 )
 
@@ -31,12 +31,13 @@ const (
 // route server's answer says it, to the plugins of any package: it names the
 // folder without the full path, which holds the Windows user name.
 var errOwnNotKept = errors.New(
-	`couldn't keep your own distances in %LOCALAPPDATA%\SkyDemonConnect`)
+	`couldn't keep your own figures in %LOCALAPPDATA%\SkyDemonConnect`)
 
-// ownDistances keeps the pilot's own takeoff and landing distances, by the
-// aircraft as SkyDemon names it, in dir's distancesFile: SkyDemon's own files
-// have no place for them, and are never written. The file is read once, and
-// written as the pilot changes them.
+// ownDistances keeps the pilot's own takeoff and landing distances, and the
+// most crosswind the pilot wants, see routeserver.OwnFigures, by the aircraft
+// as SkyDemon names it, in dir's distancesFile: SkyDemon's own files have no
+// place for them, and are never written. The file is read once, and written as
+// the pilot changes them.
 type ownDistances struct {
 	log *log.Logger
 	// dir is the app's folder, "" for none.
@@ -45,35 +46,31 @@ type ownDistances struct {
 	// once it was read, and failed why it last couldn't be, logged once, as
 	// the EFB app asks every few seconds.
 	mu     sync.Mutex
-	kept   []distances.OwnOf
+	kept   []routeserver.OwnFigures
 	read   bool
 	failed string
 }
 
 // Of are those of the aircraft of the name and registration, see
 // routeserver.OwnDistances.
-func (o *ownDistances) Of(name, registration string) distances.Own {
+func (o *ownDistances) Of(name, registration string) routeserver.OwnFigures {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 
 	if o.load() != nil {
-		return distances.Own{}
+		return routeserver.OwnFigures{}
 	}
 
-	for _, own := range o.kept {
-		if own.Is(name, registration) {
-			return distances.Own{TakeoffM: own.TakeoffM, LandingM: own.LandingM}
-		}
-	}
-
-	return distances.Own{}
+	return o.of(name, registration)
 }
 
-// Keep keeps newest in place of the aircraft's before, or lets go of them,
-// both 0, and logs it. A file that is there but can't be read just now, e.g.
-// as another program holds it, isn't written: the EFB app asks again. One
+// Keep keeps what change makes of the aircraft's, or lets go of them, where it
+// leaves none, and logs it. A file that is there but can't be read just now,
+// e.g. as another program holds it, isn't written: the EFB app asks again. One
 // that is no list of the app's is written anew.
-func (o *ownDistances) Keep(newest distances.OwnOf) error {
+func (o *ownDistances) Keep(
+	name, registration string, change func(own *routeserver.OwnFigures),
+) error {
 	if o.dir == "" {
 		return errNoAppDir
 	}
@@ -85,10 +82,14 @@ func (o *ownDistances) Keep(newest distances.OwnOf) error {
 		return errOwnNotKept
 	}
 
-	kept := slices.DeleteFunc(slices.Clone(o.kept), func(own distances.OwnOf) bool {
-		return own.Is(newest.Name, newest.Registration)
+	newest := o.of(name, registration)
+	newest.Name, newest.Registration = name, registration
+	change(&newest)
+
+	kept := slices.DeleteFunc(slices.Clone(o.kept), func(own routeserver.OwnFigures) bool {
+		return own.Is(name, registration)
 	})
-	if newest.TakeoffM != 0 || newest.LandingM != 0 {
+	if !newest.IsNone() {
 		kept = append(kept, newest)
 	}
 
@@ -106,13 +107,24 @@ func (o *ownDistances) Keep(newest distances.OwnOf) error {
 	}
 
 	o.kept = kept
-	o.log.Printf("distances: your own for %q: %s", newest.Name, ownText(&newest))
+	o.log.Printf("distances: your own for %q: %s", name, ownText(&newest))
 
 	return nil
 }
 
+// of is Of, of the file as it was read.
+func (o *ownDistances) of(name, registration string) routeserver.OwnFigures {
+	for _, own := range o.kept {
+		if own.Is(name, registration) {
+			return own
+		}
+	}
+
+	return routeserver.OwnFigures{}
+}
+
 // ownText is own for the log.
-func ownText(own *distances.OwnOf) string {
+func ownText(own *routeserver.OwnFigures) string {
 	text := func(m int) string {
 		if m == 0 {
 			return "the handbook's"
@@ -121,7 +133,12 @@ func ownText(own *distances.OwnOf) string {
 		return fmt.Sprintf("%d m", m)
 	}
 
-	return "takeoff " + text(own.TakeoffM) + ", landing " + text(own.LandingM)
+	out := "takeoff " + text(own.TakeoffM) + ", landing " + text(own.LandingM)
+	if own.CrossLimitKt > 0 {
+		out += fmt.Sprintf(", at most %d kt of crosswind", own.CrossLimitKt)
+	}
+
+	return out
 }
 
 // load reads the file, unless it was read: nothing without it, or for one that
@@ -162,27 +179,27 @@ func (o *ownDistances) load() error {
 // parseOwn reads those marshalOwn wrote: one that can't be an aircraft's is
 // left out, as edited by hand. The error is that of a text that isn't such a
 // list at all.
-func parseOwn(text string) ([]distances.OwnOf, error) {
-	var kept []distances.OwnOf
+func parseOwn(text string) ([]routeserver.OwnFigures, error) {
+	var kept []routeserver.OwnFigures
 
 	err := json.Unmarshal([]byte(text), &kept)
 	if err != nil {
-		return nil, fmt.Errorf("your own distances: %w", err)
+		return nil, fmt.Errorf("your own figures: %w", err)
 	}
 
-	return slices.DeleteFunc(kept, func(own distances.OwnOf) bool {
-		return !distances.Own{TakeoffM: own.TakeoffM, LandingM: own.LandingM}.Valid()
+	return slices.DeleteFunc(kept, func(own routeserver.OwnFigures) bool {
+		return !own.IsValid()
 	}), nil
 }
 
 // marshalOwn is the text of those kept, JSON, an aircraft a line.
-func marshalOwn(kept []distances.OwnOf) (string, error) {
+func marshalOwn(kept []routeserver.OwnFigures) (string, error) {
 	lines := make([]string, 0, len(kept))
 
 	for i := range kept {
 		line, err := json.Marshal(&kept[i])
 		if err != nil {
-			return "", fmt.Errorf("your own distances: %w", err)
+			return "", fmt.Errorf("your own figures: %w", err)
 		}
 
 		lines = append(lines, string(line))

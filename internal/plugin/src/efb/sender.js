@@ -720,6 +720,9 @@
             const metar = this.fieldLooks.metar(d, t.live);
             t.live.metar = metar;
             favourRunway(t.live, this.fieldLooks.favourable(metar));
+            if (metar) {
+              metar.warns = metarWarnings(this.fieldLooks, d, metar);
+            }
             t.live.fis = this.flightFis.here(
               planePosition(),
               SimVar.GetSimVarValue("PLANE ALTITUDE", "feet"),

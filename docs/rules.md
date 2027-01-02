@@ -415,12 +415,15 @@ Guide: [The EFB app](efb.md).
    the cards, in red on every page, only of a route that counts: no usable
    fuel at the destination, a takeoff weight above the maximum, the takeoff or
    the landing at the destination too short, the balance outside; else in
-   amber on the page **Plan**, also of the alternate; what differs before
-   takeoff. No card repeats what the line says of the route. It says
-   `avionics off` before the flight after 10 seconds without power, sooner
-   without the route. From rule 1's **Flight** to the takeoff it tells of a
-   SkyDemon on this PC that hasn't listened on its last UDP port for a minute;
-   a flight without it forgets that.
+   amber on the page **Plan**, also of the alternate and the crosswind; what
+   differs before takeoff. By [rules 13 to 15 there](#the-pilot-log) the
+   altimeter, the METAR and the crosswind come right after the fuel in flight,
+   the crosswind with an engine running also before the takeoff, but not over
+   what there is still to do. No card repeats what the line says of the route.
+   It says `avionics off` before the flight after 10 seconds without power,
+   sooner without the route. From rule 1's **Flight** to the takeoff it tells
+   of a SkyDemon on this PC that hasn't listened on its last UDP port for a
+   minute; a flight without it forgets that.
 5. [A window in the PC's browser](efb.md#a-window-in-the-pcs-browser)
    shows what the EFB app hands over each second, only while one is open,
    its page asking within 5 seconds; after 10 seconds without, it says
@@ -442,7 +445,8 @@ Guide: [The EFB app](efb.md).
 ## The pilot log
 
 <!-- efb/html.js, route.js, tuning.js, tracker.js, climb.js, plan-log.js,
-planned-way.js, weather.js, runway.js, tanks.js, constants.js, approach.js;
+planned-way.js, weather.js, minima.js, runway.js, tanks.js, constants.js,
+approach.js;
 route-plugin/avionics-plan.js, approach.js -->
 
 Guide: [The pilot log](efb.md#the-pilot-log).
@@ -541,6 +545,22 @@ How it follows the flight:
     the one the GPS names, one passed only if ahead. Those not flown go
     once it names another fix for 10 seconds, or none while you are over
     5 NM off them for a minute, until flown to.
+
+What the weather warns of, in amber:
+
+13. Your **Most crosswind** is compared with the card's wind, and of a METAR's
+    also its gusts and, where it varies, e.g. `250V330`, the most across
+    between the two; all of one from any side counts. Only more than it is
+    told: before the takeoff of the start, then within 30 NM of the destination
+    or the alternate of where you land.
+14. The altimeter is told in flight within 30 NM there, where the first one,
+    as MSFS has it, is 2 hPa or more off that METAR's QNH, in the field's unit;
+    one at 1013.25 hPa only from 5,000 ft above the field down.
+15. A ceiling below 1,500 ft or a visibility below 5 km is told in flight on a
+    VFR route, of the destination, diverting the alternate. The ceiling is the
+    lowest broken or overcast layer, or the vertical visibility, above the
+    station. Another station's METAR counts within 15 NM, a trend not. An
+    alternate is `fine` only where its METAR has both.
 
 ## The block times
 

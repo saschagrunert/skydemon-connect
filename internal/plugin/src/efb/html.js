@@ -1882,7 +1882,7 @@
    * metarTextHtml, e.g. "METAR Memmingen (EDJA)", "METAR for EDMK: Memmingen
    * (EDJA), 14 NM from it" and "151150Z 04003KT 9999 FEW040 05/M01 Q1028"; ""
    * without metar. Below it which runway its wind favours, where it has that,
-   * see favourRunway.
+   * see favourRunway, and what it warns of, see metarWarnings.
    * @param {NearestMETAR | null | undefined} metar
    */
   function metarHtml(metar) {
@@ -1898,7 +1898,8 @@
       "</div><div>" +
       metarTextHtml(metar) +
       "</div>" +
-      (metar.favours ? favoursHtml(metar.favours) : "")
+      (metar.favours ? favoursHtml(metar.favours) : "") +
+      metarWarnsHtml(metar)
     );
   }
 

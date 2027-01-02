@@ -136,6 +136,10 @@
           "fieldsCard",
         );
       }
+      const cross = crossText(row);
+      if (cross) {
+        add(false, cross, "fieldsCard");
+      }
     });
     const b = answer && answer.balance;
     if (b && b.tone !== "ok") {

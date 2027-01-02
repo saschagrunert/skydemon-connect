@@ -512,15 +512,17 @@ for (const [aircraft, avionics] of AIRCRAFT) {
               " | 24008KT | CAVOK | Q1016 | 121850Z",
           );
           await pilot.depart(EDBB);
+          pilot.set({ "KOHLSMAN SETTING MB:1": 1002 });
           const there =
             (own
               ? "METAR Bb airfield (EDBB)"
               : "METAR for EDBB: Yy airfield (EDYY), 3.0 NM from it") +
             " | 09022G35KT | 2000 | Q1002 | 121850Z";
-          // The nearest is the one abeam.
+          const below = " | Visibility 2,000 m: below 5 km for VFR.";
+          // The nearest is the one abeam. Too little to see until the landing.
           for (const nm of [2, 6, 8.5]) {
             await pilot.flyTo(along(EDAA, 90, nm));
-            assert.equal(card(), there);
+            assert.equal(card(), there + below);
           }
           await pilot.arrive(EDBB);
           assert.equal(card(), there);
