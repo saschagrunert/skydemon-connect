@@ -26,6 +26,10 @@
   const FINAL_FIX_NM = 2;
   const WENT_AROUND_FT = 300;
   const WRONG_LOOKS = 3;
+  // What a glidepath of an ILS may be, in degrees, as the route plugin has it,
+  // and a knot in ft a minute.
+  const ILS_DEG = [2, 10];
+  const FPM_PER_KT = METERS_PER_NM / METERS_PER_FT / 60;
   // The framework's MinimumsMode, by what the page calls it, and the SimVar of
   // each, in ft.
   /** @type {Record<number, { name: string, simVar: string }>} */
@@ -55,8 +59,10 @@
    * What the page shows of the approach: as told, with the minimums set in the
    * avionics, null for none, what is wrong with the CDI for it, "" for
    * nothing, warn on final, and past, whether the aircraft is on its final to
-   * a runway, past its final approach fix: see ApproachCheck.
-   * @typedef {Approach & { minimum: { name: string, ft: number } | null, cdi: string, warn: boolean, past: boolean }} ApproachShown
+   * a runway, past its final approach fix: see ApproachCheck. Of an ILS alone,
+   * see ilsShown, down is the rate it takes down its glidepath, at kt over the
+   * ground, null without one.
+   * @typedef {Approach & { minimum: { name: string, ft: number } | null, cdi: string, warn: boolean, past: boolean, down?: { kt: number, fpm: number } | null }} ApproachShown
    */
 
   /**
@@ -267,6 +273,66 @@
   }
 
   /**
+   * The ILSs of runways, an airport's in the sim, each with its runway's name
+   * and course, see runwaySides, and its frequency as the radios show it.
+   * @param {any[]} runways
+   */
+  function ilsSides(runways) {
+    return runwaySides(runways || [], planePosition())
+      .map(({ r, i, name, course }) => {
+        const ils = [r.primaryILSFrequency, r.secondaryILSFrequency][i];
+        const mhz = ils ? ils.freqMHz : 0;
+        const freq =
+          mhz >= NAV_MIN_MHZ && mhz < NAV_MAX_MHZ ? navText(mhz) : "";
+        return { name, course, ils, freq };
+      })
+      .filter((s) => s.freq !== "");
+  }
+
+  /**
+   * The ILS of side, see ilsSides, at airport, as the page shows it: as an
+   * approach of which nothing else is known, with the rate it takes now.
+   * @param {ReturnType<typeof ilsSides>[0]} side
+   * @param {string} airport
+   * @returns {ApproachShown}
+   */
+  function ilsShown({ name, ils, freq }, airport) {
+    const [deg, course] = [ils.glideslopeAngle, ils.localizerCourse];
+    const path = !!ils.hasGlideslope && deg >= ILS_DEG[0] && deg < ILS_DEG[1];
+    const kind = path ? "ILS" : "LOC";
+    const kt = Math.round(SimVar.GetSimVarValue("GROUND VELOCITY", "knots"));
+    const fpm = kt * FPM_PER_KT * Math.tan((deg * Math.PI) / 180);
+    const called = ils.icaoStruct || ils.icao ? ident(ils) : "";
+    return {
+      needs: "n",
+      phase: "",
+      at: planePosition(),
+      kind,
+      freq,
+      ident: /^[A-Z0-9]{1,8}$/.test(called) ? called : "",
+      course:
+        course >= 0 && course <= 360
+          ? String(Math.round(course) % 360 || 360).padStart(3, "0")
+          : "",
+      path: path ? deg.toFixed(1) : "",
+      climbFt: 0,
+      points: [],
+      hold: null,
+      airport,
+      runway: name,
+      name: kind + " " + name,
+      minimum: null,
+      cdi: "",
+      warn: false,
+      past: false,
+      down:
+        path && kt >= MIN_LIVE_KT
+          ? { kt, fpm: Math.round(fpm / 10) * 10 }
+          : null,
+    };
+  }
+
+  /**
    * The frequency of a's station to tap, see freqButton, none without one.
    * @param {ApproachShown} a
    * @returns {Freq[]}
@@ -403,14 +469,26 @@
     if (a.path) {
       figures.push({ label: "Glidepath", value: a.path + "°" });
     }
-    figures.push(
-      a.minimum
-        ? { label: a.minimum.name, value: altText(a.minimum.ft, false) + " ft" }
-        : {
-            label: "Minimums",
-            value: '<span class="sdc-dim">Not set</span>',
-          },
-    );
+    if (a.down) {
+      figures.push({
+        label: "At " + a.down.kt + " kt",
+        value: thousands(a.down.fpm) + " ft/min",
+      });
+    }
+    // Nobody knows the minimums of an ILS alone.
+    if (a.down === undefined) {
+      figures.push(
+        a.minimum
+          ? {
+              label: a.minimum.name,
+              value: altText(a.minimum.ft, false) + " ft",
+            }
+          : {
+              label: "Minimums",
+              value: '<span class="sdc-dim">Not set</span>',
+            },
+      );
+    }
     return (
       '<div class="sdc-abreast"><div class="sdc-grow sdc-title sdc-approach">' +
       '<span class="sdc-kind">' +

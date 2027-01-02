@@ -70,6 +70,18 @@
   const ASKEW_DEG = 16;
   const PATH_LIKE_DEG = 0.2;
   const COURSE_LIKE_DEG = 0.6;
+  // The speed on final is the mean from PATH_TO_M down to SPEED_TO_M over the
+  // threshold, from where the handbook's distance counts, with the flaps down
+  // by FLAPS_DOWN of their way. It costs a star more than SPEED_OFF_KT off the
+  // handbook's, two more than SPEED_SLOW_KT slower or SPEED_FAST_KT faster.
+  // Faster by half of the headwind, up to SPEED_WIND_KT, is as it should be:
+  // handbooks ask for more in a strong wind, without a figure. Design values.
+  const SPEED_TO_M = 50 * M_PER_FT;
+  const FLAPS_DOWN = 0.99;
+  const SPEED_OFF_KT = 5;
+  const SPEED_SLOW_KT = 10;
+  const SPEED_FAST_KT = 15;
+  const SPEED_WIND_KT = 10;
   // How often the navigation has to be there while on final, and how many
   // points of the way are drawn at most.
   const HEARD = 0.9;
@@ -84,11 +96,12 @@
 
   /**
    * The aircraft on its way in: sec when, see Look, where, ft its altitude,
-   * true, kt and track over the ground; navs what the NAV radios receive, on
+   * true, kt and track over the ground, kias its airspeed indicated and flaps
+   * how far their handle is down, 0 to 1; navs what the NAV radios receive, on
    * the one the CDI is on, 0 for GPS, null where not known; next the GPS's next
    * point, xtk and up how far it says the aircraft is off its track and its
    * glidepath, in metres, up null without one, and deg that one's angle.
-   * @typedef {{ sec: number, lat: number, lon: number, ft: number, kt: number, track: number, navs: NavSeen[], on: number | null, next: string, xtk: number, up: number | null, deg: number }} WayLook
+   * @typedef {{ sec: number, lat: number, lon: number, ft: number, kt: number, track: number, kias: number, flaps: number, navs: NavSeen[], on: number | null, next: string, xtk: number, up: number | null, deg: number }} WayLook
    */
 
   /**
@@ -182,8 +195,9 @@
     /**
      * The aircraft as it is. UNCONFIRMED in the sim: which way the needles count
      * and that they are in degrees, and metres of the GPS's, so needleWay
-     * believes none that draws no way to the runway; and that add-on avionics,
-     * e.g. TDS's, tune the sim's NAV radios and tell its GPS their next point.
+     * believes none that draws no way to the runway; that add-on avionics, e.g.
+     * TDS's, tune the sim's NAV radios and tell its GPS their next point; and
+     * that the flaps' handle is at all of its way with those for the landing.
      * @param {number} sec
      * @param {string} next
      * @returns {WayLook}
@@ -200,6 +214,8 @@
         ft: num("PLANE ALTITUDE", "feet"),
         kt: num("GROUND VELOCITY", "knots"),
         track: num("GPS GROUND TRUE TRACK", "degrees"),
+        kias: num("AIRSPEED INDICATED", "knots"),
+        flaps: num("FLAPS HANDLE PERCENT", "percent over 100"),
         navs: [1, 2].map((n) => {
           const said = (
             /** @type {string} */ has,
@@ -232,9 +248,11 @@
 
     /**
      * The way in to a touchdown now, none where its end wasn't seen, e.g. by a
-     * page asleep, and how high the ground is there.
+     * page asleep, how high the ground is there, and head, the wind from ahead
+     * there, null for not known.
+     * @param {number | null} [head]
      */
-    taken() {
+    taken(head = null) {
       const { read } = this;
       const last = this.looks[this.looks.length - 1];
       const seen = last && this.sec - this.stood - last.sec <= WAY_GAP_S;
@@ -242,7 +260,7 @@
       const ground =
         Number(read("PLANE ALTITUDE", "feet")) -
         Number(read("PLANE ALT ABOVE GROUND", "feet"));
-      return { looks: looks.slice(), ground };
+      return { looks: looks.slice(), ground, head };
     }
   }
 
@@ -1056,6 +1074,61 @@
   }
 
   /**
+   * The airspeed indicated at the end of way, whole, see SPEED_TO_M, and
+   * whether all of the flaps were down: null where it isn't known.
+   * @param {OnFinal[]} way
+   */
+  function finalSpeed(way) {
+    const last = way.filter((p) => p.h <= PATH_TO_M && p.h >= SPEED_TO_M);
+    const sum = last.reduce((all, p) => all + p.look.kias, 0);
+    return sum > 0
+      ? {
+          kias: Math.round(sum / last.length),
+          down: last.every((p) => p.look.flaps >= FLAPS_DOWN),
+        }
+      : null;
+  }
+
+  /**
+   * flown with its speed, null for not known, told, and judged by book, the
+   * handbook's, null for none, with head kt of wind from ahead: with other
+   * flaps than that has there is nothing to judge it by.
+   * @param {Approached} flown
+   * @param {ReturnType<typeof finalSpeed>} speed
+   * @param {DistancesFinal | null} book
+   * @param {number | null} head
+   * @returns {Approached}
+   */
+  function withSpeed(flown, speed, book, head) {
+    if (!speed) {
+      return flown;
+    }
+    const { kias, down } = speed;
+    const more = flown.more.concat("final " + kias + " KIAS");
+    if (!book || !down) {
+      return Object.assign({}, flown, { more });
+    }
+    const slow = book.fromKt - kias;
+    const fast = kias - book.toKt;
+    const wind = Math.min(
+      Math.max(0, Math.round((head || 0) / 2)),
+      SPEED_WIND_KT,
+    );
+    const less =
+      slow > SPEED_SLOW_KT || fast - wind > SPEED_FAST_KT
+        ? 2
+        : slow > SPEED_OFF_KT || fast - wind > SPEED_OFF_KT
+          ? 1
+          : 0;
+    const how = slow > 0 ? slow + " kt slow" : fast + " kt fast";
+    return Object.assign({}, flown, {
+      stars: Math.max(1, flown.stars - less),
+      text: flown.text + (less > 0 ? ", " + how : ""),
+      more: more.concat("handbook " + rangeText(book)),
+    });
+  }
+
+  /**
    * flown for its drawing, and on to the touchdown by way, see Approached: at
    * most DRAWN_MAX points of it.
    * @param {OnFinal[]} flown
@@ -1073,15 +1146,16 @@
    * How the approach taken to the touchdown at spot, on one of runways, went,
    * null where it isn't told: on water, or of a helicopter, see Spot.zoned, or a
    * glider, whose finals are steep by its spoilers. Logs what was found, once a
-   * landing.
+   * landing. book is the handbook's speed for it, null for none.
    * @param {(name: string, unit: string) => any} read
    * @param {ReturnType<WayIn["taken"]>} taken
    * @param {any[]} runways
    * @param {Spot} spot
    * @param {{ lat: number, lon: number }} at
+   * @param {DistancesFinal | null} [book]
    * @returns {Approached | null}
    */
-  function approachTo(read, taken, runways, spot, at) {
+  function approachTo(read, taken, runways, spot, at, book = null) {
     // The one runwayAt found: of twins by a name the one it is on.
     const [side] = runwaySides(runways, at)
       .filter((s) => s.name === spot.end.name)
@@ -1096,8 +1170,10 @@
     const way = finalOf(taken, side, spot);
     /** @type {string[]} */
     const found = [];
-    const flown =
+    const by =
       way.length > 0 ? approachFlown(way, side, spot.end, found) : null;
+    const speed = finalSpeed(way);
+    const flown = by && withSpeed(by, speed, book, taken.head);
     const text =
       "approach to RWY " +
       spot.end.name +
@@ -1112,7 +1188,10 @@
       "; " +
       found.concat("").join("; ") +
       (flown
-        ? flown.stars + " stars: " + [flown.text].concat(flown.more).join(", ")
+        ? flown.stars +
+          " stars: " +
+          [flown.text].concat(flown.more).join(", ") +
+          (speed && !speed.down ? ", not all of the flaps" : "")
         : "not judged");
     console.log("[SkyDemonConnect] " + text);
     keepNotes([text], false);

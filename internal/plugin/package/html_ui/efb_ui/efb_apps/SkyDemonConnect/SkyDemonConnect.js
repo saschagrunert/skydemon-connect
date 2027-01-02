@@ -18558,6 +18558,10 @@
   const FINAL_FIX_NM = 2;
   const WENT_AROUND_FT = 300;
   const WRONG_LOOKS = 3;
+  // What a glidepath of an ILS may be, in degrees, as the route plugin has it,
+  // and a knot in ft a minute.
+  const ILS_DEG = [2, 10];
+  const FPM_PER_KT = METERS_PER_NM / METERS_PER_FT / 60;
   // The framework's MinimumsMode, by what the page calls it, and the SimVar of
   // each, in ft.
   /** @type {Record<number, { name: string, simVar: string }>} */
@@ -18587,8 +18591,10 @@
    * What the page shows of the approach: as told, with the minimums set in the
    * avionics, null for none, what is wrong with the CDI for it, "" for
    * nothing, warn on final, and past, whether the aircraft is on its final to
-   * a runway, past its final approach fix: see ApproachCheck.
-   * @typedef {Approach & { minimum: { name: string, ft: number } | null, cdi: string, warn: boolean, past: boolean }} ApproachShown
+   * a runway, past its final approach fix: see ApproachCheck. Of an ILS alone,
+   * see ilsShown, down is the rate it takes down its glidepath, at kt over the
+   * ground, null without one.
+   * @typedef {Approach & { minimum: { name: string, ft: number } | null, cdi: string, warn: boolean, past: boolean, down?: { kt: number, fpm: number } | null }} ApproachShown
    */
 
   /**
@@ -18799,6 +18805,66 @@
   }
 
   /**
+   * The ILSs of runways, an airport's in the sim, each with its runway's name
+   * and course, see runwaySides, and its frequency as the radios show it.
+   * @param {any[]} runways
+   */
+  function ilsSides(runways) {
+    return runwaySides(runways || [], planePosition())
+      .map(({ r, i, name, course }) => {
+        const ils = [r.primaryILSFrequency, r.secondaryILSFrequency][i];
+        const mhz = ils ? ils.freqMHz : 0;
+        const freq =
+          mhz >= NAV_MIN_MHZ && mhz < NAV_MAX_MHZ ? navText(mhz) : "";
+        return { name, course, ils, freq };
+      })
+      .filter((s) => s.freq !== "");
+  }
+
+  /**
+   * The ILS of side, see ilsSides, at airport, as the page shows it: as an
+   * approach of which nothing else is known, with the rate it takes now.
+   * @param {ReturnType<typeof ilsSides>[0]} side
+   * @param {string} airport
+   * @returns {ApproachShown}
+   */
+  function ilsShown({ name, ils, freq }, airport) {
+    const [deg, course] = [ils.glideslopeAngle, ils.localizerCourse];
+    const path = !!ils.hasGlideslope && deg >= ILS_DEG[0] && deg < ILS_DEG[1];
+    const kind = path ? "ILS" : "LOC";
+    const kt = Math.round(SimVar.GetSimVarValue("GROUND VELOCITY", "knots"));
+    const fpm = kt * FPM_PER_KT * Math.tan((deg * Math.PI) / 180);
+    const called = ils.icaoStruct || ils.icao ? ident(ils) : "";
+    return {
+      needs: "n",
+      phase: "",
+      at: planePosition(),
+      kind,
+      freq,
+      ident: /^[A-Z0-9]{1,8}$/.test(called) ? called : "",
+      course:
+        course >= 0 && course <= 360
+          ? String(Math.round(course) % 360 || 360).padStart(3, "0")
+          : "",
+      path: path ? deg.toFixed(1) : "",
+      climbFt: 0,
+      points: [],
+      hold: null,
+      airport,
+      runway: name,
+      name: kind + " " + name,
+      minimum: null,
+      cdi: "",
+      warn: false,
+      past: false,
+      down:
+        path && kt >= MIN_LIVE_KT
+          ? { kt, fpm: Math.round(fpm / 10) * 10 }
+          : null,
+    };
+  }
+
+  /**
    * The frequency of a's station to tap, see freqButton, none without one.
    * @param {ApproachShown} a
    * @returns {Freq[]}
@@ -18935,14 +19001,26 @@
     if (a.path) {
       figures.push({ label: "Glidepath", value: a.path + "°" });
     }
-    figures.push(
-      a.minimum
-        ? { label: a.minimum.name, value: altText(a.minimum.ft, false) + " ft" }
-        : {
-            label: "Minimums",
-            value: '<span class="sdc-dim">Not set</span>',
-          },
-    );
+    if (a.down) {
+      figures.push({
+        label: "At " + a.down.kt + " kt",
+        value: thousands(a.down.fpm) + " ft/min",
+      });
+    }
+    // Nobody knows the minimums of an ILS alone.
+    if (a.down === undefined) {
+      figures.push(
+        a.minimum
+          ? {
+              label: a.minimum.name,
+              value: altText(a.minimum.ft, false) + " ft",
+            }
+          : {
+              label: "Minimums",
+              value: '<span class="sdc-dim">Not set</span>',
+            },
+      );
+    }
     return (
       '<div class="sdc-abreast"><div class="sdc-grow sdc-title sdc-approach">' +
       '<span class="sdc-kind">' +
@@ -22741,6 +22819,13 @@
    */
 
   /**
+   * What is needed to land on a runway a route may end with: end, for its
+   * drawing, of the airport by its ident, and final, the handbook's speed for
+   * it, null for none: see FieldLooks.landings.
+   * @typedef {Pick<Spot, "airport" | "end"> & { final: DistancesFinal | null }} LandingNeeds
+   */
+
+  /**
    * The sim's note of the last touchdown: fps its rate, in feet a second,
    * as the sim has it, lat and lon its place, spot where that was on a
    * runway, null as long as that isn't known, n how many came since the
@@ -22817,7 +22902,7 @@
    * later touch, by which the approach is judged.
    * @param {(name: string, unit: string) => any} read
    * @param {(at: { lat: number, lon: number }) => Promise<any>} airport
-   * @param {Pick<Spot, "airport" | "end">[]} needed
+   * @param {LandingNeeds[]} needed
    * @param {TouchdownNote} note
    * @param {TouchdownNote} was
    * @param {ReturnType<WayIn["taken"]> | null} [taken]
@@ -22847,7 +22932,9 @@
           );
           spot.end = same ? same.end : spot.end;
           if (taken) {
-            spot.flown = approachTo(read, taken, fac.runways, spot, note);
+            const book = same ? same.final : null;
+            const { runways } = fac;
+            spot.flown = approachTo(read, taken, runways, spot, note, book);
           }
         }
         note.spot = spot;
@@ -23268,6 +23355,18 @@
   const ASKEW_DEG = 16;
   const PATH_LIKE_DEG = 0.2;
   const COURSE_LIKE_DEG = 0.6;
+  // The speed on final is the mean from PATH_TO_M down to SPEED_TO_M over the
+  // threshold, from where the handbook's distance counts, with the flaps down
+  // by FLAPS_DOWN of their way. It costs a star more than SPEED_OFF_KT off the
+  // handbook's, two more than SPEED_SLOW_KT slower or SPEED_FAST_KT faster.
+  // Faster by half of the headwind, up to SPEED_WIND_KT, is as it should be:
+  // handbooks ask for more in a strong wind, without a figure. Design values.
+  const SPEED_TO_M = 50 * M_PER_FT;
+  const FLAPS_DOWN = 0.99;
+  const SPEED_OFF_KT = 5;
+  const SPEED_SLOW_KT = 10;
+  const SPEED_FAST_KT = 15;
+  const SPEED_WIND_KT = 10;
   // How often the navigation has to be there while on final, and how many
   // points of the way are drawn at most.
   const HEARD = 0.9;
@@ -23282,11 +23381,12 @@
 
   /**
    * The aircraft on its way in: sec when, see Look, where, ft its altitude,
-   * true, kt and track over the ground; navs what the NAV radios receive, on
+   * true, kt and track over the ground, kias its airspeed indicated and flaps
+   * how far their handle is down, 0 to 1; navs what the NAV radios receive, on
    * the one the CDI is on, 0 for GPS, null where not known; next the GPS's next
    * point, xtk and up how far it says the aircraft is off its track and its
    * glidepath, in metres, up null without one, and deg that one's angle.
-   * @typedef {{ sec: number, lat: number, lon: number, ft: number, kt: number, track: number, navs: NavSeen[], on: number | null, next: string, xtk: number, up: number | null, deg: number }} WayLook
+   * @typedef {{ sec: number, lat: number, lon: number, ft: number, kt: number, track: number, kias: number, flaps: number, navs: NavSeen[], on: number | null, next: string, xtk: number, up: number | null, deg: number }} WayLook
    */
 
   /**
@@ -23380,8 +23480,9 @@
     /**
      * The aircraft as it is. UNCONFIRMED in the sim: which way the needles count
      * and that they are in degrees, and metres of the GPS's, so needleWay
-     * believes none that draws no way to the runway; and that add-on avionics,
-     * e.g. TDS's, tune the sim's NAV radios and tell its GPS their next point.
+     * believes none that draws no way to the runway; that add-on avionics, e.g.
+     * TDS's, tune the sim's NAV radios and tell its GPS their next point; and
+     * that the flaps' handle is at all of its way with those for the landing.
      * @param {number} sec
      * @param {string} next
      * @returns {WayLook}
@@ -23398,6 +23499,8 @@
         ft: num("PLANE ALTITUDE", "feet"),
         kt: num("GROUND VELOCITY", "knots"),
         track: num("GPS GROUND TRUE TRACK", "degrees"),
+        kias: num("AIRSPEED INDICATED", "knots"),
+        flaps: num("FLAPS HANDLE PERCENT", "percent over 100"),
         navs: [1, 2].map((n) => {
           const said = (
             /** @type {string} */ has,
@@ -23430,9 +23533,11 @@
 
     /**
      * The way in to a touchdown now, none where its end wasn't seen, e.g. by a
-     * page asleep, and how high the ground is there.
+     * page asleep, how high the ground is there, and head, the wind from ahead
+     * there, null for not known.
+     * @param {number | null} [head]
      */
-    taken() {
+    taken(head = null) {
       const { read } = this;
       const last = this.looks[this.looks.length - 1];
       const seen = last && this.sec - this.stood - last.sec <= WAY_GAP_S;
@@ -23440,7 +23545,7 @@
       const ground =
         Number(read("PLANE ALTITUDE", "feet")) -
         Number(read("PLANE ALT ABOVE GROUND", "feet"));
-      return { looks: looks.slice(), ground };
+      return { looks: looks.slice(), ground, head };
     }
   }
 
@@ -24254,6 +24359,61 @@
   }
 
   /**
+   * The airspeed indicated at the end of way, whole, see SPEED_TO_M, and
+   * whether all of the flaps were down: null where it isn't known.
+   * @param {OnFinal[]} way
+   */
+  function finalSpeed(way) {
+    const last = way.filter((p) => p.h <= PATH_TO_M && p.h >= SPEED_TO_M);
+    const sum = last.reduce((all, p) => all + p.look.kias, 0);
+    return sum > 0
+      ? {
+          kias: Math.round(sum / last.length),
+          down: last.every((p) => p.look.flaps >= FLAPS_DOWN),
+        }
+      : null;
+  }
+
+  /**
+   * flown with its speed, null for not known, told, and judged by book, the
+   * handbook's, null for none, with head kt of wind from ahead: with other
+   * flaps than that has there is nothing to judge it by.
+   * @param {Approached} flown
+   * @param {ReturnType<typeof finalSpeed>} speed
+   * @param {DistancesFinal | null} book
+   * @param {number | null} head
+   * @returns {Approached}
+   */
+  function withSpeed(flown, speed, book, head) {
+    if (!speed) {
+      return flown;
+    }
+    const { kias, down } = speed;
+    const more = flown.more.concat("final " + kias + " KIAS");
+    if (!book || !down) {
+      return Object.assign({}, flown, { more });
+    }
+    const slow = book.fromKt - kias;
+    const fast = kias - book.toKt;
+    const wind = Math.min(
+      Math.max(0, Math.round((head || 0) / 2)),
+      SPEED_WIND_KT,
+    );
+    const less =
+      slow > SPEED_SLOW_KT || fast - wind > SPEED_FAST_KT
+        ? 2
+        : slow > SPEED_OFF_KT || fast - wind > SPEED_OFF_KT
+          ? 1
+          : 0;
+    const how = slow > 0 ? slow + " kt slow" : fast + " kt fast";
+    return Object.assign({}, flown, {
+      stars: Math.max(1, flown.stars - less),
+      text: flown.text + (less > 0 ? ", " + how : ""),
+      more: more.concat("handbook " + rangeText(book)),
+    });
+  }
+
+  /**
    * flown for its drawing, and on to the touchdown by way, see Approached: at
    * most DRAWN_MAX points of it.
    * @param {OnFinal[]} flown
@@ -24271,15 +24431,16 @@
    * How the approach taken to the touchdown at spot, on one of runways, went,
    * null where it isn't told: on water, or of a helicopter, see Spot.zoned, or a
    * glider, whose finals are steep by its spoilers. Logs what was found, once a
-   * landing.
+   * landing. book is the handbook's speed for it, null for none.
    * @param {(name: string, unit: string) => any} read
    * @param {ReturnType<WayIn["taken"]>} taken
    * @param {any[]} runways
    * @param {Spot} spot
    * @param {{ lat: number, lon: number }} at
+   * @param {DistancesFinal | null} [book]
    * @returns {Approached | null}
    */
-  function approachTo(read, taken, runways, spot, at) {
+  function approachTo(read, taken, runways, spot, at, book = null) {
     // The one runwayAt found: of twins by a name the one it is on.
     const [side] = runwaySides(runways, at)
       .filter((s) => s.name === spot.end.name)
@@ -24294,8 +24455,10 @@
     const way = finalOf(taken, side, spot);
     /** @type {string[]} */
     const found = [];
-    const flown =
+    const by =
       way.length > 0 ? approachFlown(way, side, spot.end, found) : null;
+    const speed = finalSpeed(way);
+    const flown = by && withSpeed(by, speed, book, taken.head);
     const text =
       "approach to RWY " +
       spot.end.name +
@@ -24310,7 +24473,10 @@
       "; " +
       found.concat("").join("; ") +
       (flown
-        ? flown.stars + " stars: " + [flown.text].concat(flown.more).join(", ")
+        ? flown.stars +
+          " stars: " +
+          [flown.text].concat(flown.more).join(", ") +
+          (speed && !speed.down ? ", not all of the flaps" : "")
         : "not judged");
     console.log("[SkyDemonConnect] " + text);
     keepNotes([text], false);
@@ -24768,6 +24934,15 @@
   }
 
   /**
+   * A handbook's speeds, from its slowest to its fastest, e.g. "59" and
+   * "50\u201360".
+   * @param {{ fromKt: number, toKt: number }} book
+   */
+  function rangeText({ fromKt, toKt }) {
+    return fromKt + (toKt > fromKt ? "\u2013" + toKt : "");
+  }
+
+  /**
    * speeds as the page has them, and the handbook's, book, null for none.
    * @param {TakeoffSpeeds} speeds
    * @param {DistancesRotate | null} book
@@ -24781,8 +24956,7 @@
         ? ["off at " + off + " KIAS"]
         : ["rotated at " + rotated + " KIAS", "off at " + off];
     if (book) {
-      const to = book.toKt > book.fromKt ? "\u2013" + book.toKt : "";
-      notes.push("handbook " + book.fromKt + to);
+      notes.push("handbook " + rangeText(book));
     }
     return notes;
   }
@@ -24950,7 +25124,7 @@
     /**
      * @param {(name: string, unit: string) => any} read
      * @param {(at: { lat: number, lon: number }) => Promise<any>} [airport]
-     * @param {() => Pick<Spot, "airport" | "end">[]} [needed]
+     * @param {() => LandingNeeds[]} [needed]
      * @param {() => Leaving} [leaving]
      */
     constructor(
@@ -25608,7 +25782,8 @@
       this.notedAt = now.sec;
       const needed = this.needed();
       const { notes } = this.landings[this.landings.length - 1];
-      const taken = notes.length === 0 ? this.wayIn.taken() : null;
+      const taken =
+        notes.length === 0 ? this.wayIn.taken(this.runwayWind().head) : null;
       findSpot(this.read, this.airport, needed, note, was, taken).then(() => {
         const flown = this.flown.get();
         if (flown && note.spot) {
@@ -28819,11 +28994,18 @@
   /**
    * A field as the page shows it: what it was asked with, why its state is
    * that, a Fallen's, "picked" or "", whose METAR counted, "" for its own,
-   * nearby, its wind is the one at the aircraft, see FieldLooks.windNear, and
-   * the answer. Its state is "" for ice. loaded: the runway planned is
-   * that of the approach loaded in the avionics, and against says that it is
-   * against the wind, "" where not, see againstWind.
-   * @typedef {{ name: string, op: string, state: string, why: string, lessM: number, note: string, nearby: boolean, loaded: boolean, against: string, sums: DistancesSums }} FieldRow
+   * nearby, its wind is the one at the aircraft, see FieldLooks.windNear, the
+   * answer, and speed the handbook's, see speedAt. Its state is "" for ice.
+   * loaded: the runway planned is that of the approach loaded in the avionics,
+   * and against says that it is against the wind, "" where not, see
+   * againstWind.
+   * @typedef {{ name: string, op: string, state: string, why: string, lessM: number, note: string, nearby: boolean, loaded: boolean, against: string, sums: DistancesSums, speed: FieldSpeed | null }} FieldRow
+   */
+
+  /**
+   * A handbook's speed at a field, kt in KIAS, e.g. "50\u201360", to do what,
+   * "rotate" or "final", with the flaps as setting says, e.g. "flaps T/O".
+   * @typedef {{ setting: string, what: string, kt: string }} FieldSpeed
    */
 
   /**
@@ -29130,6 +29312,37 @@
   }
 
   /**
+   * The handbook's speed on final that answer has for the field of name, null
+   * for none, and for a takeoff. An older SkyDemonConnect tells none.
+   * @param {DistancesAnswer} answer
+   * @param {typeof FIELD_PLACES[number]} name
+   */
+  function finalAt(answer, name) {
+    return (name !== "from" && answer.finals && answer.finals[name]) || null;
+  }
+
+  /**
+   * The handbook's speed that answer has for the field of name, for the page:
+   * with the flaps its distance is with. null for none.
+   * @param {DistancesAnswer} answer
+   * @param {typeof FIELD_PLACES[number]} name
+   * @returns {FieldSpeed | null}
+   */
+  function speedAt(answer, name) {
+    const takes = name === "from";
+    const book = takes
+      ? (answer.rotates || []).find((r) => !!r.setting)
+      : finalAt(answer, name);
+    return book
+      ? {
+          setting: book.setting,
+          what: takes ? "rotate" : "final",
+          kt: rangeText(book),
+        }
+      : null;
+  }
+
+  /**
    * Gathers what is known of the route's fields, of the air there and of
    * the aircraft's mass, and asks SkyDemonConnect what the aircraft needs
    * there to take off and to land, again as that changes: for the page, in
@@ -29227,7 +29440,7 @@
       this.key = "";
       /** @type {number} */
       this.lost = 0;
-      /** @type {{ rows: (Omit<FieldRow, "sums" | "loaded"> | null)[], answer: DistancesAnswer } | null} */
+      /** @type {{ rows: (Omit<FieldRow, "sums" | "loaded" | "speed"> | null)[], answer: DistancesAnswer } | null} */
       this.told = null;
     }
 
@@ -29878,7 +30091,7 @@
      * What a landing on each runway of the destination and of the alternate
      * needs, as told last, for the flight's summary: see findSpot. None of an
      * answer too old, as in now.
-     * @returns {Pick<Spot, "airport" | "end">[]}
+     * @returns {LandingNeeds[]}
      */
     landings() {
       return this.needs([1, 2]);
@@ -29902,17 +30115,64 @@
      * @param {number[]} places
      */
     needs(places) {
-      /** @type {Pick<Spot, "airport" | "end">[]} */
+      /** @type {LandingNeeds[]} */
       const out = [];
       for (const i of this.lost < FIELDS_LOST ? places : []) {
         const p = this.places[i];
-        const sums = this.told && this.told.answer[FIELD_PLACES[i]];
-        if (p && sums) {
+        const answer = this.told && this.told.answer;
+        const sums = answer && answer[FIELD_PLACES[i]];
+        if (p && answer && sums) {
           const airport = ident(p.fac);
-          sums.ends.forEach((e) => out.push({ airport, end: drawnEnd(e) }));
+          const final = finalAt(answer, FIELD_PLACES[i]);
+          sums.ends.forEach((e) =>
+            out.push({ airport, end: drawnEnd(e), final }),
+          );
         }
       }
       return out;
+    }
+
+    /**
+     * The ILS the page shows as the aircraft arrives, for avionics that tell of
+     * no approach, e.g. TDS's: of a field of near that which a NAV radio is on,
+     * active or on standby, of several with the frequency the one of the runway
+     * shown, else the one most ahead; else, for an IFR route, that of the
+     * runway shown, to tune. null for none, and on the ground.
+     * @returns {ApproachShown | null}
+     */
+    ils() {
+      const places = this.d && !onGround() ? this.near() : [];
+      const { nav } = this.sender.radios.get() || { nav: [] };
+      const track = Number(
+        SimVar.GetSimVarValue("GPS GROUND TRUE TRACK", "degrees"),
+      );
+      const all = places.map((i) => {
+        const p = this.places[i];
+        const sums = this.told && this.told.answer[FIELD_PLACES[i]];
+        const shown = sums && sums.ends[0] ? sums.ends[0].name : "";
+        const sides = p ? ilsSides(p.fac.runways) : [];
+        return { p, shown, sides };
+      });
+      for (const { p, shown, sides } of all) {
+        const [on] = sides
+          .filter((s) => nav.some((has) => has.includes(s.freq)))
+          .sort(
+            (a, b) =>
+              Number(b.name === shown) - Number(a.name === shown) ||
+              degreesApart(a.course, track) - degreesApart(b.course, track),
+          );
+        if (p && on) {
+          return ilsShown(on, ident(p.fac));
+        }
+      }
+      const [first] = all;
+      const planned =
+        first && this.d && !this.d.route.vfr
+          ? first.sides.find((s) => s.name === first.shown)
+          : null;
+      return first && first.p && planned
+        ? ilsShown(planned, ident(first.p.fac))
+        : null;
     }
 
     /** Sets what the page shows, where it changed. */
@@ -29933,7 +30193,10 @@
           // Not of a runway told before the approach was.
           const loaded =
             !!b && b.loaded && !!end && end.name === b.field.planned;
-          return row && sums ? Object.assign({ sums, loaded }, row) : null;
+          const speed = speedAt(told.answer, name);
+          return row && sums
+            ? Object.assign({ sums, loaded, speed }, row)
+            : null;
         });
         const { name, registration } = d.route.aircraft || {};
         shown = {
@@ -30316,6 +30579,22 @@
     );
   }
 
+  /** speed as HTML, e.g. "Flaps T/O \u00b7 rotate 59 KIAS", "" for null. */
+  function speedHtml(/** @type {FieldSpeed | null} */ speed) {
+    return speed
+      ? '<div class="sdc-speed sdc-dim">' +
+          escapeHtml(speed.setting.replace(/^./, (c) => c.toUpperCase())) +
+          " \u00b7 " +
+          speed.what +
+          NBSP +
+          '<span class="sdc-value">' +
+          escapeHtml(speed.kt) +
+          "</span>" +
+          NBSP +
+          "KIAS</div>"
+      : "";
+  }
+
   /** html as a hint, "" for none. */
   function hintHtml(/** @type {string} */ html) {
     return html && '<div class="sdc-hint">' + html + "</div>";
@@ -30532,9 +30811,9 @@
    * runway's slope where it is known and there is room, see STYLE, the runway
    * drawn, and what is needed of it, all of it to tap for fieldMoreHtml, open
    * whether that shows; brief, that line alone, until opened, and inFlight,
-   * below the drawing the wind alone until then. room is that of the drawing,
-   * null where the engine draws none, and metar what is below the line, as
-   * HTML, "" for nothing.
+   * below the drawing the wind and the handbook's speed alone until then. room
+   * is that of the drawing, null where the engine draws none, and metar what is
+   * below the line, as HTML, "" for nothing.
    * @param {FieldRow} row
    * @param {number} at
    * @param {boolean} open
@@ -30573,6 +30852,7 @@
       .concat((!inFlight || open ? sums.assumed : null) || [])
       .join("; ");
     const wind = windOnHtml(end, room);
+    const speed = inFlight || open ? speedHtml(row.speed) : "";
     return (
       '<div class="sdc-field"><div ' +
       FIELD_ROW_ATTR +
@@ -30590,8 +30870,9 @@
             ? drawingHtml(runwayOf(end, lands, room))
             : runwayHtml(end, lands)) +
           (inFlight && !open && end.verdict !== "none"
-            ? wind && '<div class="sdc-sum">' + wind + "</div>"
-            : needsHtml(end, row.lessM, room)) +
+            ? wind + speed &&
+              '<div class="sdc-sum sdc-both">' + wind + speed + "</div>"
+            : needsHtml(end, row.lessM, room) + speed) +
           (row.against ? alertHtml("sdc-warn", escapeHtml(row.against)) : "") +
           hintHtml(assumed && sumsHtml(sentence(assumed)))) +
       "</div>" +
@@ -32801,14 +33082,17 @@
 
     /**
      * Has the page show the approach told, near it in the air, see
-     * approachNow. A failure stops nothing else.
+     * approachNow, else, with none told, the ILS, see FieldLooks.ils. A
+     * failure stops nothing else.
      * @param {string} told
      */
     lookAtApproach(told) {
       /** @type {ApproachShown | null} */
       let shown = null;
       try {
-        shown = approachNow(told, this.approachCheck);
+        shown =
+          approachNow(told, this.approachCheck) ||
+          (told === "" ? this.fieldLooks.ils() : null);
       } catch (e) {
         this.lookFailed(this.approachCheck, "the approach", e);
       }
@@ -44385,6 +44669,8 @@
 .skydemon-connect .sdc-rwy .sdc-number { left: 12px; line-height: 44px; font-weight: bold; text-shadow: 0 1px 3px black; }
 .skydemon-connect .sdc-sum { display: flex; align-items: baseline; }
 .skydemon-connect .sdc-sum .sdc-value { color: white; }
+.skydemon-connect .sdc-both { flex-wrap: wrap; justify-content: space-between; }
+.skydemon-connect .sdc-speed .sdc-value { color: white; }
 .skydemon-connect .sdc-sum .sdc-rest, .skydemon-connect .sdc-field .sdc-fold .sdc-rest { flex: none; margin-left: 16px; font-weight: bold; }
 .skydemon-connect .sdc-field .sdc-alert { margin-top: 4px; }
 .skydemon-connect .sdc-metar { margin-top: 6px; font-size: 0.8571em; }
@@ -44564,10 +44850,11 @@
 .skydemon-connect .sdc-pos { width: 100%; font-weight: normal; font-size: 0.8571em; }
 .skydemon-connect td:not(:first-child) > .sdc-pos { text-align: right; }
 .skydemon-connect .sdc-legs .sdc-more td { padding-top: 0; font-size: 0.8889em; }
-.skydemon-connect .sdc-freqs .sdc-button { flex: 0 1 auto; position: relative; color: white; }
+.skydemon-connect .sdc-freqs .sdc-button { flex: 0 1 auto; color: white; }
 .skydemon-connect .sdc-what { color: #c6ccd7; }
 .skydemon-connect .sdc-mhz { font-weight: bold; }
 .skydemon-connect .sdc-narrow .sdc-mhz, .skydemon-connect .sdc-wide .sdc-mhz { font-weight: normal; }
+.skydemon-connect .sdc-button.sdc-active-on, .skydemon-connect .sdc-button.sdc-standby-on { position: relative; }
 .skydemon-connect .sdc-button.sdc-active-on { border-color: #3fcf8e; }
 .skydemon-connect .sdc-button.sdc-standby-on { border-color: #55b4f2; }
 .skydemon-connect .sdc-radio { position: absolute; top: -14px; right: 10px; padding: 0 6px; border-radius: 6px; background: #22252b; font-size: 22px; line-height: 24px; }

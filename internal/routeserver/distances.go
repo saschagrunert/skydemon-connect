@@ -45,6 +45,14 @@ type DistancesAnswer struct {
 	// Rotates are the handbook's speeds to rotate at with From's mass, none
 	// without From.
 	Rotates []distances.Rotate `json:"rotates"`
+	Finals  DistancesFinals    `json:"finals"`
+}
+
+// DistancesFinals are the handbook's speeds on final with the mass of To and
+// of Alternate, nil without that field or such a speed.
+type DistancesFinals struct {
+	To        *distances.Final `json:"to"`
+	Alternate *distances.Final `json:"alternate"`
 }
 
 // OwnDistances keeps the pilot's own figures by aircraft, as SkyDemon names
@@ -172,6 +180,14 @@ func (s *Server) answerDistances(served *loaded, ask *DistancesAsk) *DistancesAn
 
 	if ask.From != nil {
 		answer.Rotates = figures.Rotates(ask.From.Kg)
+	}
+
+	if ask.To != nil {
+		answer.Finals.To = figures.Final(ask.To.Kg)
+	}
+
+	if ask.Alternate != nil {
+		answer.Finals.Alternate = figures.Final(ask.Alternate.Kg)
 	}
 
 	for _, place := range []struct {

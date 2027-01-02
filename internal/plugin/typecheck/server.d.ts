@@ -443,9 +443,24 @@ interface DistancesKnown {
 
 // distances.Rotate: the airspeeds indicated a handbook rotates at.
 interface DistancesRotate {
+  /** Without it, by an older SkyDemonConnect, as "". */
+  setting: string;
   flaps: boolean;
   fromKt: number;
   toKt: number;
+}
+
+// distances.Final: the airspeeds indicated a handbook flies on final.
+interface DistancesFinal {
+  setting: string;
+  fromKt: number;
+  toKt: number;
+}
+
+// routeserver.DistancesFinals: those of the landings asked for.
+interface DistancesFinals {
+  to: DistancesFinal | null;
+  alternate: DistancesFinal | null;
 }
 
 // routeserver.DistancesAnswer: /distances' answer.
@@ -456,4 +471,6 @@ interface DistancesAnswer {
   alternate: DistancesSums | null;
   /** Without them by an older SkyDemonConnect, as []. */
   rotates: DistancesRotate[];
+  /** Without them by an older SkyDemonConnect, as of null. */
+  finals: DistancesFinals;
 }

@@ -108,9 +108,18 @@ func TestDistances(t *testing.T) {
 	}
 
 	// Its speeds to rotate at come with the takeoff, for its weight.
-	if want := []distances.Rotate{{Flaps: true, FromKt: 58, ToKt: 58}}; !slices.Equal(
+	if want := []distances.Rotate{{
+		Setting: "flaps T/O", Flaps: true, FromKt: 58, ToKt: 58,
+	}}; !slices.Equal(
 		got.Rotates, want) {
 		t.Errorf("rotates %+v, not %+v", got.Rotates, want)
+	}
+
+	// And those on final with each landing.
+	if final := got.Finals.Alternate; final == nil ||
+		*final != (distances.Final{Setting: "flaps LDG", FromKt: 68, ToKt: 68}) ||
+		got.Finals.To != nil {
+		t.Errorf("finals %+v", got.Finals)
 	}
 
 	rec := postDistances(t, s, askJSON(id, `"alternate":`+fieldJSON("landing", 900)))

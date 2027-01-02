@@ -74,11 +74,18 @@
   /**
    * A field as the page shows it: what it was asked with, why its state is
    * that, a Fallen's, "picked" or "", whose METAR counted, "" for its own,
-   * nearby, its wind is the one at the aircraft, see FieldLooks.windNear, and
-   * the answer. Its state is "" for ice. loaded: the runway planned is
-   * that of the approach loaded in the avionics, and against says that it is
-   * against the wind, "" where not, see againstWind.
-   * @typedef {{ name: string, op: string, state: string, why: string, lessM: number, note: string, nearby: boolean, loaded: boolean, against: string, sums: DistancesSums }} FieldRow
+   * nearby, its wind is the one at the aircraft, see FieldLooks.windNear, the
+   * answer, and speed the handbook's, see speedAt. Its state is "" for ice.
+   * loaded: the runway planned is that of the approach loaded in the avionics,
+   * and against says that it is against the wind, "" where not, see
+   * againstWind.
+   * @typedef {{ name: string, op: string, state: string, why: string, lessM: number, note: string, nearby: boolean, loaded: boolean, against: string, sums: DistancesSums, speed: FieldSpeed | null }} FieldRow
+   */
+
+  /**
+   * A handbook's speed at a field, kt in KIAS, e.g. "50\u201360", to do what,
+   * "rotate" or "final", with the flaps as setting says, e.g. "flaps T/O".
+   * @typedef {{ setting: string, what: string, kt: string }} FieldSpeed
    */
 
   /**
@@ -385,6 +392,37 @@
   }
 
   /**
+   * The handbook's speed on final that answer has for the field of name, null
+   * for none, and for a takeoff. An older SkyDemonConnect tells none.
+   * @param {DistancesAnswer} answer
+   * @param {typeof FIELD_PLACES[number]} name
+   */
+  function finalAt(answer, name) {
+    return (name !== "from" && answer.finals && answer.finals[name]) || null;
+  }
+
+  /**
+   * The handbook's speed that answer has for the field of name, for the page:
+   * with the flaps its distance is with. null for none.
+   * @param {DistancesAnswer} answer
+   * @param {typeof FIELD_PLACES[number]} name
+   * @returns {FieldSpeed | null}
+   */
+  function speedAt(answer, name) {
+    const takes = name === "from";
+    const book = takes
+      ? (answer.rotates || []).find((r) => !!r.setting)
+      : finalAt(answer, name);
+    return book
+      ? {
+          setting: book.setting,
+          what: takes ? "rotate" : "final",
+          kt: rangeText(book),
+        }
+      : null;
+  }
+
+  /**
    * Gathers what is known of the route's fields, of the air there and of
    * the aircraft's mass, and asks SkyDemonConnect what the aircraft needs
    * there to take off and to land, again as that changes: for the page, in
@@ -482,7 +520,7 @@
       this.key = "";
       /** @type {number} */
       this.lost = 0;
-      /** @type {{ rows: (Omit<FieldRow, "sums" | "loaded"> | null)[], answer: DistancesAnswer } | null} */
+      /** @type {{ rows: (Omit<FieldRow, "sums" | "loaded" | "speed"> | null)[], answer: DistancesAnswer } | null} */
       this.told = null;
     }
 
@@ -1133,7 +1171,7 @@
      * What a landing on each runway of the destination and of the alternate
      * needs, as told last, for the flight's summary: see findSpot. None of an
      * answer too old, as in now.
-     * @returns {Pick<Spot, "airport" | "end">[]}
+     * @returns {LandingNeeds[]}
      */
     landings() {
       return this.needs([1, 2]);
@@ -1157,17 +1195,64 @@
      * @param {number[]} places
      */
     needs(places) {
-      /** @type {Pick<Spot, "airport" | "end">[]} */
+      /** @type {LandingNeeds[]} */
       const out = [];
       for (const i of this.lost < FIELDS_LOST ? places : []) {
         const p = this.places[i];
-        const sums = this.told && this.told.answer[FIELD_PLACES[i]];
-        if (p && sums) {
+        const answer = this.told && this.told.answer;
+        const sums = answer && answer[FIELD_PLACES[i]];
+        if (p && answer && sums) {
           const airport = ident(p.fac);
-          sums.ends.forEach((e) => out.push({ airport, end: drawnEnd(e) }));
+          const final = finalAt(answer, FIELD_PLACES[i]);
+          sums.ends.forEach((e) =>
+            out.push({ airport, end: drawnEnd(e), final }),
+          );
         }
       }
       return out;
+    }
+
+    /**
+     * The ILS the page shows as the aircraft arrives, for avionics that tell of
+     * no approach, e.g. TDS's: of a field of near that which a NAV radio is on,
+     * active or on standby, of several with the frequency the one of the runway
+     * shown, else the one most ahead; else, for an IFR route, that of the
+     * runway shown, to tune. null for none, and on the ground.
+     * @returns {ApproachShown | null}
+     */
+    ils() {
+      const places = this.d && !onGround() ? this.near() : [];
+      const { nav } = this.sender.radios.get() || { nav: [] };
+      const track = Number(
+        SimVar.GetSimVarValue("GPS GROUND TRUE TRACK", "degrees"),
+      );
+      const all = places.map((i) => {
+        const p = this.places[i];
+        const sums = this.told && this.told.answer[FIELD_PLACES[i]];
+        const shown = sums && sums.ends[0] ? sums.ends[0].name : "";
+        const sides = p ? ilsSides(p.fac.runways) : [];
+        return { p, shown, sides };
+      });
+      for (const { p, shown, sides } of all) {
+        const [on] = sides
+          .filter((s) => nav.some((has) => has.includes(s.freq)))
+          .sort(
+            (a, b) =>
+              Number(b.name === shown) - Number(a.name === shown) ||
+              degreesApart(a.course, track) - degreesApart(b.course, track),
+          );
+        if (p && on) {
+          return ilsShown(on, ident(p.fac));
+        }
+      }
+      const [first] = all;
+      const planned =
+        first && this.d && !this.d.route.vfr
+          ? first.sides.find((s) => s.name === first.shown)
+          : null;
+      return first && first.p && planned
+        ? ilsShown(planned, ident(first.p.fac))
+        : null;
     }
 
     /** Sets what the page shows, where it changed. */
@@ -1188,7 +1273,10 @@
           // Not of a runway told before the approach was.
           const loaded =
             !!b && b.loaded && !!end && end.name === b.field.planned;
-          return row && sums ? Object.assign({ sums, loaded }, row) : null;
+          const speed = speedAt(told.answer, name);
+          return row && sums
+            ? Object.assign({ sums, loaded, speed }, row)
+            : null;
         });
         const { name, registration } = d.route.aircraft || {};
         shown = {
@@ -1571,6 +1659,22 @@
     );
   }
 
+  /** speed as HTML, e.g. "Flaps T/O \u00b7 rotate 59 KIAS", "" for null. */
+  function speedHtml(/** @type {FieldSpeed | null} */ speed) {
+    return speed
+      ? '<div class="sdc-speed sdc-dim">' +
+          escapeHtml(speed.setting.replace(/^./, (c) => c.toUpperCase())) +
+          " \u00b7 " +
+          speed.what +
+          NBSP +
+          '<span class="sdc-value">' +
+          escapeHtml(speed.kt) +
+          "</span>" +
+          NBSP +
+          "KIAS</div>"
+      : "";
+  }
+
   /** html as a hint, "" for none. */
   function hintHtml(/** @type {string} */ html) {
     return html && '<div class="sdc-hint">' + html + "</div>";
@@ -1787,9 +1891,9 @@
    * runway's slope where it is known and there is room, see STYLE, the runway
    * drawn, and what is needed of it, all of it to tap for fieldMoreHtml, open
    * whether that shows; brief, that line alone, until opened, and inFlight,
-   * below the drawing the wind alone until then. room is that of the drawing,
-   * null where the engine draws none, and metar what is below the line, as
-   * HTML, "" for nothing.
+   * below the drawing the wind and the handbook's speed alone until then. room
+   * is that of the drawing, null where the engine draws none, and metar what is
+   * below the line, as HTML, "" for nothing.
    * @param {FieldRow} row
    * @param {number} at
    * @param {boolean} open
@@ -1828,6 +1932,7 @@
       .concat((!inFlight || open ? sums.assumed : null) || [])
       .join("; ");
     const wind = windOnHtml(end, room);
+    const speed = inFlight || open ? speedHtml(row.speed) : "";
     return (
       '<div class="sdc-field"><div ' +
       FIELD_ROW_ATTR +
@@ -1845,8 +1950,9 @@
             ? drawingHtml(runwayOf(end, lands, room))
             : runwayHtml(end, lands)) +
           (inFlight && !open && end.verdict !== "none"
-            ? wind && '<div class="sdc-sum">' + wind + "</div>"
-            : needsHtml(end, row.lessM, room)) +
+            ? wind + speed &&
+              '<div class="sdc-sum sdc-both">' + wind + speed + "</div>"
+            : needsHtml(end, row.lessM, room) + speed) +
           (row.against ? alertHtml("sdc-warn", escapeHtml(row.against)) : "") +
           hintHtml(assumed && sumsHtml(sentence(assumed)))) +
       "</div>" +

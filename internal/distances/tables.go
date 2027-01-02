@@ -52,6 +52,9 @@ type table struct {
 	// Rotates is at which speeds the nose wheel is lifted at takeoff, none
 	// where nobody looked them up in the handbook.
 	Rotates []rotates `json:"rotates"`
+	// Finals is at which speeds it is flown to the threshold, with the flaps as
+	// Landing has them, none as above.
+	Finals []speedsAt `json:"finals"`
 	// Examples are the handbook's worked ones, for the tests, and Corrected
 	// what isn't as it is printed.
 	Examples  []example `json:"examples"`

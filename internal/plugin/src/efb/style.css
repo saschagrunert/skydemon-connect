@@ -656,6 +656,15 @@
 .skydemon-connect .sdc-sum .sdc-value {
   color: white;
 }
+/* The wind and the handbook's speed, see speedHtml, each on its own line where
+   there is no room for both. */
+.skydemon-connect .sdc-both {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.skydemon-connect .sdc-speed .sdc-value {
+  color: white;
+}
 .skydemon-connect .sdc-sum .sdc-rest,
 .skydemon-connect .sdc-field .sdc-fold .sdc-rest {
   flex: none;
@@ -1551,7 +1560,6 @@
    about 530. */
 .skydemon-connect .sdc-freqs .sdc-button {
   flex: 0 1 auto;
-  position: relative;
   color: white;
 }
 /* What it is, quieter, and its number: bold where the row has room for that. */
@@ -1567,6 +1575,10 @@
 }
 /* The radio that has it, on the button's edge: green where it is active, blue
    on standby. */
+.skydemon-connect .sdc-button.sdc-active-on,
+.skydemon-connect .sdc-button.sdc-standby-on {
+  position: relative;
+}
 .skydemon-connect .sdc-button.sdc-active-on {
   border-color: var(--green);
 }

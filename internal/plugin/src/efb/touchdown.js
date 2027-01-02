@@ -13,6 +13,13 @@
    */
 
   /**
+   * What is needed to land on a runway a route may end with: end, for its
+   * drawing, of the airport by its ident, and final, the handbook's speed for
+   * it, null for none: see FieldLooks.landings.
+   * @typedef {Pick<Spot, "airport" | "end"> & { final: DistancesFinal | null }} LandingNeeds
+   */
+
+  /**
    * The sim's note of the last touchdown: fps its rate, in feet a second,
    * as the sim has it, lat and lon its place, spot where that was on a
    * runway, null as long as that isn't known, n how many came since the
@@ -89,7 +96,7 @@
    * later touch, by which the approach is judged.
    * @param {(name: string, unit: string) => any} read
    * @param {(at: { lat: number, lon: number }) => Promise<any>} airport
-   * @param {Pick<Spot, "airport" | "end">[]} needed
+   * @param {LandingNeeds[]} needed
    * @param {TouchdownNote} note
    * @param {TouchdownNote} was
    * @param {ReturnType<WayIn["taken"]> | null} [taken]
@@ -119,7 +126,9 @@
           );
           spot.end = same ? same.end : spot.end;
           if (taken) {
-            spot.flown = approachTo(read, taken, fac.runways, spot, note);
+            const book = same ? same.final : null;
+            const { runways } = fac;
+            spot.flown = approachTo(read, taken, runways, spot, note, book);
           }
         }
         note.spot = spot;

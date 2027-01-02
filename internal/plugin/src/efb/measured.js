@@ -161,7 +161,7 @@
     /**
      * @param {(name: string, unit: string) => any} read
      * @param {(at: { lat: number, lon: number }) => Promise<any>} [airport]
-     * @param {() => Pick<Spot, "airport" | "end">[]} [needed]
+     * @param {() => LandingNeeds[]} [needed]
      * @param {() => Leaving} [leaving]
      */
     constructor(
@@ -819,7 +819,8 @@
       this.notedAt = now.sec;
       const needed = this.needed();
       const { notes } = this.landings[this.landings.length - 1];
-      const taken = notes.length === 0 ? this.wayIn.taken() : null;
+      const taken =
+        notes.length === 0 ? this.wayIn.taken(this.runwayWind().head) : null;
       findSpot(this.read, this.airport, needed, note, was, taken).then(() => {
         const flown = this.flown.get();
         if (flown && note.spot) {

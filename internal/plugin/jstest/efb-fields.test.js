@@ -1890,3 +1890,171 @@ test("fields: the page Plan shows all of the route shown, Flight those that coun
   sender.details.set(null);
   assert.ok(has(planRight, importCard));
 });
+
+test("fields: the handbook's speed stands beside the wind on the page Flight, with its flaps, on Plan once opened", async () => {
+  const rotates = [
+    { setting: "", flaps: false, fromKt: 50, toKt: 60 },
+    { setting: "flaps 20", flaps: true, fromKt: 45, toKt: 60 },
+  ];
+  const to = { setting: "full flaps", fromKt: 72, toKt: 72 };
+  const t = looking({
+    answer: { ...ANSWER, rotates, finals: { to, alternate: null } },
+  });
+  await t.look();
+  const shown = t.looks.shown.get();
+  assert.deepEqual(plain(shown.rows.map((row) => row && row.speed)), [
+    { setting: "flaps 20", what: "rotate", kt: "45\u201360" },
+    { setting: "full flaps", what: "final", kt: "72" },
+    null,
+  ]);
+  const said = (at, open, inFlight) =>
+    t.scope
+      .fieldsHtml(shown, [at], open, null, inFlight)
+      .replace(/<[^>]*>/g, "")
+      .replace(/\u00a0/g, " ");
+  assert.match(
+    said(0, null, true),
+    /7 kt head · 10 leftFlaps 20 · rotate 45\u201360 KIAS/,
+  );
+  assert.match(said(1, null, true), /Full flaps · final 72 KIAS/);
+  assert.match(said(1, 1, true), /Full flaps · final 72 KIAS/);
+  assert.match(said(1, 1, false), /Full flaps · final 72 KIAS/);
+  assert.doesNotMatch(said(1, null, false), /KIAS/);
+  // For the flight's summary, each landing with its own.
+  assert.deepEqual(
+    plain(t.looks.landings()).map((l) => [l.airport, l.final]),
+    [
+      ["EDFE", to],
+      ["EDFE", to],
+    ],
+  );
+});
+
+test("fields: an older SkyDemonConnect tells no speeds to show", async () => {
+  const rotates = [{ flaps: true, fromKt: 45, toKt: 60 }];
+  const t = looking({ answer: { ...ANSWER, rotates } });
+  await t.look();
+  const { rows } = t.looks.shown.get();
+  assert.deepEqual(plain(rows.map((row) => row && row.speed)), [
+    null,
+    null,
+    null,
+  ]);
+  assert.equal(t.looks.landings()[0].final, null);
+});
+
+const ILS_26 = {
+  icao: "VEDEDFEIFSW ",
+  freqMHz: 110.3,
+  hasGlideslope: true,
+  glideslopeAngle: 3,
+  localizerCourse: 257.6,
+};
+
+/** In the air 5 NM from EDFE, flying west, its runway with ils26 and ils08. */
+async function arriving(ils26, ils08, more = {}) {
+  const [r] = EDFE.runways;
+  const ils = { primaryILSFrequency: ils08, secondaryILSFrequency: ils26 };
+  const fac = { ...EDFE, runways: [{ ...r, ...ils }] };
+  const { vfr = true, nav = [], ...values } = more;
+  const t = looking({
+    route: { ...ROUTE, vfr },
+    facs: [EDKB, fac],
+    times: { ...NO_TIMES, offBlocks: 1, takeoff: 2 },
+    values: {
+      "SIM ON GROUND": 0,
+      "PLANE LATITUDE": 49.97,
+      "PLANE LONGITUDE": 8.77,
+      "GPS GROUND TRUE TRACK": 264,
+      "GROUND VELOCITY": 119.6,
+      ...values,
+    },
+  });
+  t.sender.radios = { get: () => t.radios };
+  t.radios = { com: [], nav };
+  await t.look();
+  await t.look();
+  return t;
+}
+
+test("fields: the ILS a NAV radio is on shows as the aircraft arrives, with its rate down", async () => {
+  for (const nav of [
+    [["110.30", "113.00"]],
+    [
+      ["113.00", "114.00"],
+      ["", "110.30"],
+    ],
+  ]) {
+    const t = await arriving(ILS_26, { freqMHz: 0 }, { nav });
+    const shown = t.looks.ils();
+    assert.deepEqual(
+      [shown.name, shown.airport, shown.freq, shown.ident],
+      ["ILS 26", "EDFE", "110.30", "IFSW"],
+    );
+    assert.deepEqual([shown.course, shown.path], ["258", "3.0"]);
+    assert.deepEqual(plain(shown.down), { kt: 120, fpm: 640 });
+    // As the page has it: no minimums, which nobody knows, and nothing missed.
+    const html = t.scope.approachHtml(shown, null, null);
+    assert.match(html, /data-tune="nav 110\.30"/);
+    assert.equal(
+      html
+        .replace(/<[^>]*>/g, "|")
+        .replace(/\u00a0/g, " ")
+        .replace(/[|\s]*\|[|\s]*/g, "|"),
+      "|ILS 26|EDFE|110.30 IFSW|Course|258°M|Glidepath|3.0°|At 120 kt|640 ft/min|",
+    );
+    t.values["SIM ON GROUND"] = 1;
+    assert.equal(t.looks.ils(), null);
+  }
+});
+
+test("fields: an ILS no radio is on shows for an IFR route alone, that of the runway shown", async () => {
+  const both = [ILS_26, { ...ILS_26, freqMHz: 111.5, icao: "VEDEDFEIFSE " }];
+  assert.equal((await arriving(...both)).looks.ils(), null);
+  const t = await arriving(...both, { vfr: false });
+  assert.equal(t.looks.ils().name, "ILS 26");
+  // The one tuned goes before it.
+  t.radios.nav = [["111.50", ""]];
+  assert.equal(t.looks.ils().name, "ILS 08");
+  // Another runway than the one shown has none to tell of.
+  const other = await arriving({ freqMHz: 0 }, both[1], { vfr: false });
+  assert.equal(other.looks.ils(), null);
+});
+
+test("fields: of two ILSs of a frequency it is that of the runway shown, else the one ahead", async () => {
+  const nav = [["110.30", ""]];
+  const t = await arriving(ILS_26, ILS_26, { nav });
+  assert.equal(t.looks.ils().name, "ILS 26");
+  t.looks.told = null;
+  assert.equal(t.looks.ils().name, "ILS 26");
+  t.values["GPS GROUND TRUE TRACK"] = 80;
+  assert.equal(t.looks.ils().name, "ILS 08");
+});
+
+test("fields: a localizer alone has no way down, and an ILS with odd data shows what is right of it", async () => {
+  const nav = [["110.30", ""]];
+  const loc = await arriving({ ...ILS_26, hasGlideslope: false }, null, {
+    nav,
+  });
+  const { name, path, down } = loc.looks.ils();
+  assert.deepEqual([name, path, down], ["LOC 26", "", null]);
+  assert.doesNotMatch(
+    loc.scope.approachHtml(loc.looks.ils(), null, null),
+    /Minimums|Glidepath|ft\/min/,
+  );
+  const odd = await arriving(
+    {
+      freqMHz: 110.3,
+      hasGlideslope: true,
+      glideslopeAngle: 0,
+      localizerCourse: -1,
+    },
+    undefined,
+    { nav },
+  );
+  const shown = odd.looks.ils();
+  assert.deepEqual(
+    [shown.name, shown.ident, shown.course, shown.path],
+    ["LOC 26", "", "", ""],
+  );
+});

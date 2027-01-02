@@ -87,9 +87,10 @@ function ils(m = 1400, more = {}) {
  * and how far to the right of the centre line it is, in metres, d metres before
  * the threshold, sec seconds on; o.says what the sim says there, by its
  * SimVars, of { d, h, right }. flown is how the last landing's approach went,
- * see Approached, page the page as HTML, and log what the PC's log gets.
+ * see Approached, page the page as HTML, and log what the PC's log gets. final
+ * is the handbook's speed for the landing, null for none.
  */
-function finals(runways, sim = {}) {
+function finals(runways, sim = {}, final = null) {
   const values = Object.assign(
     {
       "NUMBER OF ENGINES": 1,
@@ -103,7 +104,9 @@ function finals(runways, sim = {}) {
   const read = (name) => (name in values ? values[name] : 0);
   const airport = () => Promise.resolve({ icao: "A      EDAA ", runways });
   const tracker = new scope.Tracker(read);
-  const measured = new scope.Measured(read, airport, () => []);
+  const end = { name: "26", lengthM: 1400, thresholdM: 0, availableM: 1400 };
+  const needed = final ? [{ airport: "EDAA", end, final }] : [];
+  const measured = new scope.Measured(read, airport, () => needed);
   let html = "";
   measured.flown = LiveSubject.create(null);
   measured.flown.sub((flown) => {
