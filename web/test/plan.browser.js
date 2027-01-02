@@ -2013,6 +2013,8 @@ browserTest(
       "the route",
       "Deutscher Wetterdienst",
       "for the rain radar: the part of the map, so about where the flight goes",
+      "GitHub",
+      "for the GAFOR: nothing of the flight",
       "For each flight you open",
       "open flightmaps",
       "by itself, for the chart: the part you see, so about where the flight goes",

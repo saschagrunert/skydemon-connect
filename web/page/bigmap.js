@@ -24,11 +24,12 @@ import {
   namesOf,
   unlessGone,
 } from "./mapwords.js";
+import { GaforLayer } from "./gafor.js";
 import { areasAt, areasOn } from "./notamareas.js";
 import { notamsCredit, notamsOnMap, notamsRead } from "./notams.js";
 import { stationPart } from "./onway.js";
 import { nb } from "./parts.js";
-import { routeOf } from "./picks.js";
+import { departureOf, routeOf } from "./picks.js";
 import { RainBar, hasRain } from "./rain.js";
 import { canChange, openRoute } from "./routesheet.js";
 import { marksOn } from "./waymarks.js";
@@ -84,11 +85,13 @@ export class BigMap {
       },
       "Change",
     );
+    this.gafor = this.#gaforLayer();
     this.tools = h(
       "div",
       { class: "map-tools" },
       ...this.hands.zooms.buttons,
       this.rain.button,
+      this.gafor.button,
       this.change,
     );
     this.note = h("p", { class: "chart-note", hidden: true });
@@ -112,6 +115,7 @@ export class BigMap {
         this.station,
       ),
       this.rain.element,
+      this.gafor.bar,
       this.credit,
       this.whose,
     );
@@ -142,6 +146,17 @@ export class BigMap {
     this.#draw();
   }
 
+  #gaforLayer() {
+    return new GaforLayer(
+      () => departureOf(this.app, this.flight, this.plan),
+      () => this.#drawSoon(),
+      () => {
+        this.#read = "";
+        this.#place = null;
+      },
+    );
+  }
+
   #close() {
     this.stopSizes();
     this.#leaving.abort();
@@ -149,6 +164,7 @@ export class BigMap {
     this.view.chart.hide();
     this.rain.close();
     this.view.rain.hide();
+    this.gafor.close();
     this.closed();
   }
 
@@ -185,6 +201,7 @@ export class BigMap {
       {
         ...{ width, height, scale: textScale(width), picked, marks },
         areas: this.#areas,
+        gafor: this.gafor.on(map),
         nameOf: (route) => names.get(route) ?? "",
         pick: (route) => {
           // Not by the click of a finger that moved the map.
@@ -197,6 +214,7 @@ export class BigMap {
           if (this.hands.isTap) {
             this.#read = station === this.#read ? "" : station;
             this.#place = null;
+            this.gafor.forget();
             this.#draw();
           }
         },
@@ -231,8 +249,16 @@ export class BigMap {
       y: y + ((clientY - top) / height) * share,
     };
     const read = this.#place ? this.#idsAt(this.#place) : [];
+    const ids = this.#idsAt(place);
     this.#read = "";
-    this.#place = this.#idsAt(place).join() === read.join() ? null : place;
+    this.#place = null;
+    // Of a NOTAM's area the NOTAM, and with the next tap the GAFOR below it.
+    if (ids.length > 0 && ids.join() !== read.join()) {
+      this.#place = place;
+      this.gafor.forget();
+    } else if (this.gafor.tap(place, width / share, height / share)) {
+      this.#place = place;
+    }
     this.#drawSoon();
   }
 
@@ -254,15 +280,16 @@ export class BigMap {
     );
     const mark = marks.find(({ id, isOwn }) => id === this.#read && !isOwn);
     const ids = this.#place ? this.#idsAt(this.#place) : [];
-    const place = mark ?? (ids.length > 0 ? this.#place : null);
+    const gafor = this.gafor.part();
     const parts =
       report && mark
         ? stationPart(report)
-        : ids.length > 0 && notamsRead(notams, ids);
-    this.station.hidden = !place || !parts;
-    if (place && parts) {
+        : (gafor ?? (ids.length > 0 && notamsRead(notams, ids)));
+    const place = mark ?? this.#place;
+    this.station.hidden = !parts;
+    if (parts) {
       refill(this.station, parts);
-      const isLow = seenAt(place, this.hands.look).y > 0.5;
+      const isLow = place !== null && seenAt(place, this.hands.look).y > 0.5;
       this.station.classList.toggle("on-top", isLow);
     }
   }
@@ -288,6 +315,7 @@ export class BigMap {
       () => {
         this.view.chart.forgive();
         this.view.rain.forgive();
+        this.gafor.again();
         this.#drawSoon();
       },
       { signal: this.#leaving.signal },

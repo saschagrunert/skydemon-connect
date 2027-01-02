@@ -5,3 +5,5 @@ internal/plugin/src/**/*.js
 # A line for each line of an aircraft's handbook, and for each case.
 internal/distances/tables/*.json
 internal/distances/testdata/golden.json
+# One line for each place, see docs/development.md.
+web/gafor/places.json

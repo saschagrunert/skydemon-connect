@@ -98,6 +98,14 @@ function rowsOf({ fields, points, onWay }, isWindy, notams) {
     { what: "Chart", whose: chartOwners(), isPrinted: false },
     { what: "Rain radar", whose: rainCredit(), isPrinted: false },
     {
+      what: "GAFOR",
+      whose: [
+        "calculated by SkyDemonConnect, not official, from ICON-D2 ",
+        rainCredit(),
+      ],
+      isPrinted: false,
+    },
+    {
       what: "Airfields, runways",
       whose: away("https://ourairports.com", "OurAirports"),
       isPrinted: false,

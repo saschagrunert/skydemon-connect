@@ -394,6 +394,20 @@ hours ahead, which is a forecast: drag the time below the map, or play it. It is
 there for a flight that leaves within 2 hours or is on its way, in Germany and
 just beyond its borders. **It is the real weather**, not the simulator's.
 
+**GAFOR**, on the large map, shows how well one can fly by sight, for two days
+ahead in steps of two hours: the 68 areas of Germany, and the routes of Austria
+and Switzerland. Drag the time below the map; it begins with that of your
+departure. Tap an area or a route for its clouds, visibility and weather, and
+the classes below the map for their limits.
+
+It has the official areas, routes, reference altitudes and limits, but **it isn't
+the official GAFOR**: SkyDemonConnect calculates it from the weather model
+ICON-D2 of the [Deutscher Wetterdienst](https://www.dwd.de), every three hours,
+without a forecaster, see [the exact rules](rules.md#the-web-planner). Get the
+official one from the DWD, [Austro Control](https://www.austrocontrol.at) or
+[skybriefing](https://www.skybriefing.com) before a real flight. It is the real
+weather, too.
+
 ### Cost
 
 A flight costs what your aircraft has as its hourly cost in SkyDemon, for the
@@ -737,6 +751,8 @@ What it sends, and to whom:
 - **Rain** loads the radar's pictures from the Deutscher Wetterdienst
   (`maps.dwd.de`), which sees **which area the map has, so about where the
   flight goes**.
+- **GAFOR** loads one file from GitHub (`raw.githubusercontent.com`), the same
+  for everyone, which tells nothing of your flight.
 - **Get NOTAMs** sends EasyVFR (`dynam.easyvfr.stream`) the points of the route
   and the alternate, to some 10 m, and the day, not your file, your altitude or
   your aircraft. Once you are signed in, the page sends them **without a tap**

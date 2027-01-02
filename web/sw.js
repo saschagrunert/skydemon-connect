@@ -18,7 +18,8 @@ const SUMS = "SHA256SUMS";
  * Large, and for flights alone, some for some routes only: kept once a page
  * asked for it, and of the versions after that too.
  */
-const LATER = /^(?:airports\.txt$|places\.bin\.gz$|(?:terrain|airspace)\/)/;
+const LATER =
+  /^(?:airports\.txt$|places\.bin\.gz$|(?:terrain|airspace|gafor)\/)/;
 
 /** The page's address, and that of its folders. */
 const PAGE = new URL("./", worker.location.href).href;

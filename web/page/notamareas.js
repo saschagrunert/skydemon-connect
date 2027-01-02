@@ -142,20 +142,30 @@ export const areasOn = ({ world }, items) =>
       id,
       isLook: look !== "" && isThen,
       isAbout: outlines?.isAbout === true,
-      polygons: (outlines?.polygons ?? []).map(([outer, ...holes]) => {
-        // As many times around as brings its middle the closest to the map's.
-        const easts = outer.map(([lon]) => lon / CIRCLE + 0.5);
-        const middle = (least(easts) + most(easts)) / 2;
-        const around = Math.round(world.x + world.across / 2 - middle);
-        return [outer, ...holes].map((ring) =>
-          ring.map(([lon, lat]) => ({
-            x: (lon / CIRCLE + 0.5 + around - world.x) / world.across,
-            y: (southOf(lat) - world.y) / world.down,
-          })),
-        );
-      }),
+      polygons: (outlines?.polygons ?? []).map((rings) =>
+        ringsOn(world, rings),
+      ),
     }))
     .sort((a, b) => Number(a.isLook) - Number(b.isLook));
+
+/**
+ * Rings, the outer one first, or a line, as shares of the map: all as many times
+ * around the world as brings the middle of the first the closest to the map's.
+ *
+ * @param {RouteMap["world"]} world
+ * @param {number[][][]} rings of longitudes and latitudes
+ */
+export function ringsOn(world, rings) {
+  const easts = rings[0].map(([lon]) => lon / CIRCLE + 0.5);
+  const middle = (least(easts) + most(easts)) / 2;
+  const around = Math.round(world.x + world.across / 2 - middle);
+  return rings.map((ring) =>
+    ring.map(([lon, lat]) => ({
+      x: (lon / CIRCLE + 0.5 + around - world.x) / world.across,
+      y: (southOf(lat) - world.y) / world.down,
+    })),
+  );
+}
 
 /** The most of a latitude that Mercator's map has. */
 const LAST = 85;

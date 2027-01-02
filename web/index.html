@@ -14,7 +14,7 @@
          SECURITY.md has the why. -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self' https://nwy-tiles-api.prod.newaydata.com https://maps.dwd.de; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://www.simbrief.com https://api.open-meteo.com https://metars.eu https://dynam.easyvfr.stream https://auth.easyvfr.app; form-action 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types worker"
+      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self' https://nwy-tiles-api.prod.newaydata.com https://maps.dwd.de; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://www.simbrief.com https://api.open-meteo.com https://metars.eu https://raw.githubusercontent.com https://dynam.easyvfr.stream https://auth.easyvfr.app; form-action 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types worker"
     />
     <!-- It runs before app.js, if it comes in time, but holds up neither
          that nor the page where it never does: app.js is async for it. -->
@@ -330,6 +330,8 @@
                 for the rain radar: the part of the map, so about where the
                 flight goes
               </dd>
+              <dt>GitHub</dt>
+              <dd>for the GAFOR: nothing of the flight</dd>
             </dl>
             <h2>For each flight you open</h2>
             <dl>

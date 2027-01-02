@@ -34,6 +34,7 @@ for (const [on, options] of Object.entries({ "a phone": PHONE, "a PC": PC })) {
         "Obstacles, IFR waypoints",
         "Chart",
         "Rain radar",
+        "GAFOR",
         "Airfields, runways",
         "Ground",
       ]);
