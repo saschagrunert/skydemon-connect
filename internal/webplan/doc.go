@@ -57,7 +57,9 @@
 //     paste.go a route from a text, be it two airfields, at the altitude that
 //     quick.go has for it, in an aircraft that is here or a ready-made one of
 //     ready.go, and reroute.go one by other points, which find.go
-//     looks for: each a file to open here. send.go packs a flight, or its trip,
+//     looks for: each a file to open here. destinations.go picks airfields to fly
+//     to in a time and says what to ask of their weather, and
+//     destinationsweather.go reads that and has the best first. send.go packs a flight, or its trip,
 //     for a link.
 //     simbrieflink.go fills in SimBrief's page, and flightplan.go VATSIM's form
 //     and the ICAO flight plan.

@@ -87,7 +87,8 @@
 
 /* Its words stay in the middle. */
 .do .btn,
-.try {
+.try,
+.where-to {
   position: relative;
 }
 
@@ -117,7 +118,8 @@
 
 /* A button as the ways in are, below them: for a pilot without a file at
    hand it is the only one. */
-.try {
+.try,
+.where-to {
   width: 100%;
   min-height: 52px;
   margin-top: 8px;
@@ -465,6 +467,7 @@ noscript p {
   .top .wide,
   .do,
   .try,
+  .where-to,
   .opening,
   .stuck {
     display: none;
@@ -722,7 +725,8 @@ noscript p {
   }
 
   .do .btn,
-  .try {
+  .try,
+  .where-to {
     min-height: 56px;
   }
 }
@@ -752,7 +756,8 @@ noscript p {
     align-items: start;
   }
 
-  .try {
+  .try,
+  .where-to {
     margin-top: 4px;
   }
 

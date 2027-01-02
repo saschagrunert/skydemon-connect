@@ -332,6 +332,13 @@ export function drawSheet() {
   }
 }
 
+/** Goes to the start of the open sheet, as what it holds is another thing now. */
+export function startSheet() {
+  const { box } = parts();
+  box.scrollTop = 0;
+  box.focus({ preventScroll: true });
+}
+
 /** How wide the window was as the sheet was held, px. */
 let heldAt = 0;
 

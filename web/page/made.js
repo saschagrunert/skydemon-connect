@@ -146,6 +146,17 @@ function craftOf(crafts) {
 }
 
 /**
+ * The aircraft picked, as PasteArg has it.
+ *
+ * @param {App} app
+ */
+export function craftPicked({ state: { list } }) {
+  const crafts = list.aircraft;
+  const aircraft = hasOwn(crafts) ? (craftOf(crafts)?.id ?? "") : "";
+  return { aircraft, ready: aircraft ? "" : readyOf() };
+}
+
+/**
  * Has a flight made and goes there, in place of what is open, as for one of the
  * last flights. It says whether it is there: else the page isn't drawn yet.
  *
@@ -201,9 +212,7 @@ export async function goToMade(app, { busy, open, onBadCall, failed }) {
  * @param {string} text
  */
 export async function openMade(app, planner, text) {
-  const crafts = app.state.list.aircraft;
-  const aircraft = hasOwn(crafts) ? (craftOf(crafts)?.id ?? "") : "";
-  const arg = { text, aircraft, ready: aircraft ? "" : readyOf() };
+  const arg = { text, ...craftPicked(app) };
   let made = planner.make("paste", arg);
   if (made.answer.terrain.length > 0) {
     // Its altitude goes by the ground, but doesn't wait for that for long.

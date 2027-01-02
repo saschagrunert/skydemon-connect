@@ -12,7 +12,14 @@ import { seek } from "./air.js";
 import { settleTaps } from "./frame.js";
 import { noteMade } from "./last.js";
 import { link } from "./parts.js";
-import { departureOf, flightOf, isCounted, picksOf, routeOf } from "./picks.js";
+import {
+  departureOf,
+  flightOf,
+  isCounted,
+  picksOf,
+  planOf,
+  routeOf,
+} from "./picks.js";
 import { CallError } from "./planner.js";
 import { sourceOf } from "./session.js";
 
@@ -81,6 +88,33 @@ async function addWayBack(app, flight, plan) {
     void seek(app, back, { isSame: true });
   }
   app.go("plan", { flight: back.id });
+}
+
+/**
+ * Has a flight that was just made have its way back at a time, in the same
+ * aircraft, and shows nothing.
+ *
+ * @param {App} app
+ * @param {string} id Flight.id
+ * @param {number} departure
+ */
+export async function makeWayBack(app, id, departure) {
+  const flight = flightOf(app.state.list, id);
+  if (!flight || !app.planner) {
+    return;
+  }
+  const picks = picksOf(planOf(app, flight, null));
+  const arg = { flight: id, picks, departure: null };
+  const { answer, bytes } = app.planner.make("wayBack", arg);
+  const { opened } = await app.open([sourceOf(answer.name, bytes)]);
+  noteMade(opened.map(({ file }) => file.id));
+  const [back = ""] = opened[0]?.file.flights ?? [];
+  if (flightOf(app.state.list, back)) {
+    const did = app.flightState(back);
+    const { aircraft } = picks;
+    did.departure = departure;
+    did.picks = aircraft ? { aircraft } : {};
+  }
 }
 
 /**

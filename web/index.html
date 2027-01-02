@@ -115,6 +115,7 @@
     <link rel="stylesheet" href="style/weather.css" />
     <link rel="stylesheet" href="style/notams.css" />
     <link rel="stylesheet" href="style/forms.css" />
+    <link rel="stylesheet" href="style/destinations.css" />
     <link rel="stylesheet" href="style/send.css" />
     <link rel="stylesheet" href="style/contrast.css" />
     <link rel="stylesheet" href="style/paper.css" />
@@ -263,6 +264,20 @@
           <p class="sr" role="status"></p>
           <!-- Here page/paste.js puts a field for a route as text. -->
           <div class="as-text"></div>
+          <button
+            class="btn where-to"
+            type="button"
+            data-do="where-to"
+            disabled
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M12 3.5a8.5 8.5 0 1 1 0 17 8.5 8.5 0 0 1 0-17ZM15.6 8.4l-2 5.2-5.2 2 2-5.2Z"
+              />
+            </svg>
+            <span>Where to?</span>
+            <small>destinations by the weather</small>
+          </button>
         </div>
         <ol class="steps">
           <li>
@@ -328,6 +343,11 @@
               <dd>the flight plan, not who is aboard</dd>
               <dt>Navigraph Charts</dt>
               <dd>the route</dd>
+              <dt>Open-Meteo</dt>
+              <dd>
+                to find a destination: where you leave from, up to 39 airfields
+                in reach, places on the ways there, and the time
+              </dd>
             </dl>
             <h2>As you open the large map</h2>
             <dl>

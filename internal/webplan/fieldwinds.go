@@ -5,7 +5,6 @@ import (
 	"math"
 	"net/url"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
@@ -107,29 +106,15 @@ type fieldsRequest struct {
 
 // url is where r is asked for.
 func (r *fieldsRequest) url() string {
-	lats, lons := make([]string, len(r.Spots)), make([]string, len(r.Spots))
-
-	for i, s := range r.Spots {
-		lat, lon := s.degrees()
-		lats[i], lons[i] = degreesText(lat), degreesText(lon)
-	}
+	lats, lons := placesText(r.Spots)
 
 	asked := make([]string, 0, len(models()))
 	for _, m := range models() {
 		asked = append(asked, m.Asked)
 	}
 
-	return windsHost + strings.Join([]string{
-		"latitude=" + strings.Join(lats, ","),
-		"longitude=" + strings.Join(lons, ","),
-		"cell_selection=land",
-		"models=" + strings.Join(asked, ","),
-		"hourly=" + strings.Join(append(groundValues(), groundGust, groundLow, groundCode), ","),
-		"wind_speed_unit=" + unitSpeed,
-		"timeformat=unixtime",
-		"start_hour=" + r.First.Format(hourLayout),
-		"end_hour=" + r.Last.Format(hourLayout),
-	}, "&")
+	return hourlyURL(lats, lons, "land", asked,
+		append(groundValues(), groundGust, groundLow, groundCode), r.First, r.Last)
 }
 
 // fieldsRequestOf is the request of an address that url has made for the

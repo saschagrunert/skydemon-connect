@@ -1,0 +1,541 @@
+/**
+ * Where to fly to by the weather: a sheet of the start page that asks for the
+ * airfield to leave from, the day and the time, how long to fly at most, and, for
+ * who wants to be back, when to leave for home. A tap has the Go part pick the
+ * airfields that the aircraft gets to and lands on, asks Open-Meteo about these,
+ * and has the best come first. One of them is opened as a route of two airfields
+ * is, see made.js, with its forecast for that time, and with the way back, if there
+ * is one. Nothing is asked for before that tap.
+ */
+
+/** @import { Destination, Destinations, DestinationsArg } from "../planner.d.ts" */
+/** @import { Failure } from "./air.js" */
+/** @import { Child } from "./dom.js" */
+/** @import { App } from "./types.d.ts" */
+
+import { REACH, failureBy, seek, soonest } from "./air.js";
+import { limit, spend } from "./budget.js";
+import { foundPart } from "./destinationlist.js";
+import {
+  TIMES,
+  foundWords,
+  searchWords,
+  timeText,
+  whyWords,
+} from "./destinationwords.js";
+import { find, h, refill } from "./dom.js";
+import { STOPPED, answerOf } from "./fetch.js";
+import { settleTaps, startSheet } from "./frame.js";
+import { keptLast } from "./lastkept.js";
+import { craftPicked, goToMade, openMade, writeCraft } from "./made.js";
+import { button, dot, link } from "./parts.js";
+import { readAs } from "./pastewords.js";
+import { flightOf } from "./picks.js";
+import { Suggestions } from "./suggest.js";
+import { makeWayBack } from "./wayback.js";
+import { select } from "./windsheet.js";
+import {
+  daysOf,
+  failureWords,
+  hereWords,
+  sameHour,
+  startOf,
+  timesOf,
+} from "./windwords.js";
+
+/** What the sheet is called. */
+const LABEL = "Where to?";
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+
+/** How long nobody types until the airfield is read, in ms. */
+const PAUSE = 250;
+
+/** How long one stays there if the pilot says no more than to fly back, ms. */
+const STAY = 2 * HOUR;
+
+/** An airfield's code as SkyDemon has one for none. */
+const UNCODED = "ZZZZ";
+
+/** What is picked, for as long as the page is open. */
+const wanted = {
+  from: "",
+  /** The departure, 0 for the soonest there is. */
+  departure: 0,
+  /** When to leave for home, null for not at all. */
+  back: /** @type {number | null} */ (null),
+  minutes: 60,
+};
+
+/** What is wrong with that, "" for nothing. */
+let wrong = "";
+/** The request that is on its way. */
+let asking = /** @type {AbortController | null} */ (null);
+let failure = /** @type {Omit<Failure, "departure"> | null} */ (null);
+/** What came last, with what it was asked by. */
+let last = /** @type {{ arg: DestinationsArg, got: Destinations } | null} */ (
+  null
+);
+/** Whether the sheet has the form, and not what came. */
+let isForm = true;
+
+// ---- The airfield
+
+/** The field and what was read in it, once made: a finger may be in it. */
+let place = /** @type {HTMLElement | null} */ (null);
+let points = /** @type {Suggestions | null} */ (null);
+let pause = 0;
+
+const fieldOf = () =>
+  /** @type {HTMLInputElement} */ (find("#from-text", place ?? document));
+
+/** @param {App} app */
+function makePlace(app) {
+  const suggestions = new Suggestions(
+    "from-points",
+    fieldOf,
+    async (before, after) =>
+      (await app.named())
+        .ask("suggest", { before, after })
+        .found.filter(({ point }) => point.kind === "Aerodrome"),
+    (text) => type(app, text),
+  );
+  points = suggestions;
+  return h(
+    "div",
+    { class: "from" },
+    h("label", { for: "from-text" }, "From"),
+    h("input", {
+      ...{ id: "from-text", type: "text", "data-do": "from" },
+      ...{ placeholder: "Airfield, e.g. EDKB", autocomplete: "off" },
+      ...{ autocapitalize: "characters", autocorrect: "off" },
+      ...{ spellcheck: "false", enterkeyhint: "search", value: wanted.from },
+      ...{ "aria-describedby": "from-is", "aria-autocomplete": "list" },
+      "aria-controls": suggestions.element.id,
+      /** @param {Event} event */
+      oninput: (event) => {
+        type(app, /** @type {HTMLInputElement} */ (event.target).value);
+        suggestions.typed(event);
+      },
+      onblur: () => suggestions.close(),
+      /** @param {KeyboardEvent} event */
+      onkeydown: (event) => {
+        if (suggestions.key(event)) {
+          event.preventDefault();
+        } else if (event.key === "Enter" && !event.isComposing) {
+          event.preventDefault();
+          void search(app);
+        }
+      },
+    }),
+    suggestions.element,
+    h("p", { class: "is", id: "from-is", role: "status" }),
+  );
+}
+
+/**
+ * Takes what is typed, and says what that is once it is over.
+ *
+ * @param {App} app
+ * @param {string} text
+ */
+function type(app, text) {
+  wanted.from = text;
+  say("");
+  clearTimeout(pause);
+  pause = window.setTimeout(() => void read(app), PAUSE);
+}
+
+/** @param {App} app */
+async function read(app) {
+  const text = wanted.from;
+  // A failure is told once the pilot looks for some.
+  const planner = await app.named().catch(() => null);
+  if (planner && text.trim() !== "" && text === wanted.from && !wrong) {
+    const all = planner.ask("routeText", { text });
+    say(all.points.length === 1 ? readAs(all) : "");
+  }
+}
+
+/**
+ * Has below the field what was read in it, or what is wrong.
+ *
+ * @param {string} words
+ * @param {boolean} [isWrong]
+ */
+function say(words, isWrong = false) {
+  wrong = isWrong ? words : "";
+  if (place) {
+    const line = find("#from-is", place);
+    line.classList.toggle("wrong", isWrong);
+    refill(line, words || null);
+    fieldOf().setAttribute("aria-invalid", String(isWrong));
+  }
+}
+
+// ---- The sheet
+
+/** @param {App} app */
+export function openDestinations(app) {
+  if (!wanted.from) {
+    const from = keptLast()?.[0]?.flights[0]?.from ?? "";
+    wanted.from = from === UNCODED ? "" : from;
+  }
+  place ??= makePlace(app);
+  fieldOf().value = wanted.from;
+  failure = null;
+  app.fetchNames();
+  app.sheet(
+    LABEL,
+    () => panel(app),
+    () => {
+      stop();
+      app.draw();
+    },
+    () => (last && !isForm ? foundWords(last.got.found.length) : ""),
+  );
+  // The pilot's own aircraft, as for a route as text, see paste.js. Where the
+  // Go part didn't start app.js says so.
+  void app.own().then(
+    () => app.draw(),
+    () => {},
+  );
+  void read(app);
+}
+
+/**
+ * @param {App} app
+ * @returns {Child}
+ */
+function panel(app) {
+  return h(
+    "div",
+    { class: "panel windy destinations" },
+    h("h2", null, LABEL),
+    last && !isForm ? foundOf(app, last) : formOf(app),
+  );
+}
+
+/**
+ * @param {App} app
+ * @param {NonNullable<typeof last>} last
+ */
+const foundOf = (app, { arg, got }) => [
+  h(
+    "p",
+    { class: "asked" },
+    h(
+      "span",
+      null,
+      searchWords({ ...arg, from: got.home.airfield.id }, Date.now()),
+    ),
+    link("change", "Change", () => {
+      isForm = true;
+      app.draw();
+      startSheet();
+    }),
+  ),
+  foundPart(app, got, (one) => void take(app, arg, got, one)),
+];
+
+/**
+ * The departure, and the flight back, as they can be by now.
+ *
+ * @param {number} now
+ */
+function times(now) {
+  const from = soonest(now);
+  const departure = Math.max(wanted.departure, from);
+  const { back, minutes } = wanted;
+  return {
+    from,
+    departure,
+    back: back && Math.max(back, soonestBack(departure, minutes)),
+  };
+}
+
+/**
+ * The first time to leave for home: as the longest flight there has landed, on
+ * five minutes.
+ *
+ * @param {number} departure
+ * @param {number} minutes
+ */
+const soonestBack = (departure, minutes) =>
+  Math.ceil((departure + minutes * MINUTE) / (5 * MINUTE)) * 5 * MINUTE;
+
+/**
+ * @param {App} app
+ * @returns {Child}
+ */
+function formOf(app) {
+  const now = Date.now();
+  const isBusy = asking !== null;
+  const craft = h("div", { class: "in" });
+  writeCraft(app, craft, "destination-aircraft");
+  const change = (/** @type {Partial<typeof wanted>} */ to) => {
+    Object.assign(wanted, to);
+    app.draw();
+  };
+  return [
+    place,
+    outPart(now, isBusy, change),
+    backPart(now, isBusy, change),
+    craft,
+    failure &&
+      h(
+        "p",
+        { class: "note", role: "alert" },
+        dot(),
+        h("span", null, failureWords(failure).text),
+      ),
+    isBusy
+      ? button("find", "Looking at the weather", () => stop(app), {
+          ...{ small: "Stop", label: "Stop looking at the weather" },
+        })
+      : button("find", "Find destinations", () => void search(app), {
+          main: true,
+        }),
+    h(
+      "p",
+      { class: "fine" },
+      "Airfields with a paved runway long enough for the aircraft, the best weather first.",
+    ),
+  ];
+}
+
+/** @typedef {(to: Partial<typeof wanted>) => void} Change */
+
+/**
+ * When to leave.
+ *
+ * @param {number} now
+ * @param {boolean} isBusy
+ * @param {Change} change
+ */
+function outPart(now, isBusy, change) {
+  const { from, departure } = times(now);
+  const to = now + REACH;
+  const which = { from, to, shown: departure, planned: null };
+  return h(
+    "div",
+    { class: "when" },
+    select("destination-day", "Takeoff", {
+      options: daysOf(from, to, departure, now).map(optionOf),
+      ...{ shown: startOf(departure), isBusy },
+      pick: (day) =>
+        change({ departure: sameHour(departure, day, timesOf(day, which)) }),
+    }),
+    select("destination-time", `At, ${hereWords(departure, now)} here`, {
+      options: timesOf(startOf(departure), which).map(timeOption),
+      ...{ shown: departure, isBusy },
+      pick: (departure) => change({ departure }),
+    }),
+  );
+}
+
+/**
+ * How long to fly, and whether to fly back, and when.
+ *
+ * @param {number} now
+ * @param {boolean} isBusy
+ * @param {Change} change
+ */
+function backPart(now, isBusy, change) {
+  const { departure, back } = times(now);
+  const first = soonestBack(departure, wanted.minutes);
+  const shown = back ?? Math.ceil((first + STAY) / HOUR) * HOUR;
+  const which = { from: first, to: now + REACH, shown, planned: null };
+  return h(
+    "div",
+    { class: "when" },
+    select("destination-minutes", "Fly up to", {
+      options: TIMES.map((minutes) => [minutes, timeText(minutes)]),
+      ...{ shown: wanted.minutes, isBusy },
+      pick: (minutes) => change({ minutes }),
+    }),
+    select("destination-back", "Flight back", {
+      options: [
+        [0, "None"],
+        ...daysOf(first, which.to, back ?? first, now).map(optionOf),
+      ],
+      ...{ shown: back === null ? 0 : startOf(back), isBusy },
+      pick: (day) =>
+        change({
+          back: day === 0 ? null : sameHour(shown, day, backTimes(day, which)),
+        }),
+    }),
+    back !== null &&
+      select("destination-back-time", `Back at, ${hereWords(back, now)} here`, {
+        options: backTimes(startOf(back), which).map(timeOption),
+        ...{ shown: back, isBusy },
+        pick: (back) => change({ back }),
+      }),
+  );
+}
+
+/** @type {(one: { day: number, words: string }) => [number, string]} */
+const optionOf = ({ day, words }) => [day, words];
+/** @type {(one: { time: number, words: string }) => [number, string]} */
+const timeOption = ({ time, words }) => [time, words];
+
+/**
+ * The times to leave for home at: the first is none of "now".
+ *
+ * @param {number} day
+ * @param {Parameters<typeof timesOf>[1]} which
+ */
+const backTimes = (day, which) =>
+  timesOf(day, which).map(({ time, words }) => ({
+    time,
+    words: words.replace("Now, ", ""),
+  }));
+
+// ---- The search
+
+/**
+ * Ends the request that is on its way.
+ *
+ * @param {App} [app] draws it, if given
+ */
+function stop(app) {
+  asking?.abort(STOPPED);
+  asking = null;
+  app?.draw();
+}
+
+/** @param {App} app */
+async function search(app) {
+  clearTimeout(pause);
+  points?.close();
+  if (asking) {
+    return;
+  }
+  settleTaps();
+  const mine = new AbortController();
+  asking = mine;
+  failure = null;
+  say("");
+  app.draw();
+  try {
+    const found = await ask(app, mine);
+    if (mine.signal.aborted) {
+      return;
+    }
+    if (found) {
+      last = found;
+      isForm = false;
+    }
+  } catch (error) {
+    if (mine.signal.aborted && mine.signal.reason === STOPPED) {
+      return;
+    }
+    failure = failureBy(error);
+    if (failure.code === "wind-limit") {
+      limit();
+    }
+  }
+  asking = null;
+  app.draw();
+  if (!isForm) {
+    startSheet();
+  } else if (wrong) {
+    fieldOf().focus();
+  }
+}
+
+/**
+ * Asks for the weather, and has the Go part find the best by it: null where
+ * there is nothing to ask for, which the sheet then says.
+ *
+ * @param {App} app
+ * @param {AbortController} mine
+ */
+async function ask(app, mine) {
+  const planner = await app.named();
+  const now = Date.now();
+  const { departure, back } = times(now);
+  const { from, minutes } = wanted;
+  const arg = { from, ...craftPicked(app), departure, back, minutes, now };
+  let asked = planner.ask("destinationsRequest", arg);
+  if (asked.terrain.length > 0) {
+    // As for a route that is made, see openMade.
+    await app.loadGround(asked.terrain);
+    asked = planner.ask("destinationsRequest", arg);
+  }
+  const { why, fieldsUrl, wayUrl } = asked;
+  if (why || !fieldsUrl || !wayUrl) {
+    say(whyWords(why ?? "none", from, REACH, now), true);
+    return null;
+  }
+  mine.signal.throwIfAborted();
+  const [fields, way] = await Promise.all([
+    answerTo(fieldsUrl, mine),
+    // Without it the flights are counted in still air.
+    answerTo(wayUrl, mine).catch(() => null),
+  ]);
+  mine.signal.throwIfAborted();
+  const bytes = new Uint8Array(fields.bytes.length + (way?.bytes.length ?? 0));
+  bytes.set(fields.bytes);
+  bytes.set(way?.bytes ?? [], fields.bytes.length);
+  const got = planner.ask(
+    "destinations",
+    {
+      ...{ search: arg, fieldsStatus: fields.status },
+      ...{ fieldsSize: fields.bytes.length, wayStatus: way?.status ?? 0 },
+    },
+    bytes,
+  );
+  return { arg, got };
+}
+
+/**
+ * @param {string} url
+ * @param {AbortController} mine
+ */
+function answerTo(url, mine) {
+  spend(url);
+  // An address of the Go part's stands for one host alone.
+  return answerOf(url, mine, { redirect: "error" });
+}
+
+// ---- What is taken
+
+/**
+ * Opens the flight there, and back, each at its time.
+ *
+ * @param {App} app
+ * @param {DestinationsArg} arg
+ * @param {Destinations} got
+ * @param {Destination} one
+ */
+async function take(app, arg, { home }, { place: { airfield } }) {
+  app.closeSheet();
+  const departure = Math.max(arg.departure, soonest(Date.now()));
+  let made = "";
+  const isThere = await goToMade(app, {
+    busy: "Planning the route",
+    open: async () => {
+      const planner = await app.named();
+      const text = `${home.airfield.id} ${airfield.id}`;
+      made = await openMade(app, planner, text);
+      app.flightState(made).departure = departure;
+      if (arg.back !== null) {
+        // Else the page offers it on the flight's own.
+        await makeWayBack(app, made, Math.max(arg.back, departure)).catch(
+          () => {},
+        );
+      }
+      return made;
+    },
+    onBadCall: () => {},
+    failed: "The route couldn't be planned.",
+  });
+  const flight = flightOf(app.state.list, made);
+  if (isThere && flight) {
+    // It was found by its forecast.
+    seek(app, flight, { departure, isOnce: true });
+  }
+  app.draw();
+}

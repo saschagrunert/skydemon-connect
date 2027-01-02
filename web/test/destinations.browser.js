@@ -1,0 +1,214 @@
+/**
+ * The sheet "Where to?" of the start page: what it asks for and when, which
+ * airfields come first, and the flights it opens there and back.
+ */
+import assert from "node:assert/strict";
+import { browserTest } from "./browsers.js";
+import { faults } from "./measures.js";
+import {
+  PC,
+  PHONE,
+  act,
+  answered,
+  awake,
+  becomesTrue,
+  flightsKept,
+  headline,
+  open,
+  settled,
+  tap,
+  textOf,
+} from "./pilot.js";
+import { asksForWind, windOf } from "./weather.js";
+
+const FLIGHT = "EDKB-EDFE.flightplan";
+
+/** Beside Egelsbach and Frankfurt one to the west, one to the south. */
+const MORE = [
+  "A\tEDQS\tSouthfield\t49.50000\t7.20000\t900\t09 1500 asphalt 0 0\tDE",
+  "A\tEBQW\tWestfield\t50.72000\t5.20000\t200\t09 1200 asphalt 0 0\tBE",
+];
+
+/** Has the page know these, too. */
+const withMore = (page) =>
+  page.route("**/airports.txt", async (route) => {
+    const text = await (await route.fetch()).text();
+    const [head, ...lines] = text.trimEnd().split("\n");
+    const latitude = (line) => Number(line.split("\t")[3]);
+    const all = [...lines, ...MORE].sort((a, b) => latitude(a) - latitude(b));
+    await route.fulfill({ body: [head, ...all, ""].join("\n") });
+  });
+
+/** Thunderstorms in the south, rain in the west, and fair in the east. */
+const GROUND = {
+  weather_code: ({ latitude, longitude }) =>
+    latitude < 49.8 ? 95 : longitude < 6 ? 63 : 1,
+  precipitation: ({ longitude }) => (longitude < 6 ? 1.5 : 0),
+};
+const weather = windOf(() => [260, 9], GROUND);
+
+/** What was asked, and the answers of the weather. */
+function asking() {
+  const urls = [];
+  return {
+    urls,
+    answer: (request) => {
+      if (asksForWind(request)) {
+        urls.push(request.url());
+      }
+      return weather(request);
+    },
+  };
+}
+
+const rows = (page) => page.locator(".destination");
+const pick = (page, name) => act(page, `destination-${name}`);
+/** What each of several says. */
+const everyText = async (some) => Promise.all((await some.all()).map(textOf));
+const from = (page) => page.getByLabel("From", { exact: true });
+
+/** The start page of a pilot who flew before, with the sheet open. */
+async function whereTo(page, url) {
+  await withMore(page);
+  await page.goto(url);
+  await open(page, FLIGHT);
+  await page.locator(".facts").waitFor();
+  await flightsKept(page, 1);
+  await page.goto(url);
+  await awake(page);
+  await tap(page, "where-to");
+  await page.locator("#from-is").getByText("Bonn-Hangelar").waitFor();
+  await settled(page);
+}
+
+async function find(page) {
+  await tap(page, "find");
+  await rows(page).first().waitFor();
+  await settled(page);
+}
+
+for (const [device, options] of Object.entries({ PC, phone: PHONE })) {
+  const { urls, answer } = asking();
+  browserTest(
+    `the best weather comes first, and a tap flies there, on a ${device}`,
+    { ...options, answer },
+    async ({ page, url }) => {
+      urls.length = 0;
+      const touch = device === "phone";
+      await whereTo(page, url);
+      assert.equal(await from(page).inputValue(), "EDKB");
+      assert.deepEqual(await faults(page, { touch }), []);
+      // Nothing is sent before the tap.
+      assert.deepEqual(urls, []);
+
+      await pick(page, "day").selectOption("Tomorrow");
+      await pick(page, "time").selectOption("10:00Z");
+      await find(page);
+      assert.equal(urls.length, 2);
+      assert.ok(
+        urls.every((one) => one.includes("start_hour=2026-12-02T10:00")),
+      );
+      assert.deepEqual(await faults(page, { touch }), []);
+      const all = await everyText(rows(page));
+      assert.match(
+        all[0],
+        /^1\s*clear, EDFE Frankfurt-Egelsbach 4\d min 74 NM/,
+      );
+      const at = (code) => all.findIndex((text) => text.includes(code));
+      assert.match(all[at("EBQW")], /rain, EBQW Westfield, Belgium/);
+      assert.match(all[at("EDQS")], /thunderstorms, EDQS .* Thunderstorms/);
+      assert.ok(at("EBQW") < at("EDQS"));
+      await page.getByText("EDKB, Wed 10:00Z, up to 1 h 00").waitFor();
+
+      // A place on the map leads to its row.
+      await page.locator(".around .spot").last().click();
+      const first = "destination EDFE";
+      assert.ok(
+        await act(page, first).evaluate(
+          (one) => one === document.activeElement,
+        ),
+      );
+      await tap(page, first);
+      await headline(page).getByText("EDKB-EDFE", { exact: true }).waitFor();
+      await page.locator('[data-do="wind"][data-wind="counted"]').waitFor();
+      assert.match(await textOf(page.locator(".facts")), /10:00Z/);
+      // It was for this one: the next flight isn't to have one by itself.
+      assert.equal(
+        await page.evaluate(() =>
+          Object.keys(localStorage).some((key) => key.includes("always")),
+        ),
+        false,
+      );
+    },
+  );
+}
+
+browserTest(
+  "the flight back is counted when it is flown, and opened with the one there",
+  { ...PHONE, answer: weather },
+  async ({ page, url }) => {
+    await whereTo(page, url);
+    await pick(page, "day").selectOption("Tomorrow");
+    await pick(page, "time").selectOption("10:00Z");
+    assert.equal(await pick(page, "back-time").count(), 0);
+    const days = await pick(page, "back").getByRole("option").allInnerTexts();
+    await pick(page, "back").selectOption(days[3]);
+    await pick(page, "back-time").selectOption("09:00Z");
+    await find(page);
+    const [first] = await everyText(rows(page));
+    assert.match(first, /EDFE .* Back, clear, 09:00Z .* 4\d min/);
+    const homes = await everyText(page.locator(".homes li"));
+    assert.match(homes[1], /EDKB Back home 10:00Z/);
+
+    await rows(page).first().click();
+    await page.locator('[data-do="wind"][data-wind="counted"]').waitFor();
+    assert.match(await textOf(page.locator(".facts")), /Wed 10:00Z/);
+    await page.locator(".leg").filter({ hasText: "EDFE-EDKB" }).click();
+    await headline(page).getByText("EDFE-EDKB", { exact: true }).waitFor();
+    assert.match(await textOf(page.locator(".facts")), /Fri 09:00Z/);
+    await page.locator('[data-do="wind"][data-wind="counted"]').waitFor();
+  },
+);
+
+let limited = true;
+browserTest(
+  "what is wrong is said, and the search goes on after it",
+  {
+    ...PC,
+    wrong: /429/,
+    answer: (request) =>
+      limited && asksForWind(request) ? answered("{}", 429) : weather(request),
+  },
+  async ({ page, url }) => {
+    limited = true;
+    await withMore(page);
+    await page.goto(url);
+    await awake(page);
+    await tap(page, "where-to");
+    await tap(page, "find");
+    await page.getByText("Type the airfield you leave from").waitFor();
+    await from(page).fill("EDQQ");
+    await from(page).press("Enter");
+    await page.getByText("No airfield here is called EDQQ").waitFor();
+    await settled(page);
+    assert.deepEqual(await faults(page), []);
+
+    // Typed, it is found by its name, in a ready-made aircraft.
+    await from(page).fill("");
+    await from(page).pressSequentially("hangel");
+    await page.getByRole("option", { name: /EDKB/ }).click();
+    await page.locator("#from-is").getByText("Bonn-Hangelar").waitFor();
+    await tap(page, "find");
+    await page.getByText(/takes no more requests from this/).waitFor();
+    limited = false;
+    await find(page);
+    await becomesTrue(async () => (await rows(page).count()) > 1);
+
+    // Closed and opened again it is still there, to change.
+    await tap(page, "close");
+    await tap(page, "where-to");
+    await rows(page).first().waitFor();
+    await tap(page, "change");
+    assert.equal((await from(page).inputValue()).trim(), "EDKB");
+  },
+);

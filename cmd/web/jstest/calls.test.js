@@ -1817,6 +1817,52 @@ test("a pasted route is a flight by the points that are known", () => {
   assert.equal(desk.problem("paste", wrong), "bad-call");
 });
 
+test("airfields to fly to in the weather of then", () => {
+  const desk = Desk.start();
+  desk.airports();
+  AIRCRAFT.forEach((name) => desk.open(name));
+  const [{ id: aircraft }] = desk.ask("list").aircraft;
+  const search = {
+    ...{ from: "EDKB", aircraft, ready: "" },
+    ...{ departure: NOW + 36e5, back: NOW + 5 * 36e5, minutes: 60, now: NOW },
+  };
+  const asked = desk.ask("destinationsRequest", search);
+  assert.equal(asked.why, null);
+  const [fields, way] = [asked.fieldsUrl, asked.wayUrl].map((url) =>
+    forecastFor(url, 310, 20),
+  );
+  const answers = new Uint8Array([...fields, ...way]);
+  const arg = {
+    ...{ search, fieldsStatus: 200, fieldsSize: fields.length, wayStatus: 200 },
+  };
+  const { home, back, found, wind } = desk.ask("destinations", arg, answers);
+  assert.deepEqual([home.at, back.at], [search.departure, search.back + 36e5]);
+  assert.equal(wind, true);
+  const [first] = found;
+  assert.equal(first.place.airfield.id, "EDFE");
+  assert.ok(first.minutes < first.back.minutes, "with the wind, then into it");
+
+  // It is the direct line that is made of it.
+  const line = { text: "EDKB EDFE", aircraft, ready: "" };
+  const { answer: made, bytes } = desk.call("paste", line);
+  const { list } = desk.open(made.name, bytes);
+  const still = desk.ask("destinations", { ...arg, wayStatus: 0 }, answers);
+  const { flown } = planOf(desk, list.flights[0], {});
+  const { nm, minutes } = still.found[0];
+  assert.deepEqual([nm, minutes], [flown.dist, flown.minutes]);
+
+  assert.equal(
+    desk.ask("destinationsRequest", { ...search, from: "QQQQ" }).why,
+    "from",
+  );
+  for (const [name, more, code] of [
+    ["destinationsRequest", { ...search, minutes: 5 }, "bad-call"],
+    ["destinations", { ...arg, fieldsStatus: 429 }, "wind-limit"],
+  ]) {
+    assert.equal(desk.problem(name, more, answers), code);
+  }
+});
+
 test("a changed route is another one of its flight", () => {
   const desk = Desk.start();
   desk.airports();

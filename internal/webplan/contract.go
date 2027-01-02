@@ -1767,6 +1767,123 @@ type PastedFile struct {
 	Terrain []string `json:"terrain"`
 }
 
+// DestinationsArg asks for airfields to fly to from one, in an aircraft or, where
+// that is "", in the ready-made one of the name, as PasteArg has it: within
+// Minutes each way, leaving at Departure and from there at Back, both in ms, nil for
+// no flight back, with the time Now.
+type DestinationsArg struct {
+	From      string `json:"from"`
+	Aircraft  string `json:"aircraft"`
+	Ready     string `json:"ready"`
+	Departure int64  `json:"departure"`
+	Back      *int64 `json:"back"`
+	Minutes   int    `json:"minutes"`
+	Now       int64  `json:"now"`
+}
+
+// DestinationsRequest is what to ask Open-Meteo for to tell them apart, and the
+// files of the ground that the ways there lack.
+type DestinationsRequest struct {
+	Why       *DestinationsWhy `json:"why"`
+	FieldsURL *string          `json:"fieldsUrl"`
+	WayURL    *string          `json:"wayUrl"`
+	Terrain   []string         `json:"terrain"`
+}
+
+// DestinationsWhy is why there is nothing to ask for.
+type DestinationsWhy string
+
+// Why not.
+const (
+	// DestinationsFrom is an airfield to leave from that isn't known.
+	DestinationsFrom DestinationsWhy = "from"
+	// DestinationsAhead is a departure that no forecast reaches.
+	DestinationsAhead DestinationsWhy = "ahead"
+	// DestinationsCruise is an aircraft without figures of a cruise.
+	DestinationsCruise DestinationsWhy = "cruise"
+	// DestinationsNone is that no airfield there is long enough.
+	DestinationsNone DestinationsWhy = "none"
+)
+
+// DestinationsFindArg has the answers to both, one behind the other, with the
+// statuses they came with: FieldsSize is how many bytes the first one is.
+type DestinationsFindArg struct {
+	Search       DestinationsArg `json:"search"`
+	FieldsStatus int             `json:"fieldsStatus"`
+	FieldsSize   int             `json:"fieldsSize"`
+	WayStatus    int             `json:"wayStatus"`
+}
+
+// Destinations are the airfields found, the best first, with the weather at the
+// departure and all others that were looked at.
+type Destinations struct {
+	Home DestinationPlace `json:"home"`
+	// Back is the same about as the flight back lands, nil without one.
+	Back   *DestinationPlace  `json:"back"`
+	Found  []Destination      `json:"found"`
+	Others []DestinationPlace `json:"others"`
+	// Wind is whether the ways there are counted in the wind.
+	Wind bool `json:"wind"`
+	// By are the models the weather at the airfields is by.
+	By []string `json:"by"`
+}
+
+// Destination is an airfield to fly to.
+type Destination struct {
+	Place DestinationPlace `json:"place"`
+	// Country is its name, "" in that of the departure, and where nobody knows.
+	Country string  `json:"country"`
+	NM      float64 `json:"nm"`
+	Track   int     `json:"track"`
+	Minutes int     `json:"minutes"`
+	// LengthM is the runway for it in the wind, and LeftM what the landing
+	// leaves of it, nil for an aircraft without figures.
+	LengthM int  `json:"lengthM"`
+	LeftM   *int `json:"leftM"`
+	// Back is the flight back, nil without one.
+	Back *DestinationBack `json:"back"`
+}
+
+// DestinationBack is the flight back from a destination: Place is that as it leaves,
+// with the marks of the way home, too.
+type DestinationBack struct {
+	Place   DestinationPlace `json:"place"`
+	Minutes int              `json:"minutes"`
+}
+
+// DestinationPlace is an airfield with its weather as the flight is there.
+type DestinationPlace struct {
+	Airfield Airfield `json:"airfield"`
+	Lat      float64  `json:"lat"`
+	Lon      float64  `json:"lon"`
+	// At is when that is, in ms.
+	At      int64               `json:"at"`
+	Weather *DestinationWeather `json:"weather"`
+	Marks   []Mark              `json:"marks"`
+}
+
+// DestinationWeather is the weather there by the model that counts, each nil for
+// not known.
+type DestinationWeather struct {
+	Sky   DestinationSky `json:"sky"`
+	TempC *int           `json:"tempC"`
+	Wind  FieldWind      `json:"wind"`
+}
+
+// DestinationSky is what the sky looks like, "" for not known.
+type DestinationSky string
+
+// The skies.
+const (
+	SkyClear  DestinationSky = "clear"
+	SkyPart   DestinationSky = "part"
+	SkyCloudy DestinationSky = "cloudy"
+	SkyFog    DestinationSky = "fog"
+	SkyRain   DestinationSky = "rain"
+	SkySnow   DestinationSky = "snow"
+	SkyStorm  DestinationSky = "storm"
+)
+
 // RerouteArg is a flight as picked whose route goes by other points, none for
 // its own.
 type RerouteArg struct {

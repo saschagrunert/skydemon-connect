@@ -179,6 +179,30 @@ altitudes. How it reads the text is in
 **Check its airspace** in SkyDemon: two airfields alone are the straight line
 between them, and [what the page knows](#airspace) is a hint.
 
+### Where to?
+
+To find somewhere to fly to by the weather, tap **Where to?** on the start
+page. Say from where and when you leave, how long you want to fly at most, and,
+if you like, when to fly back, the same day or a later one. **Find
+destinations** has the page look at up to 39 airfields in reach, each with a
+paved runway long enough for your aircraft, and shows the best 12.
+
+Each has its weather as you land, and as you leave again for home, with the
+flying time in the forecast wind and the runway left. The first has the best
+weather, there and on the way: a thunderstorm counts against one the most, then
+fog, wind across the runway, low clouds and rain. Tap one to open the flight
+there, with its forecast, and the one back. How they are picked is in
+[the exact rules](rules.md#the-web-planner).
+
+<p>
+<img src="images/web/where-to-390.png" width="300"
+alt="Destinations an hour from Bonn-Hangelar on a small map, and below it each with
+its weather, distance, flying time and runway, the best first">
+</p>
+
+They are ideas by weather models alone, which know no ceiling and miss much of
+the fog. Check the airspace, the NOTAMs, and whether you may land there.
+
 ### Without SkyDemon
 
 Until the page has an aircraft of yours, it offers ready-made ones for the
@@ -912,6 +936,8 @@ What it sends, and to whom:
   degree (up to 20 NM off), the altitudes and the hours. Not your file, your
   other points or your aircraft. It may keep such requests in its logs for 90
   days.
+- **Find destinations** asks Open-Meteo in the same way: for where you leave
+  from, the airfields in reach and places on the ways there, and the hours.
 - **The METARs and TAFs**, with a forecast, are
   [metars.eu](https://metars.eu/)'s. It gets the **codes of your airfields and
   alternates**, of airports near them and near the

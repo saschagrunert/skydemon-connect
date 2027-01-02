@@ -21,25 +21,15 @@ const APART = /^[\s,;]/;
 /** The room left below them, px. */
 const ROOM = 8;
 
-const LIST = "paste-points";
-/** @param {number} i */
-const idOf = (i) => `${LIST}-${i}`;
-
 export class Suggestions {
   /** Their list, which is there always. */
-  element = h("ul", {
-    class: "suggest",
-    id: LIST,
-    role: "listbox",
-    "aria-label": "Points",
-    hidden: true,
-  });
+  element;
   /** @type {Suggestion[]} */
   #found = [];
   /** Which one the keys are on, -1 for none. */
   #on = -1;
   #pause = 0;
-  /** @type {() => HTMLTextAreaElement} */
+  /** @type {() => HTMLTextAreaElement | HTMLInputElement} */
   #field;
   /** @type {(before: string, after: string) => Promise<Suggestion[]>} */
   #ask;
@@ -47,12 +37,17 @@ export class Suggestions {
   #take;
 
   /**
-   * @param {() => HTMLTextAreaElement} field
+   * @param {string} id of their list
+   * @param {() => HTMLTextAreaElement | HTMLInputElement} field
    * @param {(before: string, after: string) => Promise<Suggestion[]>} ask
    * @param {(text: string) => void} take has a text that stands in the field as
    *   if it were typed
    */
-  constructor(field, ask, take) {
+  constructor(id, field, ask, take) {
+    this.element = h("ul", {
+      ...{ class: "suggest", id, role: "listbox" },
+      ...{ "aria-label": "Points", hidden: true },
+    });
     this.#field = field;
     this.#ask = ask;
     this.#take = take;
@@ -82,7 +77,9 @@ export class Suggestions {
   async #look() {
     const { value, selectionStart: at, selectionEnd: end } = this.#field();
     const found =
-      at === end ? await this.#ask(value.slice(0, at), value.slice(at)) : [];
+      at !== null && at === end
+        ? await this.#ask(value.slice(0, at), value.slice(at))
+        : [];
     const now = this.#field();
     // It may have gone on until the airfields were there.
     if (
@@ -99,6 +96,9 @@ export class Suggestions {
     clearTimeout(this.#pause);
     this.#show([]);
   }
+
+  /** @param {number} i */
+  #idOf = (i) => `${this.element.id}-${i}`;
 
   /** @param {Suggestion[]} found */
   #show(found) {
@@ -118,7 +118,7 @@ export class Suggestions {
   #row = (one, i) =>
     h(
       "li",
-      { id: idOf(i), role: "option", onclick: () => this.#put(one) },
+      { id: this.#idOf(i), role: "option", onclick: () => this.#put(one) },
       symbol(one.point.kind),
       called(one.point),
       one.point.nm > 0 && h("span", { class: "away" }, distance(one.point.nm)),
@@ -131,7 +131,7 @@ export class Suggestions {
    */
   #put({ before }) {
     const field = this.#field();
-    const after = field.value.slice(field.selectionStart);
+    const after = field.value.slice(field.selectionStart ?? undefined);
     const start = APART.test(after) ? before : `${before} `;
     field.value = start + after;
     field.setSelectionRange(start.length, start.length);
@@ -149,7 +149,7 @@ export class Suggestions {
     if (i < 0) {
       field.removeAttribute("aria-activedescendant");
     } else {
-      field.setAttribute("aria-activedescendant", idOf(i));
+      field.setAttribute("aria-activedescendant", this.#idOf(i));
     }
   }
 

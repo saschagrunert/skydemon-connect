@@ -533,4 +533,13 @@
   .alternate .nb {
     white-space: normal;
   }
+
+  /* A day in front of the time leaves no room for the longer word. */
+  .leaves .called {
+    display: none;
+  }
+
+  .leaves .off {
+    display: inline;
+  }
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"maps"
 	"runtime/debug"
 
 	"github.com/saschagrunert/skydemon-connect/internal/peaks"
@@ -81,7 +82,8 @@ type handler func(p *Planner, arg, data []byte) (any, []byte, error)
 
 // calls are the calls by their names, Calls in web/planner.d.ts.
 func calls() map[string]handler {
-	return map[string]handler{
+	out := weatherCalls()
+	maps.Copy(out, map[string]handler{
 		"version": plain((*Planner).versionOf),
 
 		"open":    reads((*Planner).open),
@@ -114,11 +116,6 @@ func calls() map[string]handler {
 		"hours":   plain(large((*Planner).hours)),
 		"trip":    plain((*Planner).trip),
 
-		"windsRequest": plain((*Planner).windsRequest),
-		"winds":        reads((*Planner).winds),
-		"fieldWinds":   reads((*Planner).fieldWinds),
-		"report":       reads((*Planner).report),
-
 		"simbriefRequest": plain((*Planner).simbriefRequest),
 		"simbriefAnswer":  reads((*Planner).simbriefAnswer),
 		"simbriefLink":    plain((*Planner).simbriefLink),
@@ -139,6 +136,20 @@ func calls() map[string]handler {
 		"notamSpaces":     plain((*Planner).notamSpaces),
 		"aircraft":        plain(large((*Planner).aircraft)),
 		"starter":         writes((*Planner).starter),
+	})
+
+	return out
+}
+
+// weatherCalls are those of calls about the weather.
+func weatherCalls() map[string]handler {
+	return map[string]handler{
+		"windsRequest":        plain((*Planner).windsRequest),
+		"winds":               reads((*Planner).winds),
+		"fieldWinds":          reads((*Planner).fieldWinds),
+		"report":              reads((*Planner).report),
+		"destinationsRequest": plain((*Planner).destinationsRequest),
+		"destinations":        reads((*Planner).destinations),
 	}
 }
 

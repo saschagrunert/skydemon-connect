@@ -241,7 +241,7 @@ export function nearbyWords(nearby, isWindy) {
  *
  * @param {number} track
  */
-const pointer = (track) =>
+export const pointer = (track) =>
   s(
     "svg",
     { class: "pointer", viewBox: "0 0 16 16", "aria-hidden": "true" },

@@ -58,6 +58,7 @@ export function pastePart(app) {
 /** @param {App} app */
 function made(app) {
   const suggestions = new Suggestions(
+    "paste-points",
     () => fieldOf(form ?? document),
     async (before, after) =>
       (await app.named()).ask("suggest", { before, after }).found,

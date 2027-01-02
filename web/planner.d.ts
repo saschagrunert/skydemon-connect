@@ -188,6 +188,21 @@ export interface Calls {
    */
   reroute: { arg: RerouteArg; answer: RerouteFile };
   /**
+   * What to ask Open-Meteo for to find airfields to fly to from one: nothing is
+   * sent. With files of the ground that it lacks, ask again once they are read,
+   * as the flights' altitudes go by these. Problems: gone for the aircraft, and
+   * bad-call for a time that can't be flown.
+   */
+  destinationsRequest: { arg: DestinationsArg; answer: DestinationsRequest };
+  /**
+   * Reads what it answered, bytes in, the one behind the other, and gives the
+   * airfields that fit, each counted in the weather of then as a direct line that
+   * paste makes of both codes. Nothing of it is kept. Problems: as
+   * destinationsRequest's, and wind-limit, wind-refused and wind-answer for the
+   * airfields' answer. Without the one of the ways it counts in still air.
+   */
+  destinations: { arg: DestinationsFindArg; answer: Destinations };
+  /**
    * The points that may be what the pilot types, a code, a name or a position:
    * airfields, radio aids and reporting points, these also by the airfields they
    * are for, once the airports are read, and what files opened have names of.
@@ -3289,6 +3304,114 @@ export interface Sketch {
   /** Whether it is the route as picked. */
   same: boolean;
 }
+
+/** Airfields to fly to are looked for by this, see Calls.destinationsRequest. */
+export interface DestinationsArg {
+  /** The airfield to leave from, as RouteTextArg.text: its code or its name. */
+  from: string;
+  /** As PasteArg.aircraft and PasteArg.ready. */
+  aircraft: string;
+  ready: string;
+  /** When it leaves, ms. */
+  departure: number;
+  /** When it leaves for home from wherever it is then, ms, null for never. */
+  back: number | null;
+  /** The longest flight each way, 15 to 240. */
+  minutes: number;
+  now: number;
+}
+
+export interface DestinationsRequest {
+  /** Why there is nothing to ask for, null where there is. */
+  why: DestinationsWhy | null;
+  /** Where to ask for the weather at the airfields, null for nothing. */
+  fieldsUrl: string | null;
+  /** And for the wind and the sky on the ways there. */
+  wayUrl: string | null;
+  /** As PastedFile.terrain. */
+  terrain: string[];
+}
+
+/**
+ * Why there is nothing to ask for: from isn't an airfield that is known, no
+ * forecast reaches the last departure, the aircraft has no figures of a cruise,
+ * or no airfield about as far has a paved runway that is long enough.
+ */
+export type DestinationsWhy = "from" | "ahead" | "cruise" | "none";
+
+/** The bytes in are both answers, the airfields' first. */
+export interface DestinationsFindArg {
+  /** As asked destinationsRequest, now too. */
+  search: DestinationsArg;
+  fieldsStatus: number;
+  /** How many of the bytes are the airfields'. */
+  fieldsSize: number;
+  /** 0 where none came. */
+  wayStatus: number;
+}
+
+export interface Destinations {
+  /** The departure as the flight leaves. */
+  home: DestinationPlace;
+  /** And as the flight back lands at the latest, null without one. */
+  back: DestinationPlace | null;
+  /** The best first, 12 at most. */
+  found: Destination[];
+  /** Those that fit, too, the best first. */
+  others: DestinationPlace[];
+  /** Whether the flights are counted in the wind, else in still air. */
+  wind: boolean;
+  /** The models that the weather at the airfields is by, e.g. "ICON-D2". */
+  by: string[];
+}
+
+export interface Destination {
+  /** As the flight lands there. */
+  place: DestinationPlace;
+  /** Its country's name, "" for the departure's and for not known. */
+  country: string;
+  nm: number;
+  /** The true track there. */
+  track: number;
+  minutes: number;
+  /** The runway for the landing in that wind. */
+  lengthM: number;
+  /** What the landing leaves of it, null for an aircraft without figures. */
+  leftM: number | null;
+  /** The flight back, null without one. */
+  back: DestinationBack | null;
+}
+
+export interface DestinationBack {
+  /** The destination as the flight back leaves, its marks those of the way, too. */
+  place: DestinationPlace;
+  minutes: number;
+}
+
+/** An airfield with its weather as a flight is there. */
+export interface DestinationPlace {
+  airfield: Airfield;
+  lat: number;
+  lon: number;
+  /** When that is, ms. */
+  at: number;
+  /** Null for not known. */
+  weather: DestinationWeather | null;
+  /** What speaks against it, none of it a sign that it can't be flown to. */
+  marks: Mark[];
+}
+
+/** The weather of the model that counts there, each null for not known. */
+export interface DestinationWeather {
+  /** "" for not known. */
+  sky: DestinationSky | "";
+  tempC: number | null;
+  wind: FieldWind;
+}
+
+/** What the sky looks like by the model. */
+export type DestinationSky =
+  "clear" | "part" | "cloudy" | "fog" | "rain" | "snow" | "storm";
 
 /** A changed route, its content beside it. */
 export interface RerouteFile {

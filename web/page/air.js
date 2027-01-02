@@ -305,6 +305,8 @@ export function pickedTime(app, flight) {
  * @property {boolean} [isSame] whether all leave as they are counted, see
  *   windsRequest: as for the newest one, unless said
  * @property {ByItself} [byItself] only of what the page asks by itself
+ * @property {boolean} [isOnce] whether the tap isn't to have each later flight
+ *   get its own, see always.js
  */
 
 /**
@@ -365,7 +367,7 @@ export function seek(app, flight, how = {}) {
   }
   const winds = isNewest ? null : freshFor(app, request);
   if (winds) {
-    if (!how.byItself) {
+    if (!how.byItself && !how.isOnce) {
       noteAdded(app.state.example);
     }
     count(app, winds, request, flight, departure);
@@ -418,7 +420,7 @@ export function countHere(app, flight, mayLack) {
  * @returns {Promise<Outcome>}
  */
 async function ask(app, flight, request, url, how) {
-  const { departure = null, isNewest = false, byItself } = how;
+  const { departure = null, isNewest = false, byItself, isOnce } = how;
   const flights = Object.keys(request.departures);
   const stop = new AbortController();
   const { signal } = stop;
@@ -460,7 +462,7 @@ async function ask(app, flight, request, url, how) {
     unpressed(() => {
       if (!signal.aborted) {
         asking = null;
-        if (!byItself) {
+        if (!byItself && !isOnce) {
           noteAdded(example);
         }
         count(app, read, request, flight, departure);
@@ -679,7 +681,7 @@ function leaveBehind(app, flight, departures) {
  * @param {unknown} error
  * @returns {Omit<Failure, "departure">}
  */
-function failureBy(error) {
+export function failureBy(error) {
   if (error instanceof FetchFailure) {
     return { code: error.code, detail: "" };
   }

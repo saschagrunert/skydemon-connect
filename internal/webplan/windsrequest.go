@@ -81,12 +81,7 @@ func pressureName(hPa int) string { return strconv.Itoa(hPa) + "hPa" }
 
 // url is where r is asked for.
 func (r *request) url() string {
-	lats, lons := make([]string, len(r.Corners)), make([]string, len(r.Corners))
-
-	for i, c := range r.Corners {
-		lat, lon := c.degrees()
-		lats[i], lons[i] = degreesText(lat), degreesText(lon)
-	}
+	lats, lons := placesText(r.Corners)
 
 	// Before the levels, as requestOf reads the highest of these behind all.
 	values := groundValues()
@@ -103,16 +98,36 @@ func (r *request) url() string {
 		}
 	}
 
+	return hourlyURL(lats, lons, "nearest", []string{gfs().Asked}, values, r.First, r.Last)
+}
+
+// placesText are the latitudes and the longitudes of places as an address has them.
+func placesText[P interface{ degrees() (float64, float64) }](places []P) ([]string, []string) {
+	lats, lons := make([]string, len(places)), make([]string, len(places))
+
+	for i, one := range places {
+		lat, lon := one.degrees()
+		lats[i], lons[i] = degreesText(lat), degreesText(lon)
+	}
+
+	return lats, lons
+}
+
+// hourlyURL is where some values of places are asked for, by the hour: cells is
+// which cell of the model near a place counts.
+func hourlyURL(
+	lats, lons []string, cells string, models, values []string, first, last time.Time,
+) string {
 	return windsHost + strings.Join([]string{
 		"latitude=" + strings.Join(lats, ","),
 		"longitude=" + strings.Join(lons, ","),
-		"cell_selection=nearest",
-		"models=ncep_gfs_global",
+		"cell_selection=" + cells,
+		"models=" + strings.Join(models, ","),
 		"hourly=" + strings.Join(values, ","),
 		"wind_speed_unit=" + unitSpeed,
 		"timeformat=unixtime",
-		"start_hour=" + r.First.Format(hourLayout),
-		"end_hour=" + r.Last.Format(hourLayout),
+		"start_hour=" + first.Format(hourLayout),
+		"end_hour=" + last.Format(hourLayout),
 	}, "&")
 }
 

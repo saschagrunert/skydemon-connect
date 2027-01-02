@@ -331,8 +331,9 @@ aboard to whoever you give it. For the wind, clouds and showers near your routes
 the wind, temperature, pressure, rain and low clouds at your airfields and
 alternates, it asks [Open-Meteo](https://open-meteo.com), which can tell which
 airfields these are, first as you tap **Add forecast**, and from then on for
-each flight you open on that device, until you turn that off. With it, for a
-flight within 30 hours, [metars.eu](https://metars.eu/) gets the codes of your
+each flight you open on that device, until you turn that off. It also asks it
+for the airfields in reach of one as you tap **Find destinations**. With a
+forecast, for a flight within 30 hours, [metars.eu](https://metars.eu/) gets the codes of your
 airfields and alternates, and of airports near them, near the alternates the
 page suggests and near your route, for their METARs and TAFs. Both see your IP
 address. The aeronautical chart on the map of your routes comes
