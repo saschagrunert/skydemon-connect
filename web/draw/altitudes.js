@@ -26,7 +26,7 @@ const FEET = / ft$/;
  * @param {Level} level
  */
 const partText = (choice, { ft }) =>
-  choice.levels.includes(ft) ? levelText(choice, ft) : aboutFeet(ft);
+  choice.heights.includes(ft) ? levelText(choice, ft) : aboutFeet(ft);
 
 /**
  * The room for each altitude in its own line, where the aircraft isn't

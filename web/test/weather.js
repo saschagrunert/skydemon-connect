@@ -45,6 +45,7 @@ const MILD = {
   cloud_cover_low: 30,
   weather_code: 1,
   freezing_level_height: 3500,
+  cape: 0,
 };
 
 /** By how many times its gusts are stronger than a wind. */
@@ -59,6 +60,7 @@ const UNITS = {
   cloud_cover_low: "%",
   weather_code: "wmo code",
   freezing_level_height: "m",
+  cape: "J/kg",
   wind_speed: "kn",
   wind_gusts: "kn",
   wind_direction: "°",

@@ -31,6 +31,7 @@ import {
 } from "./sky.js";
 import { edgesOf, setSpaces } from "./spaces.js";
 import { fittingLines, text, widthOf } from "./svg.js";
+import { setWeather } from "./weather.js";
 
 /**
  * What the words stand among: the pick's line as it will be, the points
@@ -94,6 +95,7 @@ export function labelsOf(frame, flight, scene, picks, around) {
     setPeak(places, pick, shape, around.ground);
   }
   const inHill = hillCost(frame, pick, shape, around.ground);
+  setWeather(places, pick, shape, inHill);
   setSpaces(places, pick, shape, around.spaces, inHill);
   setTurns(places, around.air, inHill);
   setZero(places, pick, shape, around.air, inHill);

@@ -103,7 +103,7 @@ const BRINGS_NAMES = new Set(["names", "simbrief"]);
  * didn't come.
  *
  * @typedef {{
- *   of: "terrain" | "airspace",
+ *   of: "terrain" | "airspace" | "peaks",
  *   isComing: boolean,
  *   for: string,
  *   lacks: boolean,
@@ -170,9 +170,13 @@ export class Session {
   #isNaming = false;
   /** What was open as they were asked for last. */
   #townsFor = "";
-  /** The files of the ground, and those of the airspace, see fetchTiles. */
+  /**
+   * The files of the ground, of the airspace, and of the mountains' names, see
+   * fetchTiles.
+   */
   #terrain = tilesOf("terrain");
   #airspace = tilesOf("airspace");
+  #peaks = tilesOf("peaks");
   /** The files that came for a route without sw.js, see loadAgain. */
   #late = /** @type {Set<string>} */ (new Set());
   /** Done once what was asked for last is: one thing after the other. */
@@ -931,6 +935,15 @@ export class Session {
   }
 
   /**
+   * Loads files of the names of the mountains on its way.
+   *
+   * @param {string[]} files PeakNames.files
+   */
+  fetchPeaks(files) {
+    return this.#fetchTiles(this.#peaks, files);
+  }
+
+  /**
    * Loads files of a folder, once the browser has drawn the flight. Those that
    * don't come aren't asked for again with each pick, but see tilesAgain, and
    * nobody is told: the page then says nothing of what is in them, but that it
@@ -1014,7 +1027,7 @@ export class Session {
 
   /** Has the files that didn't come asked for once more, as next drawn. */
   tilesAgain() {
-    for (const tiles of [this.#terrain, this.#airspace]) {
+    for (const tiles of [this.#terrain, this.#airspace, this.#peaks]) {
       if (tiles.lacks) {
         tiles.for = "";
       }

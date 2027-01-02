@@ -14,6 +14,7 @@
  *   NotamArea,
  *   NotamSpaces,
  *   PartialPicks,
+ *   PeakNames,
  *   Planner as Calling,
  *   Problem,
  *   RouteMap,
@@ -133,6 +134,8 @@ export class Planner {
   #choices = /** @type {Map<string, Choice[]>} */ (new Map());
   /** The ground by flight and route, see ground. */
   #ground = /** @type {Map<string, Ground>} */ (new Map());
+  /** The names of its mountains likewise, see peaks. */
+  #peaks = /** @type {Map<string, PeakNames>} */ (new Map());
   /** The map by flight and shape, see map. */
   #maps = /** @type {Map<string, RouteMap>} */ (new Map());
   /** The night and the clouds by flight and picks, see air. */
@@ -190,17 +193,21 @@ export class Planner {
     if (CHANGING.has(name) && !(name === "mine" && this.#isMine(arg))) {
       this.#choices.clear();
       this.#ground.clear();
+      this.#peaks.clear();
       this.#maps.clear();
       this.#airs.clear();
       this.#spaces.clear();
       this.#notams.clear();
     } else if (name === "terrain") {
       this.#ground.clear();
+      this.#peaks.clear();
       this.#maps.clear();
       this.#spaces.clear();
       this.#notams.clear();
     } else if (name === "airspace") {
       this.#spaces.clear();
+    } else if (name === "peaks") {
+      this.#peaks.clear();
     }
     if (name === "report" || name === "mine") {
       // Most reports change none of them, nor does most of the pilot's own: the
@@ -266,16 +273,29 @@ export class Planner {
    * @param {PartialPicks} picks
    */
   ground(flight, picks) {
-    const key = JSON.stringify([
-      flight.id,
-      picks.route ?? flight.planned.route,
-    ]);
+    const key = routeKey(flight, picks);
     let ground = this.#ground.get(key);
     if (!ground) {
       ground = this.ask("ground", { flight: flight.id, picks });
       this.#ground.set(key, ground);
     }
     return ground;
+  }
+
+  /**
+   * What the high ground along the route picked is called, likewise.
+   *
+   * @param {Flight} flight
+   * @param {PartialPicks} picks
+   */
+  peaks(flight, picks) {
+    const key = routeKey(flight, picks);
+    let peaks = this.#peaks.get(key);
+    if (!peaks) {
+      peaks = this.ask("peakNames", { flight: flight.id, picks });
+      this.#peaks.set(key, peaks);
+    }
+    return peaks;
   }
 
   /**
@@ -437,6 +457,15 @@ export const airAt = (air, { departure }) =>
   air && departure !== undefined
     ? { winds: air.winds, departure: Number(departure) }
     : air;
+
+/**
+ * What the ground on the way depends on.
+ *
+ * @param {Flight} flight
+ * @param {PartialPicks} picks
+ */
+const routeKey = (flight, picks) =>
+  JSON.stringify([flight.id, picks.route ?? flight.planned.route]);
 
 /**
  * What the airspace on the way depends on.

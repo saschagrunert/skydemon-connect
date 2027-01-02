@@ -17,6 +17,7 @@ import {
   answerOf,
   answered,
   answers,
+  awake,
   changed,
   forgetAll,
   goTo,
@@ -1063,7 +1064,8 @@ windTest(
     await goTo(page, "aircraft");
     await forgetAll(page);
     await tap(page, "forget-yes");
-    await page.locator(".try").waitFor();
+    // Before that it is made anew, and a tap may be lost in between.
+    await awake(page);
     const { tab: after, browser } = await kept(page);
     assert.ok(![after, browser].some((one) => /wind/i.test(Object.keys(one))));
     await open(page, THERE);

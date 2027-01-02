@@ -146,7 +146,7 @@ func (p *Planner) terrainOf(s *sums) (PlanTerrain, []below) {
 	top := math.MaxInt
 	if s.Flown != nil && !s.Flown.Reached {
 		// Rounded down, as it is about as high as that.
-		top = int(s.Flown.TopFt) / terrain.UnitFt * terrain.UnitFt
+		top = int(s.topFt()) / terrain.UnitFt * terrain.UnitFt
 	}
 
 	var highest below
@@ -158,7 +158,7 @@ func (p *Planner) terrainOf(s *sums) (PlanTerrain, []below) {
 			out.Highest, out.Obstacle = &one.Ft, one.isObstacle()
 		}
 
-		above := min(s.Levels[leg], top) - one.Ft
+		above := min(s.Heights[leg], top) - one.Ft
 		if out.Tightest == nil || above < out.Tightest.Above {
 			out.Tightest = &TerrainLeg{To: leg + 1, Above: above, Obstacle: one.isObstacle()}
 		}

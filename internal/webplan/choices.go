@@ -3,7 +3,6 @@ package webplan
 import (
 	"cmp"
 	"fmt"
-	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -196,7 +195,9 @@ func (p *Planner) choiceOf(s *sums) Choice {
 		Elev:       [2]int{from, to},
 		Levels:     s.Levels,
 		LevelUnits: s.Units,
-		Top:        slices.Max(s.Levels),
+		Heights:    s.Heights,
+		QNH:        s.QNH,
+		Top:        whole(s.topFt()),
 		Reached:    true,
 		Limit:      s.Limit,
 	}
@@ -220,7 +221,7 @@ func (p *Planner) choiceOf(s *sums) Choice {
 	}
 
 	f := s.Flown
-	out.Top, out.Reached = int(math.Round(f.TopFt)), f.Reached
+	out.Reached = f.Reached
 	out.Minutes, out.Trip, out.Kt = &s.Minutes, &s.Trip, &s.Kt
 
 	if s.Fueled {
@@ -241,6 +242,7 @@ func (p *Planner) choiceOf(s *sums) Choice {
 	}
 	out.Burns, out.Path, out.Wind = s.burns(), s.path(), s.wind()
 	out.Uncounted, out.Needed, out.Cost = s.uncounted(), s.Needed, p.costOf(s)
+	out.Weather = s.weather()
 
 	return out
 }

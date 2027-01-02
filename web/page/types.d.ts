@@ -436,6 +436,8 @@ export interface App {
   fetchTerrain(files: string[]): void;
   /** The same of the airspace, Spaces.files. */
   fetchAirspace(files: string[]): void;
+  /** The same of the names of mountains and passes, PeakNames.files. */
+  fetchPeaks(files: string[]): void;
   /** Loads some for a flight to be made, but not for long, and shows nothing. */
   loadGround(files: string[]): Promise<void>;
   /** What to say where the example can't be opened, by what example threw. */

@@ -24,6 +24,12 @@ type sums struct {
 	Levels     []int
 	Units      []LevelUnit
 	NM, Tracks []float64
+	// Heights are where Levels really are, in ft: a flight level is SunkFt lower
+	// than it says at the pressure QNH, nil where nobody knows that, and without a
+	// flight level, see sink.
+	Heights []int
+	QNH     *int
+	SunkFt  int
 	// Flown is the flight, its fuel in the unit SkyDemon saves, PerSaved
 	// of the flight's each. It is nil without a known aircraft, and so all
 	// below is 0. It is nil as well where the wind is too strong: then Limit
@@ -78,6 +84,8 @@ func sumsOf(picked *pick) (*sums, error) {
 	s.Levels, s.Units = eachLeg(s.Way, levels), eachLeg(s.Way, units)
 	s.NM, s.Tracks = picked.Route.lengths()
 
+	s.sink()
+
 	if picked.Cruise == nil {
 		return s, nil
 	}
@@ -95,6 +103,7 @@ func sumsOf(picked *pick) (*sums, error) {
 	if in := picked.Air; in != nil {
 		s.Still, s.Air = s.Flown, in.airOf(picked.Route)
 		s.Flown = in.fly(flight, legs, s.Air, s.Still)
+		s.sink()
 	}
 
 	if !s.Flown.Reached {
@@ -233,13 +242,14 @@ func minutes(at PathPoint) int { return whole(fine(at.Min)) }
 
 func (s *sums) burned(at PathPoint) float64 { return tenth(fine(at.Fuel * s.PerSaved)) }
 
-// path is the flight's line with its fuel in the flight's unit.
+// path is the flight's line, as high as it really is, with its fuel in the
+// flight's unit.
 func (s *sums) path() []PathPoint {
-	out := slices.Clone(s.Flown.Path)
+	out, line := slices.Clone(s.Flown.Path), s.line()
 
 	for i := range out {
 		p := &out[i]
-		p.NM, p.Ft, p.Min = fine(p.NM), math.Round(p.Ft), fine(p.Min)
+		p.NM, p.Ft, p.Min = fine(p.NM), math.Round(line[i]), fine(p.Min)
 		p.Fuel = fine(p.Fuel * s.PerSaved)
 	}
 

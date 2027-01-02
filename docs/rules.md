@@ -1037,11 +1037,11 @@ NOTAMs:
     with **Airfields you pass** where it is for an aerodrome alone or its Q-code
     begins with `QF` or `QM`, unless an airfield of yours has no code. Apart are
     those for IFR only, unless a part of your route is IFR, and those that begin
-    1,000 ft or more above your highest altitude. Flight levels count as
-    altitudes. Neither these nor those you pass have a triangle. Of more than
-    eight on the way without one they are sorted by the subject of their Q-code:
-    `QR`, `QW`, `QOB` and `QOL`, `QA`, radio and services (`QC`, `QG`, `QI`, `QN`,
-    `QS`), airfields (`QF`, `QL`, `QM`), and others.
+    1,000 ft or more above your highest altitude, for a flight level also above
+    where it really is, see 52. Neither these nor those you pass have a triangle.
+    Of more than eight on the way without one they are sorted by the subject of
+    their Q-code: `QR`, `QW`, `QOB` and `QOL`, `QA`, radio and services (`QC`,
+    `QG`, `QI`, `QN`, `QS`), airfields (`QF`, `QL`, `QM`), and others.
 27. The triangle goes by the NOTAM's Q-code: at your airfields `QFALC`, `QFAAU`,
     `QFALV`, `QFALN`, `QFAAH` and `QFAAP`, `QMRLC` and `QMRAU`, `QFULC` and
     `QFUAU`; anywhere `QRRCA` and `QRDCA`, and all of `QRP` and `QRT` but those
@@ -1073,8 +1073,9 @@ The airspace:
     over nature reserves are left out. One only by NOTAM is in it, and says
     so.
 32. A limit above the ground is above the highest place of the cell below the
-    way, see 17, and one as a flight level is that altitude at 1013 hPa. At a
-    limit the flight isn't in it, and less than 100 m of the way don't count.
+    way, see 17, and one as a flight level is that altitude at 1013 hPa, or as
+    52 has it, also for a flight at altitudes. At a limit the flight isn't in
+    it, and less than 100 m of the way don't count.
 33. There is a letter for what the flight is in on its way, climb and descent
     included, but for what reaches down to the ground around its own
     airfields. A flight by IFR gets none.
@@ -1171,6 +1172,26 @@ What there is to know of an airfield:
     the takeoff run or the landing distance available: by DFS, and where it has
     nothing by openAIP, for a runway of about the same length. A runway of your own
     counts as you typed it in.
+
+Heights, weather and mountains, with a forecast:
+
+52. A flight level is higher or lower than it says by 27 ft for each hPa that
+    the lowest QNH along the flight, in whole hPa, is off 1013, rounded to 50
+    ft. It is one for all of the flight. So the ground, the airspace and the
+    drawing have it, and likewise the limits of airspace and NOTAMs that are
+    flight levels. Time, fuel and wind are those of the level itself.
+53. A flight is in clouds where a pressure level near its altitude has clouds
+    over half of the sky, as the grey bands. They are icy from 0 °C to 10,000 ft
+    above that height. Clouds alone have no sign for a flight by IFR.
+54. Showers are those of the model's weather codes 80 to 82, 85 and 86, at any
+    altitude. They count as thunderstorms with a CAPE of 1,000 J/kg or more, as
+    do the codes from 95 on. An altitude has the sign of the worst:
+    thunderstorms, ice, showers, clouds. At the line stretches less than 56 px
+    apart share one.
+55. Names of mountains and passes are GeoNames', from 200 m up. A mountain is
+    named up to 8 NM from the way, as the ground of 17 is of cells of 3 NM,
+    where it is within 300 ft of the highest ground there: the highest of each 2
+    NM. A pass is up to 1 NM from the way, of each 2 NM the one of most names.
 
 ## When the cockpit is set up
 

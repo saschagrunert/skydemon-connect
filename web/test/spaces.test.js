@@ -71,7 +71,7 @@ test("the large profile's line goes on to an airfield it ends above", () => {
 });
 
 test("the highest ground is told with all of it that is as high", () => {
-  const pick = { path: [], points: [{ nm: 0 }, { nm: 4 }], levels: [5000] };
+  const pick = { path: [], points: [{ nm: 0 }, { nm: 4 }], heights: [5000] };
   const ground = { nm: [0, 1, 2, 3, 4], ft: [100, 900, 900, 400, 0] };
   const peak = (of) => peakOf(pick, { ...ground, hills: ground.ft, ...of });
   const { first, last, words } = peak();

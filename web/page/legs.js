@@ -137,7 +137,7 @@ export function writeLeasts(table, points) {
       cell.insertBefore(
         h(
           "span",
-          { class: classes("least", leg.levelFt < leg.leastFt && "low") },
+          { class: classes("least", leg.heightFt < leg.leastFt && "low") },
           h(
             "span",
             { class: "sr" },

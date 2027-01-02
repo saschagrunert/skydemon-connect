@@ -40,7 +40,16 @@ seat, a part of a place, or another), in a format of SkyDemonConnect's
 own. For a route with towns, SkyDemonConnect also downloads GeoNames'
 lists of the towns' countries, e.g. `AT.zip`, and keeps their populated
 places, modified alike, on that PC: the same data, under the same
-licence. The source contains none of it: the test data is made up.
+licence. The source contains none of these: the test data is made up.
+
+The planner in the browser and the source also contain the names of mountains
+and passes, the files of `web/peaks`, made from GeoNames' `allCountries` data:
+© GeoNames, under the same licence, and not covered by SkyDemonConnect's
+Apache License 2.0 either. It is modified: reduced to the passes and the
+highest mountain of each cell of a twentieth of a degree, to each one's name,
+its position, rounded to a tenth of a minute of arc, its height and how many
+names it has, in a format of SkyDemonConnect's own.
+
 GeoNames provides its data "as is", without warranty or any
 representation of accuracy, timeliness or completeness.
 

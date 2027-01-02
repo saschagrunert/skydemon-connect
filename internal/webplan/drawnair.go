@@ -1,6 +1,7 @@
 package webplan
 
 import (
+	"errors"
 	"math"
 	"slices"
 	"time"
@@ -38,6 +39,8 @@ type cloudsAt struct {
 	// lowest up, and ZeroFt is where it is 0 °C.
 	GroundFt, ZeroFt *float64
 	Levels           []cloudLevel
+	// Falls is what the hour before has of showers, "" for none.
+	Falls WeatherKind
 }
 
 // cloudsOf are those of f by the hours r asks for. A value that isn't there or
@@ -46,17 +49,23 @@ func (r *request) cloudsOf(f *forecast) ([]cloudsAt, error) {
 	out := make([]cloudsAt, r.hours())
 
 	zeros, err := f.values(groundZero, unitHeight, len(out))
+	codes, errCodes := f.values(groundCode, unitCode, len(out))
+	capes, errCapes := f.values(groundCAPE, unitCAPE, len(out))
+
+	err = errors.Join(err, errCodes, errCapes)
 	if err != nil {
 		return nil, err
 	}
 
 	for hour := range out {
+		out[hour].Falls = showersOf(valueAt(codes, hour), valueAt(capes, hour))
+
 		if within(f.Elevation, lowestLevelM, mostLevelM) {
 			out[hour].GroundFt = new(*f.Elevation / position.FeetToMeters)
 		}
 
-		if len(zeros) > 0 && within(zeros[hour], lowestLevelM, mostLevelM) {
-			out[hour].ZeroFt = new(*zeros[hour] / position.FeetToMeters)
+		if zero := valueAt(zeros, hour); within(zero, lowestLevelM, mostLevelM) {
+			out[hour].ZeroFt = new(*zero / position.FeetToMeters)
 		}
 	}
 
@@ -272,6 +281,61 @@ func (s *sums) placeAt(far float64) (float64, float64) {
 	return partOf(&s.Way[i-1].Point, &s.Way[i].Point, part)
 }
 
+// under is a part of the way, in NM from the start, and the sky above it as the
+// flight is there.
+type under struct {
+	span
+
+	Sky *cloudsAt
+}
+
+// skies is the way of s, which is flown in a forecast, by what of that is above
+// it: the clouds of the nearest hour. Next says what the hour the flight is in by
+// then has, whose showers are those of the hour before each.
+func (s *sums) skies(next bool) []under {
+	// over is what a piece of the way is below.
+	type over struct {
+		At   corner
+		Hour int
+	}
+
+	var (
+		out     []under
+		was     over
+		moments = s.Flown.moments()
+		all     = s.Pick.Air.Winds
+		start   = float64(s.Pick.Air.Off.Unix())
+	)
+
+	for i := range s.Air.Pieces {
+		p := &s.Air.Pieces[i]
+		now := over{At: p.At, Hour: 0}
+
+		hour, part := all.hour(start + minuteAt(moments, p.Middle)*secondsPerMinute)
+		if now.Hour = hour + whole(part); next {
+			now.Hour = hour + 1
+		}
+
+		if i > 0 && now == was {
+			out[len(out)-1].To = p.End
+
+			continue
+		}
+
+		from := 0.0
+		if i > 0 {
+			from = out[len(out)-1].To
+		}
+
+		out = append(out, under{
+			From: from, To: p.End, Sky: &all.Clouds[now.At][now.Hour],
+		})
+		was = now
+	}
+
+	return out
+}
+
 // clouds are those on the way of s, and where it is 0 °C: none in still air.
 func (s *sums) clouds() ([]CloudBand, ZeroLine) {
 	var (
@@ -283,48 +347,15 @@ func (s *sums) clouds() ([]CloudBand, ZeroLine) {
 		return bands, zero
 	}
 
-	// over is what a piece of the way is below.
-	type over struct {
-		At   corner
-		Hour int
-	}
-
-	var (
-		was     over
-		from    float64
-		moments = s.Flown.moments()
-		all     = s.Pick.Air.Winds
-		start   = float64(s.Pick.Air.Off.Unix())
-	)
-
-	add := func(until float64) {
-		c := &all.Clouds[was.At][was.Hour]
-		for _, one := range c.bands() {
-			one.From, one.To = tenth(from), tenth(until)
-			bands = append(bands, one)
+	for _, one := range s.skies(false) {
+		for _, band := range one.Sky.bands() {
+			band.From, band.To = tenth(one.From), tenth(one.To)
+			bands = append(bands, band)
 		}
 
-		zero.NM = append(zero.NM, tenth((from+until)/2)) //nolint:mnd // the middle
-		zero.Ft = append(zero.Ft, c.zero())
+		zero.NM = append(zero.NM, tenth((one.From+one.To)/2)) //nolint:mnd // the middle
+		zero.Ft = append(zero.Ft, one.Sky.zero())
 	}
-
-	for i := range s.Air.Pieces {
-		p := &s.Air.Pieces[i]
-
-		hour, part := all.hour(start + minuteAt(moments, p.Middle)*secondsPerMinute)
-		now := over{At: p.At, Hour: hour + whole(part)}
-
-		if i > 0 && now != was {
-			end := s.Air.Pieces[i-1].End
-			add(end)
-
-			from = end
-		}
-
-		was = now
-	}
-
-	add(s.Air.Pieces[len(s.Air.Pieces)-1].End)
 
 	return bands, zero
 }

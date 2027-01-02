@@ -892,6 +892,25 @@ test("a plan tells of the ground once its files are read", () => {
   assert.deepEqual(desk.ask("terrain", {}, gunzipSync(file)), {});
 });
 
+test("the mountains on the way have names once their files are read", () => {
+  const desk = Desk.start();
+  const { list } = desk.open(`${EXAMPLE}EDKB-EDFE.flightplan`);
+  const [flight] = list.flights;
+  const ask = () => desk.ask("peakNames", { flight: flight.id, picks: {} });
+  const files = ["N40E000.gz"];
+  assert.deepEqual(ask(), { files, peaks: [] });
+
+  const file = read("web/peaks/" + files[0]);
+  assert.deepEqual(desk.ask("peaks", {}, file), {});
+  // What makes the ground is known only with that.
+  assert.deepEqual(ask(), { files: [], peaks: [] });
+  desk.ask("terrain", {}, read("web/terrain/" + files[0]));
+  const { peaks } = ask();
+  assert.ok(peaks.some(({ name, pass }) => name === "Großer Ölberg" && !pass));
+  // As the page has it where the browser ungzips.
+  assert.deepEqual(desk.ask("peaks", {}, gunzipSync(file)), {});
+});
+
 test("the airspace on the way is known once its files are read", async () => {
   // A module, as the tests of the page are, which have it made up, too.
   const { airspaceFile, SPACES } =
@@ -1262,12 +1281,16 @@ function forecastFor(address, from, kt) {
     pressure_msl: "hPa",
     precipitation: "mm",
     cloud_cover: "%",
+    weather_code: "wmo code",
+    cape: "J/kg",
   };
   const ground = {
     temperature_2m: 15,
     pressure_msl: 1018,
     precipitation: 0,
     freezing_level_height: 3500,
+    weather_code: 1,
+    cape: 0,
     cloud_cover: 0,
   };
   const hourly = { time };
@@ -1629,6 +1652,7 @@ test("every call says what is wrong with it", () => {
     ["towns", {}, TOWNS.subarray(0, -20), "damaged"],
     ["terrain", {}, text("nothing"), "damaged"],
     ["airspace", {}, text("nothing"), "damaged"],
+    ["peaks", {}, text("nothing"), "damaged"],
     ["close", { file: "f1" }, undefined, "gone"],
     ["keep", { aircraft: "a1" }, undefined, "gone"],
     ["forget", { aircraft: "a1" }, undefined, "gone"],

@@ -244,7 +244,7 @@ func TestPlanPoints(t *testing.T) {
 		t.Errorf("points %s", text)
 	}
 
-	want := Leg{NM: 24, Track: 128, LevelFt: 4500, FIS: []LegFIS{}}
+	want := Leg{NM: 24, Track: 128, LevelFt: 4500, HeightFt: 4500, FIS: []LegFIS{}}
 	sgb := got[2]
 	leg := *sgb.Leg
 	leg.Minutes = nil

@@ -93,6 +93,7 @@ import {
   withLine,
 } from "./draw/sky.js";
 import { legWinds } from "./draw/legwinds.js";
+import { weatherWords } from "./draw/weather.js";
 import { watchSize } from "./draw/sizes.js";
 import { stageOf } from "./draw/stage.js";
 import { forgetWidths, setAttributes, svg, through } from "./draw/svg.js";
@@ -551,6 +552,7 @@ class View {
     /** @type {(choice: Choice) => DrawnPicks} */
     const picksOf = ({ id }) => ({ ...this.picks, [scene.question]: id });
     markAround(
+      this.#frame,
       stage.options,
       scene,
       flight.fuelUnit,
@@ -895,7 +897,8 @@ class View {
       ? []
       : [
           lowWords(this.#scene.pick, this.#ground, min),
-          cloudWords(this.#air, nm, ft),
+          // The signs are of the clouds, too, but for a flight by IFR.
+          weatherWords(this.#scene.pick, nm) || cloudWords(this.#air, nm, ft),
           spaceWords(this.#spaces, nm),
           darkWords(this.#air, min),
         ].filter(Boolean);

@@ -36,6 +36,7 @@ for (const [on, options] of Object.entries({ "a phone": PHONE, "a PC": PC })) {
         "Rain radar",
         "GAFOR",
         "Airfields, runways",
+        "Mountains, passes",
         "Ground",
       ]);
       // Not that of the page's address, but of the folder of its files.

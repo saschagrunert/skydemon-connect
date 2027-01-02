@@ -457,12 +457,12 @@ func levelNotes(s *sums, add adder) {
 			levelText(s.Levels[0], s.Units[0]))
 	}
 
-	if s.Levels[0] < from+clearFt {
+	if s.Heights[0] < from+clearFt {
 		add(NoteLevel, true, "%s on the first leg is less than %s above the departure.",
 			levelText(s.Levels[0], s.Units[0]), feetText(clearFt))
 	}
 
-	if s.Levels[last] < dest+clearFt {
+	if s.Heights[last] < dest+clearFt {
 		add(NoteLevel, true, "%s on the last leg is less than %s above the destination.",
 			levelText(s.Levels[last], s.Units[last]), feetText(clearFt))
 	}
@@ -488,10 +488,12 @@ func levelNotes(s *sums, add adder) {
 // aboutFt is what an altitude that a flight turns round at is rounded to.
 const aboutFt = 100
 
-// stretch is the legs of one altitude after each other, between two points.
+// stretch is the legs of one altitude after each other, between two points, and
+// HeightFt where that really is, see sink.
 type stretch struct {
 	First, Last int
 	LevelFt     int
+	HeightFt    int
 	Unit        LevelUnit
 }
 
@@ -503,7 +505,9 @@ func (s *sums) stretches() []stretch {
 		if last := len(out) - 1; last >= 0 && out[last].LevelFt == ft {
 			out[last].Last = i + 1
 		} else {
-			out = append(out, stretch{First: i, Last: i + 1, LevelFt: ft, Unit: s.Units[i]})
+			out = append(out, stretch{
+				First: i, Last: i + 1, LevelFt: ft, HeightFt: s.Heights[i], Unit: s.Units[i],
+			})
 		}
 	}
 
@@ -529,10 +533,10 @@ func shortNotes(s *sums, from, dest int, add adder) {
 		text := levelText(one.LevelFt, one.Unit)
 
 		switch {
-		case one.LevelFt > max(before, after) && high < one.LevelFt-1 && s.within(one.LevelFt):
+		case one.LevelFt > max(before, after) && high < one.HeightFt-1 && s.within(one.LevelFt):
 			add(NoteLevel, true, "The way at %s is too short to get that high: the flight gets"+
 				" up to about %s.", text, feetText(high/aboutFt*aboutFt))
-		case one.LevelFt < min(before, after) && low > one.LevelFt+1:
+		case one.LevelFt < min(before, after) && low > one.HeightFt+1:
 			add(NoteLevel, true, "The way at %s is too short to get that low: the flight gets"+
 				" down to about %s.", text, feetText((low+aboutFt-1)/aboutFt*aboutFt))
 		}
@@ -546,12 +550,12 @@ func (s *sums) within(ft int) bool {
 		(ft < slices.Max(s.Levels) || s.Limit == nil || *s.Limit == LimitLeg)
 }
 
-// between are the lowest and the highest altitude of s between two places,
+// between are the lowest and the highest s really is between two places,
 // in NM from the start, both with them.
 func (s *sums) between(from, to float64) (int, int) {
 	low, high := flightplan.MaxLevelFt, 0
 
-	for _, p := range s.Flown.Path {
+	for _, p := range s.heights() {
 		if p.NM >= from-lostNM && p.NM <= to+lostNM {
 			low, high = min(low, whole(p.Ft)), max(high, whole(p.Ft))
 		}

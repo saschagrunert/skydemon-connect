@@ -76,6 +76,7 @@ const byLicence = () => [", ", away(CC_BY, "CC\u00a0BY\u00a04.0")];
  * @returns {Row[]}
  */
 function rowsOf({ fields, points, onWay }, isWindy, notams) {
+  const hasTowns = points.some(({ kind }) => kind === "Town");
   /** @type {(Row | false)[]} */
   const rows = [
     isWindy && {
@@ -126,9 +127,10 @@ function rowsOf({ fields, points, onWay }, isWindy, notams) {
       whose: away("https://ourairports.com", "OurAirports"),
       isPrinted: false,
     },
-    points.some(({ kind }) => kind === "Town") && {
-      what: "Towns",
+    {
+      what: hasTowns ? "Towns, mountains, passes" : "Mountains, passes",
       whose: ["© ", away("https://www.geonames.org", "GeoNames"), byLicence()],
+      isPrinted: hasTowns,
     },
     {
       what: "Ground",

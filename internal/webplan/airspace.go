@@ -106,7 +106,7 @@ func (p *Planner) spacesOf(arg SpacesArg) (Spaces, error) {
 	path := s.heights()
 
 	for i := range all.Spaces {
-		c := &all.Spaces[i]
+		c := all.Spaces[i].sunk(s.SunkFt)
 		one := c.told()
 
 		for _, in := range c.within(path) {
@@ -164,6 +164,34 @@ func (c *crossing) told() Space {
 	return out
 }
 
+// sunk is c with its limits that are flight levels so much lower than they say, as
+// those of the flight are, see sink: a flight at one of them is still at it, and
+// one at an altitude may be above it sooner.
+func (c *crossing) sunk(byFt int) *crossing {
+	lower := func(of airspace.Limit, heights []float64) []float64 {
+		if of.Of != airspace.Level || of.Ft >= endlessFt || byFt == 0 {
+			return heights
+		}
+
+		out := slices.Clone(heights)
+		for i := range out {
+			out[i] -= float64(byFt)
+		}
+
+		return out
+	}
+
+	out := *c
+	out.Low, out.High = lower(c.Space.Lower, c.Low), slices.Clone(lower(c.Space.Upper, c.High))
+
+	// A level may be below an altitude that it is above as they say.
+	for i := range out.High {
+		out.High[i] = max(out.High[i], out.Low[i])
+	}
+
+	return &out
+}
+
 // limitWords are a limit's, as on a chart.
 func limitWords(l airspace.Limit) string {
 	const level = 100
@@ -195,20 +223,21 @@ func (c *crossing) home(s *sums) bool {
 // heightAt is how high a flight is so far from its start.
 type heightAt struct{ NM, Ft float64 }
 
-// heights are those of s all along, between two of them evenly so: at its
-// legs' altitudes where nobody knows how the aircraft climbs.
+// heights are those of s all along, as high as it really is, and between two of
+// them evenly so: at its legs' altitudes where nobody knows how the aircraft climbs.
 func (s *sums) heights() []heightAt {
 	var out []heightAt
 
 	if s.Flown != nil {
-		for _, p := range s.Flown.Path {
-			out = append(out, heightAt{NM: p.NM, Ft: p.Ft})
+		line := s.line()
+		for i, p := range s.Flown.Path {
+			out = append(out, heightAt{NM: p.NM, Ft: line[i]})
 		}
 
 		return out
 	}
 
-	for i, level := range s.Levels {
+	for i, level := range s.Heights {
 		out = append(out,
 			heightAt{NM: s.NM[i], Ft: float64(level)}, heightAt{NM: s.NM[i+1], Ft: float64(level)})
 	}
@@ -416,21 +445,11 @@ func (p *Planner) crossingOf(
 // aren't read.
 func (p *Planner) skyOf(line straightWay) ([]*skyTile, []string) {
 	var (
-		corners, lacks lackedTiles
-		out            []*skyTile
+		lacks lackedTiles
+		out   []*skyTile
 	)
 
-	for i := range line {
-		// All corners of what is around it: it may cut one of a tile.
-		a, b := &line[i].A, &line[i].B
-		for _, lat := range []float64{a.Lat, b.Lat} {
-			for _, lon := range []float64{a.Lon, b.Lon} {
-				corners.add(terrain.CornerOf(lat, lon))
-			}
-		}
-	}
-
-	for _, corner := range corners {
+	for _, corner := range line.corners() {
 		if tile := p.sky[corner]; tile != nil {
 			out = append(out, tile)
 		} else {
@@ -441,14 +460,32 @@ func (p *Planner) skyOf(line straightWay) ([]*skyTile, []string) {
 	return out, lacks.files()
 }
 
+// straightWay is a way in such parts.
+type straightWay []straight
+
+// corners are the tiles that w is in.
+func (w straightWay) corners() lackedTiles {
+	var out lackedTiles
+
+	for i := range w {
+		// All corners of what is around it: it may cut one of a tile.
+		a, b := &w[i].A, &w[i].B
+		for _, lat := range []float64{a.Lat, b.Lat} {
+			for _, lon := range []float64{a.Lon, b.Lon} {
+				out.add(terrain.CornerOf(lat, lon))
+			}
+		}
+	}
+
+	return out
+}
+
 // straight is a part of a way from A to B, whose longitude goes on beyond 180°.
 type straight struct {
 	span
 
 	A, B flightplan.Point
 }
-
-type straightWay []straight
 
 // straights are the way of r in parts that are taken as straight.
 func (r *planned) straights() straightWay {

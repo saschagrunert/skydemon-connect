@@ -42,6 +42,7 @@ func placesIn(r *request, blows weather) []map[string]any {
 			for name, value := range map[string]float64{
 				groundTemp: 18 + when.Sub(exampleAt(14, 0)).Hours(), groundQNH: 1023,
 				groundSpeed: speed, groundDirection: from, groundRain: 0, groundZero: 3000,
+				groundCode: 3, groundCAPE: 0,
 			} {
 				units[name] = groundUnits()[name]
 				hourly[name] = append(hourly[name], value)
@@ -80,6 +81,7 @@ func groundUnits() map[string]string {
 	return map[string]string{
 		groundTemp: "°C", groundQNH: "hPa", groundSpeed: "kn", groundDirection: "°",
 		groundRain: "mm", groundZero: "m", groundLow: "%", groundCode: "wmo code",
+		groundCAPE: "J/kg",
 	}
 }
 
@@ -163,7 +165,7 @@ const exampleURL = "https://api.open-meteo.com/v1/forecast?" +
 	"latitude=50,50,50,50.5,50.5,50.5,50.5,51&longitude=7.5,8,8.5,7,7.5,8,8.5,7" +
 	"&cell_selection=nearest&models=ncep_gfs_global&hourly=" +
 	"temperature_2m,pressure_msl,wind_speed_10m,wind_direction_10m,precipitation," +
-	"freezing_level_height," +
+	"freezing_level_height,weather_code,cape," +
 	"wind_speed_1000hPa,wind_speed_975hPa,wind_speed_950hPa,wind_speed_925hPa," +
 	"wind_speed_900hPa,wind_speed_875hPa,wind_speed_850hPa,wind_speed_825hPa," +
 	"wind_speed_800hPa,wind_speed_775hPa,wind_speed_750hPa,wind_speed_725hPa," +

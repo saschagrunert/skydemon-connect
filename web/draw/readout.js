@@ -56,7 +56,7 @@ export function readingAt(frame, flight, pick, shape, x, exact) {
   const minutes = Math.round(place.min);
   // Between two altitudes feet, by the ten.
   const ft = Math.round(place.ft);
-  const altitude = pick.levels.includes(ft)
+  const altitude = pick.heights.includes(ft)
     ? levelText(pick, ft)
     : altitudeText(Math.round(ft / 10) * 10, "ft");
   return {
@@ -138,7 +138,7 @@ function blankReading(frame, pick, { at, value, name, spots }) {
   const per = perNM(frame, pick);
   const nm = clamp(value / per, 0, pick.dist);
   const next = pick.points.findIndex((point) => point.nm >= nm - 1e-6);
-  const ft = pick.levels[Math.max(1, next) - 1];
+  const ft = pick.heights[Math.max(1, next) - 1];
   return {
     x: frame.x(nm * per),
     y: frame.y(at < 0 ? ft : spots[at].ft),

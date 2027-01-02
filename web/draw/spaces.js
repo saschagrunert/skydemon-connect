@@ -261,6 +261,14 @@ const MARK = 14;
 const LETTERS = 12;
 
 /**
+ * How wide the mark of a kind is, px.
+ *
+ * @param {SpaceKind} kind
+ */
+export const markWidth = (kind) =>
+  Math.max(MARK, widthOf(kind, LETTERS, true) + 6);
+
+/**
  * The mark of a choice that leads through airspace: its kind, as wide as it
  * takes, from 0 on or up to it.
  *
@@ -268,7 +276,7 @@ const LETTERS = 12;
  * @param {boolean} isOn
  */
 export function spaceMark(kind, isOn) {
-  const width = Math.max(MARK, widthOf(kind, LETTERS, true) + 6);
+  const width = markWidth(kind);
   const x = isOn ? 0 : -width;
   return svg(
     "g",

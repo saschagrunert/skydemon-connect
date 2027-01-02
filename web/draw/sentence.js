@@ -249,7 +249,7 @@ function tooHigh({ question, list, pick }) {
     ? inOneUnit(alike).join(alike.length === 2 ? " and " : ", ")
     : isBlown(pick)
       ? nameOf(pick)
-      : levelText(pick, Math.max(...pick.levels));
+      : levelText(pick, Math.max(...pick.heights));
   const why = whyTooHigh(first);
   if (isBlown(first)) {
     // Shorter, but never as if it were said of the plan.

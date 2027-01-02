@@ -59,7 +59,7 @@ type ground struct {
 	// the hour before, snow by its water, and Gust the strongest wind in it.
 	TempC, QNH, North, East, Rain, Gust []*float64
 	// Low is how much of the sky has low clouds, in percent, and Code the
-	// weather in WMO's code 4677: both are only asked for at the airfields.
+	// weather in WMO's code 4677: the clouds are only asked for at the airfields.
 	Low, Code []*float64
 }
 

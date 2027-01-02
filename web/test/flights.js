@@ -370,6 +370,10 @@ const clock = (minutes) =>
  *             none
  *   airspace  what any of its routes leads through: each a kind, from and to how
  *             much of the way it is, and its limits, ft
+ *   qnh       the pressure, hPa, that puts flight levels at other heights, none
+ *             where nobody knows it
+ *   weather   by an altitude, ft, the weather there: each a kind and the parts
+ *             of the way it is in, from and to how much of it
  *   ceilings  what is DrawnFlight.ceilings
  *   lent      true where the aircraft is another than the route's own, so
  *             that none is the planned one, and nothing is as planned
@@ -395,6 +399,8 @@ export function flightOf({
   air = null,
   airspace = [],
   ceilings = [null, null],
+  qnh = null,
+  weather = () => [],
 }) {
   const all = { ...AIRCRAFT, ...hangar };
   const planned = {
@@ -453,19 +459,29 @@ export function flightOf({
     const legs = way.slice(1).map((_, i) => altitudes[i] ?? altitudes[0]);
     const levels = legs.map(({ ft }) => ft);
     const levelUnits = legs.map((leg) => leg.unit);
+    // A flight level is 27 ft lower for each hPa below the standard.
+    const isLower = qnh !== null && levelUnits.includes("FL");
+    const heights = legs.map((leg) =>
+      isLower && leg.unit === "FL" ? leg.ft - 27 * (1013 - qnh) : leg.ft,
+    );
     const dist = last(way).nm;
     const common = {
       points: withLegs(way, levels, wind),
       ground: wind ? GROUND : [null, null],
-      ...{ dist, elev, levels, levelUnits },
+      ...{ dist, elev, levels, levelUnits, heights },
+      qnh: isLower ? qnh : null,
+      weather: weather(Math.max(...levels)).map(({ kind, in: parts }) => ({
+        kind,
+        in: parts.map((part) => part.map((share) => share * dist)),
+      })),
     };
-    const highest = Math.max(...levels);
+    const highest = Math.max(...heights);
     if (!known) {
       return { ...UNKNOWN, ...common, top: highest };
     }
     const load = loads[Object.keys(routes).indexOf(picks.route)];
     const own = { ...all[picks.aircraft], ...load };
-    const still = fly(own, picks.power, way, elev, levels);
+    const still = fly(own, picks.power, way, elev, heights);
     const flight = wind ? inWind(still, wind) : { ...still, wind: null };
     if (!flight) {
       const { top } = still;
@@ -748,11 +764,11 @@ const airOn = (dist, air) => ({
 const STRICT = ["P", "R", "A", "B", "C", "CTR", "D"];
 
 /** An airspace by shares of the way, on a flight: as webplan has it. */
-function spacesOn({ dist, path, points, levels }, airspace) {
+function spacesOn({ dist, path, points, heights }, airspace) {
   const way =
     path.length > 0
       ? path
-      : levels.flatMap((ft, i) => [
+      : heights.flatMap((ft, i) => [
           [points[i].nm, ft],
           [points[i + 1].nm, ft],
         ]);
@@ -920,6 +936,24 @@ export const FLIGHTS = {
     air: EVENING,
     ceilings: [3000, 1500],
     routes: { "via SGB": VIA_SGB, "via KOBLN": VIA_KOBLN },
+  }),
+  // Ice up in the clouds, showers on the way, and lower than it says.
+  icy: flightOf({
+    unit: "FL",
+    hills: HILLS,
+    air: { ...EVENING, dark: [] },
+    wind: (ft, nm) => Math.round(4 + ft / 300 + nm / 10),
+    qnh: 990,
+    airspace: [{ kind: "CTR", from: 0.3, to: 0.5, low: 6000, high: 9500 }],
+    levels: [3500, 5500, 6500, 7500, 9500],
+    weather: (ft) =>
+      [
+        ft > 9000 && { kind: "thunder", in: [[0.7, 0.85]] },
+        ft > 6000 && { kind: "ice", in: [[0.25, 0.5]] },
+        ft > 5000 && { kind: "showers", in: [[0.55, 0.65]] },
+        ft < 7000 && { kind: "cloud", in: [[0.72, 0.8]] },
+      ].filter(Boolean),
+    routes: { "via SGB": [VIA_SGB[0], 6500], "via KOBLN": VIA_KOBLN },
   }),
   morning: flightOf({
     hills: STEEP,

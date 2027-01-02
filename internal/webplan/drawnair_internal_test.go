@@ -369,8 +369,8 @@ func TestCloudsForFewPlaces(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Of 14 levels there are 62 values.
-	for places, want := range map[int]bool{1: true, 48: true, 49: false, mostWindCorners: false} {
+	// Of 14 levels there are 64 values.
+	for places, want := range map[int]bool{1: true, 46: true, 47: false, mostWindCorners: false} {
 		r.Corners = make([]corner, 0, places)
 		for i := range places {
 			r.Corners = append(r.Corners, corner{Lat: 100, Lon: i})
@@ -378,7 +378,7 @@ func TestCloudsForFewPlaces(t *testing.T) {
 
 		address := r.url()
 		if got := strings.Contains(address, levelCover) &&
-			strings.Contains(address, groundZero); got != want {
+			strings.Contains(address, groundZero+","+groundCode+","+groundCAPE); got != want {
 			t.Errorf("%d places: %t", places, got)
 		}
 
