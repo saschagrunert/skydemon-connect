@@ -1,13 +1,14 @@
 // A flight of 60 NM by a route with figures of the cruise, the climb and the
 // descent, in the night, and the way back: the EFB app calls the descent, has
 // the cruise planned beside the one flown and the sun at the landing, and
-// before the next flight the cruise it measured.
+// before the next flight the cruise it measured. And two flights of a session,
+// the first in the night, the second into it.
 "use strict";
 
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { session } = require("./world.js");
-const { AIRPORTS, EDAA, airport, route } = require("./places.js");
+const { AIRPORTS, EDAA, EDBB, EDCC, airport, route } = require("./places.js");
 const { along, distanceNm } = require("./sim.js");
 
 const performance = {
@@ -77,4 +78,34 @@ test("a cruise of 50 NM: beside the plan once steady, the descent called once, t
       page.said("aboutMore"),
       /Measured 120 kt TAS · 45\.4 L\/h at 4,000 ft; planned 110 · 36\.0/,
     );
+  }));
+
+test("a flight in the night, then one by day that lands in the night: the second alone is in amber, though MSFS's flight is the same", () =>
+  session({}, async (flight) => {
+    const { pilot, skyDemon, efb, clock } = flight;
+    const page = efb.open();
+    skyDemon.save(route(EDAA, EDBB, { performance }), { ago: 3600 });
+    await pilot.prepare();
+    await pilot.depart(EDBB);
+    await flight.run(60);
+    assert.match(page.said("nextCard"), / before, at night/);
+    assert.ok(!page.amber("nextCard"));
+    await pilot.arrive(EDBB);
+    await pilot.shutDown();
+
+    // Parked until some minutes before the civil twilight ends, 36 minutes
+    // after the sunset.
+    clock.setBy = 16 * 3600 + 7 * 60 - clock.seconds();
+    skyDemon.save(route(EDBB, EDCC, { performance }));
+    await pilot.stand(60);
+    await pilot.depart(EDCC);
+    await flight.run(60);
+    assert.match(
+      page.said("nextCard"),
+      / \| Sunset 15:3\dZ \| · \| lands 4\d min after, at night/,
+    );
+    assert.ok(page.amber("nextCard"));
+    // Still, as it is dark around the aircraft.
+    await flight.run(6 * 60);
+    assert.ok(page.amber("nextCard"));
   }));

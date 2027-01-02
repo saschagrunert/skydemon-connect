@@ -1258,7 +1258,7 @@
               degreesApart(a.course, track) - degreesApart(b.course, track),
           );
         if (p && on) {
-          return ilsShown(on, ident(p.fac));
+          return ilsShown(on, p.fac);
         }
       }
       const [first] = all;
@@ -1267,7 +1267,7 @@
           ? first.sides.find((s) => s.name === first.shown)
           : null;
       return first && first.p && planned
-        ? ilsShown(planned, ident(first.p.fac))
+        ? ilsShown(planned, first.p.fac)
         : null;
     }
 

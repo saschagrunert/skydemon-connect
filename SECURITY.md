@@ -709,8 +709,8 @@ it as any other.
   for you, but for what you forget there. Before, it says which of your
   flights, aircraft and names of waypoints **Keep** replaces.
 - **What Open in the planner hands over.** The tray's item makes such a link
-  of the route in use, with its trip, its aircraft and the names of your user
-  waypoints on it, and opens it in your browser, which doesn't send that part
+  of the route in use, with its trip, its aircraft and the names of its
+  waypoints, and opens it in your browser, which doesn't send that part
   to GitHub. In that tab, too, nothing is kept until you tap **Keep**.
 - **SkyDemon's Routes folder.** Chrome, Edge and their like on a PC let the page
   into one folder, which you pick in the browser's own dialog, as you click **To

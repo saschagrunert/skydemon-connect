@@ -290,13 +290,13 @@
   }
 
   /**
-   * The ILS of side, see ilsSides, at airport, as the page shows it: as an
-   * approach of which nothing else is known, with the rate it takes now.
+   * The ILS of side, see ilsSides, at the airport fac, as the page shows it: as
+   * an approach of which nothing else is known, with the rate it takes now.
    * @param {ReturnType<typeof ilsSides>[0]} side
-   * @param {string} airport
+   * @param {FieldPlace["fac"]} fac
    * @returns {ApproachShown}
    */
-  function ilsShown({ name, ils, freq }, airport) {
+  function ilsShown({ name, ils, freq }, fac) {
     const [deg, course] = [ils.glideslopeAngle, ils.localizerCourse];
     const path = !!ils.hasGlideslope && deg >= ILS_DEG[0] && deg < ILS_DEG[1];
     const kind = path ? "ILS" : "LOC";
@@ -306,7 +306,7 @@
     return {
       needs: "n",
       phase: "",
-      at: planePosition(),
+      at: { lat: fac.lat, lon: fac.lon },
       kind,
       freq,
       ident: /^[A-Z0-9]{1,8}$/.test(called) ? called : "",
@@ -318,7 +318,7 @@
       climbFt: 0,
       points: [],
       hold: null,
-      airport,
+      airport: ident(fac),
       runway: name,
       name: kind + " " + name,
       minimum: null,

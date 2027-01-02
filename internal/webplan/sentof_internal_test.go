@@ -3,13 +3,14 @@ package webplan
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
+	"math/rand/v2"
 	"os"
 	"strings"
 	"testing"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
-	"github.com/saschagrunert/skydemon-connect/internal/userwaypoints"
 )
 
 // theirFile is a file of SkyDemon's.
@@ -74,7 +75,9 @@ func TestLinkToWithWhatIsBesideIt(t *testing.T) {
 	}
 
 	point := plans[0].Points[1]
-	own := []userwaypoints.Waypoint{{Lat: point.Lat, Lon: point.Lon, Name: "Old mill"}}
+	own := []NamedPoint{{
+		Lat: point.Lat, Lon: point.Lon, Name: "Old mill", Kind: PointUserWaypoint, From: NameOwn,
+	}}
 
 	link, err := LinkTo(file, &craft, 1, own)
 	if err != nil {
@@ -101,6 +104,91 @@ func TestLinkToWithWhatIsBesideIt(t *testing.T) {
 
 		if r := openedBy(t, link).flights[0].Routes[0]; r.Craft != nil {
 			t.Error("with an aircraft")
+		}
+	}
+}
+
+// A fix or a radio aid the app knows a point by is that on the page as well,
+// though SkyDemon has it as Unknown and the page has no such place.
+func TestLinkToWithFixes(t *testing.T) {
+	t.Parallel()
+
+	const dir = "../flightplan/testdata/"
+
+	file := theirFile(t, dir, "Meerane - Altenburg.flightplan")
+	file.Data = bytes.ReplaceAll(file.Data, []byte(`ToType="UserWaypoint"`),
+		[]byte(`ToType="Unknown"`))
+
+	plans, _, err := flightplan.ParseRoutes(bytes.NewReader(file.Data), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	point := plans[0].Points[1]
+	if !point.Is("Unknown") {
+		t.Fatalf("the point is %s", point.Type)
+	}
+
+	for id, fix := range map[string]string{"ROBEG": "ROBEG", "SKZ": ""} {
+		link, err := LinkTo(file, nil, 1, []NamedPoint{{
+			Lat: point.Lat, Lon: point.Lon, Ident: id, Kind: PointWaypoint, From: NameSimBrief,
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		there := openedBy(t, link)
+		unknown := &there.flights[0].Routes[0].Route.Points[1]
+
+		if got := there.pointOf(unknown); got.ID != id || !got.Coded || got.Kind != PointWaypoint {
+			t.Errorf("%s is %+v", id, got)
+		}
+
+		if got := there.fixAt(unknown); got != fix {
+			t.Errorf("SimBrief's %s: %q", id, got)
+		}
+	}
+}
+
+// The aircraft's checklists go along, so that the file is the same byte for
+// byte, but where the address would get too long by them.
+func TestLinkToWithChecklists(t *testing.T) {
+	t.Parallel()
+
+	// What a zip makes no smaller than an address may be.
+	noise := make([]byte, MaxLink)
+	_, _ = rand.NewChaCha8([32]byte{}).Read(noise)
+
+	for _, tc := range []struct {
+		why, lists string
+		whole      bool
+	}{
+		{"short", checklists("Fuel"), true},
+		{"long", strings.Replace(
+			checklists("Fuel"), "Fuel", hex.EncodeToString(noise), 1), false},
+	} {
+		mine := openedPlanner(t, withLists(tc.lists)).files[0].Data
+
+		link, err := LinkTo(File{Name: exampleFile, Data: mine}, nil, 1, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if len(link) > MaxLink {
+			t.Errorf("%s: an address of %d characters", tc.why, len(link))
+		}
+
+		there := openedBy(t, link)
+
+		// What "To the sim" writes there.
+		_, data, err := there.skydemon(FlightArg{Flight: there.flights[0].Head.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if bytes.Equal(data, mine) != tc.whole ||
+			bytes.Contains(data, []byte("Check")) != tc.whole {
+			t.Errorf("%s: opened %.3000s", tc.why, data)
 		}
 	}
 }

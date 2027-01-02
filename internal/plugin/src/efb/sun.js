@@ -170,25 +170,38 @@
    */
   class SunWatch {
     constructor() {
-      // noted is the flight the log was told of last, and dark whether that
-      // began at night, where a landing at night is no surprise.
-      this.noted = -1;
+      // flight is the app's flight looked at last, takeoff its takeoff then,
+      // and landed whether it landed since: the next one begins with another
+      // takeoff, or waits for one, see look. noted is whether the log was told
+      // of it, and dark whether it took off at night, where a landing at night
+      // is no surprise.
+      this.flight = -1;
+      /** @type {number | null} */
+      this.takeoff = null;
+      this.landed = false;
+      this.noted = false;
       this.dark = false;
     }
 
     /**
      * The sun at the end of d, by live, or at its alternate on a diversion, in
-     * the app's flight of number flight, zulu the sim's UTC: null where the time
-     * there or the date isn't known, after the landing, and by day.
+     * the app's flight of number flight, which took off at takeoff, null before
+     * and where not known, zulu the sim's UTC: null where the time there or the
+     * date isn't known, after the landing, and by day.
      * @param {RouteDetails | null} d
      * @param {Live} live
      * @param {number} zulu
      * @param {number} flight
+     * @param {number | null} takeoff
      * @returns {SunThen | null}
      */
-    look(d, live, zulu, flight) {
+    look(d, live, zulu, flight, takeoff) {
       const { trip } = live;
-      if (!d || !logsLive(live, d.route) || !trip || trip.does === "landed") {
+      if (trip && trip.does === "landed") {
+        this.landed = true;
+        return null;
+      }
+      if (!d || !logsLive(live, d.route) || !trip) {
         return null;
       }
       const { points } = d.route;
@@ -202,9 +215,22 @@
       const now = simClock(zulu);
       const lands = now === null ? NaN : now + there.ete * 1000;
       const sun = now === null ? null : sunThen(place, lands);
-      if (this.noted !== flight) {
-        this.noted = flight;
-        this.dark = now !== null && !isSunAbove(SUN_DEEP, points[0], now);
+      const starts = trip.does === "starts";
+      const other = takeoff !== this.takeoff;
+      const next = flight !== this.flight || (this.landed && (starts || other));
+      if (next || starts || other) {
+        const ago = takeoff === null ? 0 : secondsBetween(takeoff, zulu);
+        this.dark =
+          now !== null && !isSunAbove(SUN_DEEP, points[0], now - ago * 1000);
+        this.takeoff = takeoff;
+      }
+      if (next) {
+        this.flight = flight;
+        this.landed = false;
+        this.noted = false;
+      }
+      if (!this.noted) {
+        this.noted = true;
         const says = sun ? sunParts(sun).join(", ") : "by day";
         const text =
           now === null

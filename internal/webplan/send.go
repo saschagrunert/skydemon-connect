@@ -28,14 +28,26 @@ const checklistsMark = "<!-- SkyDemonConnect: checklists -->"
 // opens where neither its aircraft nor its file's other routes are, and of a
 // .gpx with the names of its points that another device can't know. Of a trip
 // it is all its flights, which open there as that trip, see onTheirOwn and
-// together.
+// together. The aircraft's checklists stay out, see withoutChecklists.
 func (p *Planner) send(arg SendArg) (SentFlight, []byte, error) {
+	return p.sendAs(arg, withoutChecklists)
+}
+
+// lessOf is what of a file's data goes along: all but the checklists, see
+// withoutChecklists, or all of it, see asItIs.
+type lessOf func(data []byte) ([]byte, error)
+
+// asItIs is data, whole.
+func asItIs(data []byte) ([]byte, error) { return data, nil }
+
+// sendAs is send, of the files what less leaves of them.
+func (p *Planner) sendAs(arg SendArg, less lessOf) (SentFlight, []byte, error) {
 	picks, err := p.picksToSend(&arg)
 	if err != nil {
 		return SentFlight{}, nil, err
 	}
 
-	files, whole, err := onTheirOwn(picks)
+	files, whole, err := onTheirOwn(picks, less)
 	if err != nil {
 		return SentFlight{}, nil, err
 	}
@@ -43,7 +55,7 @@ func (p *Planner) send(arg SendArg) (SentFlight, []byte, error) {
 	note := ""
 
 	if len(picks) > 1 {
-		files, err = together(picks, files)
+		files, err = together(picks, files, less)
 		if err != nil {
 			return SentFlight{}, nil, err
 		}
@@ -96,13 +108,13 @@ func (p *Planner) picksToSend(arg *SendArg) ([]*pick, error) {
 	return out, nil
 }
 
-// onTheirOwn are the files of picks, one of each, and whether all have their
-// aircraft whole.
-func onTheirOwn(picks []*pick) ([]zipped, bool, error) {
+// onTheirOwn are the files of picks, one of each, as less leaves them, and
+// whether all have their aircraft whole.
+func onTheirOwn(picks []*pick, less lessOf) ([]zipped, bool, error) {
 	files, whole := make([]zipped, 0, len(picks)), true
 
 	for _, one := range picks {
-		file, data, err := one.toSend()
+		file, data, err := one.toSend(less)
 		if err != nil {
 			return nil, false, err
 		}
@@ -114,8 +126,8 @@ func onTheirOwn(picks []*pick) ([]zipped, bool, error) {
 	return files, whole, nil
 }
 
-// toSend is the file of k with its route alone.
-func (k *pick) toSend() (SkyDemonFile, []byte, error) {
+// toSend is the file of k with its route alone, as less leaves it.
+func (k *pick) toSend(less lessOf) (SkyDemonFile, []byte, error) {
 	file, data, err := k.skydemon()
 	if err != nil {
 		return SkyDemonFile{}, nil, err
@@ -133,7 +145,7 @@ func (k *pick) toSend() (SkyDemonFile, []byte, error) {
 		return SkyDemonFile{}, nil, err
 	}
 
-	data, err = withoutChecklists(data)
+	data, err = less(data)
 
 	return file, data, err
 }
@@ -141,8 +153,8 @@ func (k *pick) toSend() (SkyDemonFile, []byte, error) {
 // together are the files of a trip of picks, each of one of them: one file of
 // them all where they have the same aircraft, as that is most of each. It is an
 // error where they wouldn't open as this trip.
-func together(picks []*pick, files []zipped) ([]zipped, error) {
-	one, err := inOneFile(picks, files)
+func together(picks []*pick, files []zipped, less lessOf) ([]zipped, error) {
+	one, err := inOneFile(picks, files, less)
 	if err != nil {
 		return nil, err
 	}
@@ -162,10 +174,10 @@ func together(picks []*pick, files []zipped) ([]zipped, error) {
 
 // inOneFile is one file of the files of picks, nil where they have to be files
 // of their own.
-func inOneFile(picks []*pick, files []zipped) (*zipped, error) {
+func inOneFile(picks []*pick, files []zipped, less lessOf) (*zipped, error) {
 	if areTheirFile(picks) {
 		file := picks[0].Route.File
-		data, err := withoutChecklists(file.Data)
+		data, err := less(file.Data)
 
 		return &zipped{Name: fileName(baseName(file.Head.Name), "", routeExt), Data: data}, err
 	}

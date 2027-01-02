@@ -720,7 +720,12 @@
             t.live.metar = metar;
             favourRunway(t.live, this.fieldLooks.favourable(metar));
             if (metar) {
-              metar.warns = metarWarnings(this.fieldLooks, d, metar);
+              metar.warns = metarWarnings(
+                this.fieldLooks,
+                d,
+                metar,
+                flightLevelFlown(t.log || d, t.live),
+              );
             }
             t.live.fis = this.watch.fis.here(
               planePosition(),
@@ -739,6 +744,7 @@
               t.live,
               SimVar.GetSimVarValue("E:ZULU TIME", "seconds"),
               this.flight,
+              t.times.takeoff,
             );
           }
           this.log.set(t.log);
