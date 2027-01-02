@@ -34,7 +34,10 @@ the hills, a row for each altitude, and the weight and balance">
 - [Weight and balance](#weight-and-balance):
   [change the loading](#change-the-loading)
 - [Takeoff and landing](#takeoff-and-landing):
-  [METAR and TAF](#metar-and-taf), [weather minima](#weather-minima),
+  [METAR and TAF](#metar-and-taf),
+  [the hours at an airfield](#the-hours-at-an-airfield),
+  [where the models disagree](#where-the-models-disagree),
+  [weather minima](#weather-minima),
   [crosswind limit](#crosswind-limit)
 - [NOTAMs](#notams)
 - [Take it along](#take-it-along): [open in SkyDemon](#open-in-skydemon),
@@ -259,7 +262,8 @@ then. The way back, and what else follows in a trip, moves with it.
 
 An hour has a mark where the crosswind is over your limit, a runway is too
 short or tight, or the weather is below your [minima](#weather-minima), and a
-ring where a VFR flight takes off or lands after sunset.
+ring where a VFR flight takes off or lands after sunset, or where the forecast
+has a thunderstorm, fog or low cloud at an airfield that no TAF tells of.
 
 For any other time tap the one below the name of the flight.
 
@@ -434,9 +438,14 @@ within 50 NM of the destination where your aircraft can land: which way and
 how far each is, the fuel above the minimum with it as the alternate, e.g.
 `+25.2 L`, and the runway left, dry and without a wind.
 
-They are ideas: weather, airspace, opening hours and whether you may land
-there aren't checked. None counts in the flight's fuel: plan the one you take
-in SkyDemon.
+With a forecast each has a row for its weather, by the METAR and the TAF there
+or of the nearest station: **an amber triangle** for one below
+[your minima](#weather-minima) or with a thunderstorm, **a dot** for one with
+nothing below them, **a ring** where nobody knows. Tap **METAR and TAF there**
+for all of them.
+
+They are ideas: airspace, opening hours and whether you may land there aren't
+checked. None counts in the flight's fuel: plan the one you take in SkyDemon.
 
 ## Weight and balance
 
@@ -482,7 +491,8 @@ much runway the flight needs to or from 50 ft, and how much is **left** or
 <p>
 <img src="images/web/runways-1440.png" width="720"
 alt="A takeoff with 130 m left and an amber triangle, a landing with more than 500 m
-left, and under each a compass with the wind, the METAR and the TAF">
+left, and under each a compass with the wind, the hours by the forecast with a
+made-up storm, the METAR and the TAF">
 </p>
 
 - **Tight**, with an amber triangle, is a runway that is long enough, but has
@@ -518,6 +528,24 @@ shown, but `not counted`, and so is what is only for a time.
 
 The time, the fuel and the altitudes go by the forecast alone. METARs and TAFs
 here aren't for operational flight use: get your briefing where you always do.
+
+### The hours at an airfield
+
+With a forecast a strip below the compass has up to 24 hours at the airfield,
+with a line at the time you are there: **low cloud**, the more of it the
+stronger the grey, with stripes for **fog** and a flash for **thunderstorms**,
+then **rain** and **gusts**, with the most of each at the end.
+
+**It is no METAR**: a model knows no ceiling and misses much of the fog, so the
+strip is never compared with your minima.
+
+### Where the models disagree
+
+The figures go by one model, the finest there is. Where the others have a
+crosswind that differs by 5 kt or more, the range of all stands beside it, e.g.
+`8 to 17 across by model`. A ring tells of a model whose crosswind is over your
+limit, or that favours another runway. Once a METAR counts at the airfield
+there is neither.
 
 ### Weather minima
 
@@ -725,10 +753,11 @@ What it sends, and to whom:
   days.
 - **The METARs and TAFs**, with a forecast, are
   [metars.eu](https://metars.eu/)'s. It gets the **codes of your airfields and
-  alternates**, of airports near them and, within 3 hours of the flight, **of
-  airports near your route**, 20 at most, so it can tell about where the flight
-  goes. It says that it keeps such requests in its logs, with the browser and
-  the time.
+  alternates**, of airports near them and near the
+  [alternates nearby](#alternates-nearby) and, within 3 hours of the flight,
+  **of airports near your route**, 20 at most, so it can tell about where the
+  flight goes. It says that it keeps such requests in its logs, with the browser
+  and the time.
 - **The chart** comes from the server of
   [open flightmaps](https://www.openflightmaps.org/)
   (`nwy-tiles-api.prod.newaydata.com`), for each flight you open, without a

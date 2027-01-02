@@ -41,7 +41,7 @@ func (p *Planner) hours(arg *HoursArg) (Hours, error) {
 	}
 
 	usual, now := f.pick(arg.Picks), time.UnixMilli(arg.Now)
-	figures := p.figuresOf(usual)
+	figures, minima := p.figuresOf(usual), p.minimaOf(usual.Route.Head.Rules)
 
 	all, err := p.hoursAround(usual, air, arg.Departures, now)
 	if err != nil {
@@ -67,7 +67,7 @@ func (p *Planner) hours(arg *HoursArg) (Hours, error) {
 		row.Name = row.Short + "Z"
 		row.Planned = isOwn(one) || !hasOwn && one.Off.Equal(air.Off)
 		row.Plan = row.Plan && isOwn(one)
-		row.Marks = marksOf(s, fields)
+		row.Marks = marksOf(s, fields, &minima)
 
 		out.Choices = append(out.Choices, row)
 		out.Departures[row.ID] = one.Departures
@@ -245,9 +245,10 @@ func (t *tripHours) wholeHours(
 
 // marksOf is what of the airfields of s, which fields are, to look at as it
 // takes off and lands then: the runways, the crosswind and the weather as
-// runwayNote and weatherNote tell them, and VFR between sunset and sunrise. Each
-// with words for a narrow key last.
-func marksOf(s *sums, fields []PlanField) []Mark {
+// runwayNote and weatherNote tell them, where no report tells it that by the
+// forecast, and VFR between sunset and sunrise. Each with words for a narrow key
+// last.
+func marksOf(s *sums, fields []PlanField, minima *PlanMinima) []Mark {
 	out := []Mark{}
 	add := func(kind MarkKind, words ...string) {
 		out = append(out, Mark{Kind: kind, Words: words})
@@ -269,6 +270,10 @@ func marksOf(s *sums, fields []PlanField) []Mark {
 	tight, _ := fieldsWith(fields, distances.Tight)
 	if len(tight) > 0 && len(short) == 0 {
 		add(MarkWarning, prose.Listed(tight)+" tight", "tight", "tight")
+	}
+
+	if words := s.foreseen(fields, minima); words != nil {
+		add(MarkKnown, words...)
 	}
 
 	off, ok := s.leaves()

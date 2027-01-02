@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/distances"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
@@ -296,4 +297,101 @@ func TestNearbyUnknown(t *testing.T) {
 			t.Errorf("%+v", one)
 		}
 	}
+}
+
+// nearbyText is the weather of a plan's airfields nearby, e.g. "EDXA look METAR EDXB".
+func nearbyText(plan *Plan) string {
+	out := make([]string, 0, len(plan.Nearby))
+
+	for i := range plan.Nearby {
+		one := &plan.Nearby[i]
+		if one.Weather == nil {
+			out = append(out, one.Airfield.ID+" none")
+
+			continue
+		}
+
+		words := one.Airfield.ID + " " + string(one.Weather.Sky.State)
+		if one.Weather.METAR != nil {
+			words += " METAR " + one.Weather.METAR.Station
+		}
+
+		if one.Weather.TAF != nil {
+			words += " TAF " + one.Weather.TAF.Station
+		}
+
+		out = append(out, words)
+	}
+
+	return strings.Join(out, ", ")
+}
+
+// Each alternate nearby has the weather of one station as the flight would be
+// there, the nearest whose reports count: they are asked for as ideas, and told
+// against the same minima as elsewhere.
+func TestNearbyWeather(t *testing.T) {
+	t.Parallel()
+
+	p := New("test")
+
+	_, err := p.airports(None{}, []byte(strings.NewReplacer(
+		"FIRST", "EDXA", "SECOND", "EDXB", "THIRD", "EDXC",
+	).Replace(aroundEDFE)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	exampleOpen(t, p, exampleFile)
+
+	// EDXA has the station of EDXB, 6 NM away, as EDXC has, and which has
+	// its own.
+	now, off := exampleAt(13, 52), exampleAt(14, 0)
+	airIn(t, p, off, now, turning)
+
+	step := func(asks, want string) Plan {
+		t.Helper()
+
+		got := planAt(t, p, off, now)
+		checkWay(t, &got, nearbyText, asks, want)
+
+		return got
+	}
+
+	step("metar EDXB, taf EDXB", "EDXA unknown, EDXB unknown, EDXC unknown")
+	takeReport(t, p, KindMETAR, "EDXB", "EDXB 201350Z 29006KT 9999 BKN009 15/12 Q1018", now)
+	step("taf EDXB", "EDXA look METAR EDXB, EDXB look METAR EDXB, EDXC look METAR EDXB")
+	takeReport(t, p, KindTAF, "EDXB", "TAF EDXB"+fairTAF, now)
+
+	got := step("", "EDXA look METAR EDXB TAF EDXB, EDXB look METAR EDXB TAF EDXB, "+
+		"EDXC look METAR EDXB TAF EDXB")
+
+	one := &got.Nearby[1]
+	if s := skyText(&one.Weather.Sky); s !=
+		"look 900 10000: ceiling 900 ft (below 1,500 ft for VFR)" {
+		t.Error(s)
+	}
+
+	if there := *got.Fields[1].At + int64(one.Minutes)*60_000; one.Weather.At != there {
+		t.Errorf("at %d, not %d", one.Weather.At, there)
+	}
+
+	// None of it counts in a figure.
+	if got.Fields[1].METAR != nil || got.Fields[1].Sky.State != SkyUnknown {
+		t.Errorf("%+v", got.Fields[1].METAR)
+	}
+
+	// Without a wind nobody knows when that is, nor is there a report long before
+	// it, and nobody needs one long after it.
+	still := planOf(t, p, 0, Picks{})
+	if s := nearbyText(still); s != "EDXA none, EDXB none, EDXC none" {
+		t.Errorf("in still air %q", s)
+	}
+
+	now = off.Add(-tafAhead)
+
+	step("", "EDXA none, EDXB none, EDXC none")
+
+	now = off.Add(3 * time.Hour)
+
+	step("", "EDXA none, EDXB none, EDXC none")
 }

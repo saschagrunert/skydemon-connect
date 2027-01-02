@@ -443,6 +443,21 @@
   margin: 0;
 }
 
+/* A row more, for the weather. */
+.nearby.aired-too li {
+  grid-row: span 6;
+}
+
+.nearby .dot:is(.open, .none) {
+  width: 8px;
+  height: 8px;
+  margin-inline: 2px;
+}
+
+.reports-there .link {
+  margin-bottom: -8px;
+}
+
 .nearby .pointer {
   fill: var(--way);
 }

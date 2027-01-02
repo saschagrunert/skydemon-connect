@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/distances"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
@@ -77,8 +78,10 @@ func (a *place) isOpen() bool {
 // counted, the nearest first: none with an alternate, or one that can't be read,
 // and where the fuel doesn't get there. Each has a runway that is long enough for
 // the landing, with goingOnKg as in fieldsOf: one that leaves less than advised is
-// there only where there are too few others.
-func (p *Planner) nearby(s *sums, figures *craftFigures, goingOnKg *int) ([]Nearby, error) {
+// there only where there are too few others. r asks for their reports.
+func (p *Planner) nearby(
+	s *sums, figures *craftFigures, goingOnKg *int, r *reporter, minima *PlanMinima,
+) ([]Nearby, error) {
 	if s.Fueled && s.Left < 0 || !s.Pick.Route.withoutAlternate() {
 		return nil, nil
 	}
@@ -88,12 +91,15 @@ func (p *Planner) nearby(s *sums, figures *craftFigures, goingOnKg *int) ([]Near
 
 	var fine, tight []Nearby
 
+	places := map[string]*flightplan.Point{}
+
 	for _, one := range p.around(s.Pick.Route) {
 		if len(fine) == mostNearby {
 			break
 		}
 
 		field := p.airfield(one)
+		places[field.ID] = one
 
 		out, err := s.nearbyAt(one, &field,
 			figures.runwayAt(p.endsOf(&field), &field, weightKg, least))
@@ -109,7 +115,59 @@ func (p *Planner) nearby(s *sums, figures *craftFigures, goingOnKg *int) ([]Near
 		}
 	}
 
-	return nearest(fine, tight), nil
+	out := nearest(fine, tight)
+	r.tellNear(out, places, s.fieldTimes().To, minima)
+
+	return out, nil
+}
+
+// tellNear gives each of some airfields near the destination its weather, for a
+// flight that lands there at a time, until that is over. places is where they are.
+func (r *reporter) tellNear(
+	all []Nearby, places map[string]*flightplan.Point, lands *time.Time, minima *PlanMinima,
+) {
+	if lands == nil || r.now.After(lands.Add(reportsAfter)) {
+		return
+	}
+
+	for i := range all {
+		field := &all[i].Airfield
+		there := lands.Add(time.Duration(all[i].Minutes) * time.Minute)
+		all[i].Weather = r.near(field, places[field.ID], there, minima)
+	}
+}
+
+// near is the weather at an airfield near the destination, against the same minima
+// as elsewhere. Only one station is asked for each, the nearest whose weather
+// counts there, as they are no more than ideas: nil without one, and where no
+// report reaches the time.
+func (r *reporter) near(
+	field *Airfield, place *flightplan.Point, when time.Time, minima *PlanMinima,
+) *NearbyWeather {
+	if when.After(r.now.Add(tafAhead)) {
+		return nil
+	}
+
+	all := slices.DeleteFunc(r.p.stationsOf(field, place.Lat, place.Lon), func(one station) bool {
+		return !one.Known || !one.near(field)
+	})
+	if len(all) == 0 {
+		return nil
+	}
+
+	from := len(r.Asks)
+	reports := r.of(field, all[:1], when)
+
+	for i := range r.Asks[from:] {
+		r.Asks[from+i].Way = true
+	}
+
+	return &NearbyWeather{
+		At:    when.UnixMilli(),
+		METAR: reports.METAR.shown(when, &CountedWind{}),
+		TAF:   reports.TAF.shown(when, &CountedWind{}),
+		Sky:   reports.sky(field, minima),
+	}
 }
 
 // nearest are mostNearby airfields at most, the nearest first, of tight ones only
@@ -303,7 +361,7 @@ func (s *sums) nearbyAt(
 		Airfield: *field, NM: tenth(onto.NM), Track: trackOf(onto.Track),
 		Minutes: minutes(onto.Flown.end()), Fuel: s.burned(onto.Flown.end()), Wind: onto.InWind,
 		Spare: nil, Left: nil, LeftMin: nil, LeftM: nil, LengthM: runway.AvailableM,
-		Tight: runway.Verdict == distances.Tight,
+		Tight: runway.Verdict == distances.Tight, Weather: nil,
 	}
 
 	if runway.NeedM > 0 {

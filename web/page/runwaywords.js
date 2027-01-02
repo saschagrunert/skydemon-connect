@@ -166,6 +166,25 @@ export function windWords(field, end, over) {
 }
 
 /**
+ * From what to what the crosswind is by the models, where they disagree: behind
+ * the one that counts, or by itself.
+ *
+ * @param {Pick<PlanField, "spread">} field
+ * @param {boolean} isBehind
+ * @returns {Child}
+ */
+export const acrossWords = ({ spread: { across } }, isBehind) =>
+  across.length > 0 &&
+  h(
+    "span",
+    { class: "by-model" },
+    isBehind && ", ",
+    nb(
+      `${across[0]} to ${across[1]}${isBehind ? "" : "\u00a0kt"} across by model`,
+    ),
+  );
+
+/**
  * The crosswind on a runway over the pilot's limit by another wind than that of
  * windWords, null for none.
  *

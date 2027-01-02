@@ -19,16 +19,20 @@ const (
 	groundSpeed     = "wind_speed_10m"
 	groundDirection = "wind_direction_10m"
 	groundRain      = "precipitation"
+	groundLow       = "cloud_cover_low"
+	groundCode      = "weather_code"
 
 	unitTemp = "°C"
 	unitQNH  = "hPa"
 	unitRain = "mm"
+	unitCode = "wmo code"
 
 	leastTempC = -90
 	mostTempC  = 60
 	leastQNH   = 850
 	mostQNH    = 1100
 	mostRainMm = 500
+	mostCode   = 99
 )
 
 const (
@@ -54,6 +58,9 @@ type ground struct {
 	// North and East are the wind's, see wind, and Rain is what has fallen in
 	// the hour before, snow by its water, and Gust the strongest wind in it.
 	TempC, QNH, North, East, Rain, Gust []*float64
+	// Low is how much of the sky has low clouds, in percent, and Code the
+	// weather in WMO's code 4677: both are only asked for at the airfields.
+	Low, Code []*float64
 }
 
 // ground is that of f, of the values whose names have an end.
@@ -76,6 +83,8 @@ func (f *forecast) ground(hours int, end string) (*ground, error) {
 		{groundDirection, unitDirection, 0, position.FullCircle, &deg},
 		{groundRain, unitRain, 0, mostRainMm, &out.Rain},
 		{groundGust, unitSpeed, 0, mostWindKt, &out.Gust},
+		{groundLow, unitCover, 0, percents, &out.Low},
+		{groundCode, unitCode, 0, mostCode, &out.Code},
 	} {
 		list, err := f.values(one.name+end, one.unit, hours)
 		if err != nil {
@@ -107,7 +116,9 @@ func (f *forecast) ground(hours int, end string) (*ground, error) {
 
 // endAfter leaves g without its values after so many hours.
 func (g *ground) endAfter(hours int) {
-	for _, list := range [][]*float64{g.TempC, g.QNH, g.North, g.East, g.Rain, g.Gust} {
+	for _, list := range [][]*float64{
+		g.TempC, g.QNH, g.North, g.East, g.Rain, g.Gust, g.Low, g.Code,
+	} {
 		clear(list[min(hours, len(list)):])
 	}
 }
@@ -115,12 +126,14 @@ func (g *ground) endAfter(hours int) {
 // airfieldAir is the air at an airfield at a time, nil for each value that
 // isn't known.
 type airfieldAir struct {
-	TempC, HeightM, QNH, Rain, Gust *float64
-	Wind                            *distances.Wind
+	TempC, HeightM, QNH, Rain, Gust, Low, Code *float64
+	Wind                                       *distances.Wind
 	// Of is the model all of it is of, and Near whether it is asked for at
 	// the airfield, else at the corner next to it.
 	Of   model
 	Near bool
+	// Others is the same by the models that don't count, see spread.go.
+	Others []*airfieldAir
 }
 
 // groundAt is the air at a place of w at a time, its own or else that of the
@@ -132,8 +145,10 @@ func (w *winds) groundAt(place *flightplan.Point, when time.Time) *airfieldAir {
 
 	hour, part := w.hour(float64(when.Unix()))
 
-	if air := w.fieldAt(place, hour, part); air != nil {
-		return air
+	if all := w.fieldAirs(place, hour, part); len(all) > 0 {
+		all[0].Others = all[1:]
+
+		return all[0]
 	}
 
 	all := w.Ground[cornerAt(place)]
@@ -149,8 +164,8 @@ func (w *winds) groundAt(place *flightplan.Point, when time.Time) *airfieldAir {
 func (g *ground) at(hour int, part float64) *airfieldAir {
 	out := &airfieldAir{
 		TempC: knownAt(g.TempC, hour, part), HeightM: g.HeightM,
-		QNH: knownAt(g.QNH, hour, part), Rain: nil, Gust: nil, Wind: nil,
-		Of: gfs(), Near: false,
+		QNH: knownAt(g.QNH, hour, part), Rain: nil, Gust: nil, Low: nil, Code: nil,
+		Wind: nil, Of: gfs(), Near: false, Others: nil,
 	}
 
 	// Of the hour it is in.
@@ -160,6 +175,18 @@ func (g *ground) at(hour int, part float64) *airfieldAir {
 
 	if len(g.Gust) > 0 {
 		out.Gust = g.Gust[hour+1]
+	}
+
+	if len(g.Code) > 0 {
+		out.Code = g.Code[hour+1]
+	}
+
+	// The more of its two ends.
+	if len(g.Low) > 0 {
+		out.Low = g.Low[hour]
+		if next := g.Low[hour+1]; out.Low == nil || next != nil && *next > *out.Low {
+			out.Low = next
+		}
 	}
 
 	// Both are known, or none.

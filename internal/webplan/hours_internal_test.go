@@ -330,6 +330,74 @@ func TestHoursMarksOfWeather(t *testing.T) {
 	}
 }
 
+// Where no report tells the weather of then, a ring has what the forecast has of
+// it: the worst alone, and only against minima that the pilot has.
+func TestHoursMarksForeseen(t *testing.T) {
+	t.Parallel()
+
+	const (
+		iconD2 = "_dwd_icon_d2_native"
+		// Nobody has minima for a flight by IFR but the pilot.
+		vfr, ifr = `Rules="Vfr"`, `Rules="Ifr"`
+		// The first hour of the forecast is 13:00, and a code is of the hour
+		// before its time.
+		at15 = 3
+	)
+
+	now := exampleAt(13, 42)
+
+	for name, tc := range map[string]struct {
+		rules   string
+		reports bool
+		change  func(hourly map[string][]any)
+		want    string
+		short   string
+	}{
+		"nothing": {vfr, false, func(map[string][]any) {}, "", ""},
+		"a storm": {ifr, false, func(hourly map[string][]any) {
+			hourly[groundCode+iconD2][at15] = 95.0
+			hourly[groundLow+iconD2][at15] = 100.0
+		}, "15:00 known thunderstorms forecast at EDKB and EDFE", "15:00 storm"},
+		"fog": {vfr, false, func(hourly map[string][]any) {
+			hourly[groundCode+iconD2][at15] = 45.0
+			hourly[groundLow+iconD2][at15] = 100.0
+		}, "15:00 known fog forecast at EDKB and EDFE, " +
+			"16:00 known low cloud forecast at EDKB and EDFE", "15:00 fog, 16:00 cloud"},
+		"without minima": {ifr, false, func(hourly map[string][]any) {
+			hourly[groundCode+iconD2][at15] = 45.0
+			hourly[groundLow+iconD2][at15] = 100.0
+		}, "", ""},
+		"not all of the sky": {vfr, false, func(hourly map[string][]any) {
+			hourly[groundLow+iconD2][at15] = 93.0
+		}, "", ""},
+		// The report that reaches the time has the say.
+		"with a TAF": {vfr, true, func(hourly map[string][]any) {
+			hourly[groundCode+iconD2][at15] = 95.0
+		}, "15:00 known thunderstorms forecast at EDKB", "15:00 storm"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			p := openedPlanner(t, opening{Name: exampleFile, With: []string{vfr, tc.rules}})
+
+			air := withDay(t, p, exampleAt(14, 0), now, tc.change)
+			if tc.reports {
+				takeReport(t, p, KindTAF, "EDFE", "TAF EDFE"+fairTAF, now)
+			}
+
+			hours := departuresOf(t, p, 0, air, nil, now)
+			if got := marksText(&hours, false); !strings.HasPrefix(got, tc.want) ||
+				tc.want == "" && strings.Contains(got, "forecast") {
+				t.Errorf("%q, want %q", got, tc.want)
+			}
+
+			if got := marksText(&hours, true); !strings.HasPrefix(got, tc.short) {
+				t.Errorf("in short %q, want %q", got, tc.short)
+			}
+		})
+	}
+}
+
 // The others of a trip leave by it, too: the way back after the landing, and
 // none before the one ahead of it has landed.
 func TestHoursOfTrip(t *testing.T) {

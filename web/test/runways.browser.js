@@ -52,7 +52,8 @@ const alternate =
     );
 
 const lanes = (page) => page.locator(".lane");
-const picture = (page, i) => lanes(page).nth(i).getByRole("img");
+const picture = (page, i) =>
+  lanes(page).nth(i).locator('[role="img"]:not(.day)');
 const says = (page, i) => textOf(lanes(page).nth(i));
 const notes = async (page) => {
   const { words } = await runwaysSaid(page);
@@ -117,7 +118,7 @@ browserTest(
     assert.equal(await page.locator(".assumed").count(), 0);
     assert.match(
       await says(page, 0),
-      /^Takeoff EDKB Runway 29 \d+ m left needs [\d,]+ m 800 m N 290° 10 kt, gusts 17 ICON-D2 10 kt headwind asphalt, level, 15 °C Rain, counted dry\. Set condition$/,
+      /^Takeoff EDKB Runway 29 \d+ m left needs [\d,]+ m 800 m N 290° 10 kt, gusts 17 ICON-D2 10 kt headwind asphalt, level, 15 °C Rain, counted dry\. Set condition 0\.5 mm 17 kt 18Z ?00Z ?06Z$/,
     );
     const now = await picture(page, 0).getAttribute("aria-label");
     const metres = (label) =>
@@ -136,7 +137,7 @@ browserTest(
     assert.equal(await picture(page, 0).locator("u").count(), 0);
     assert.match(
       await sourcesOf(page),
-      /^By the DA40 D's handbook, revision 5\. A guide: your handbook and the AIP decide\.$/,
+      /^By the DA40 D's handbook, revision 5\. Low cloud, rain and gusts by the hour: ICON-D2\. .* A guide: your handbook and the AIP decide\.$/,
     );
     // How much is left is that of the lanes below. Rain is forecast.
     const leftAt = async (i) => /([\d,]+) m left/.exec(await says(page, i))[1];

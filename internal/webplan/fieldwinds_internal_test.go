@@ -15,7 +15,7 @@ const exampleFieldsURL = "https://api.open-meteo.com/v1/forecast?" +
 	"latitude=50,50.8&longitude=8.6,7.2&cell_selection=land" +
 	"&models=dwd_icon_d2_native,dwd_icon_eu,ecmwf_ifs,ncep_gfs_global" +
 	"&hourly=temperature_2m,pressure_msl,wind_speed_10m,wind_direction_10m," +
-	"precipitation,wind_gusts_10m" +
+	"precipitation,wind_gusts_10m,cloud_cover_low,weather_code" +
 	"&wind_speed_unit=kn&timeformat=unixtime" +
 	"&start_hour=2026-06-20T10:00&end_hour=2026-06-21T10:00"
 
@@ -42,11 +42,11 @@ func fieldPlaces(tb testing.TB, address string, with *request) []map[string]any 
 			for n, one := range models() {
 				for name, value := range map[string]float64{
 					groundTemp: 15, groundQNH: 1018, groundSpeed: 12, groundDirection: 280,
-					groundRain: 0, groundGust: 20,
+					groundRain: 0, groundGust: 20, groundLow: 30, groundCode: 1,
 				} {
 					units[name+"_"+one.Asked] = map[string]string{groundGust: unitSpeed}[name] +
 						groundUnits()[name]
-					if name != groundRain && name != groundQNH {
+					if name != groundRain && name != groundQNH && name != groundCode {
 						value += float64(n)
 					}
 

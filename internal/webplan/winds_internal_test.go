@@ -79,7 +79,7 @@ func placesIn(r *request, blows weather) []map[string]any {
 func groundUnits() map[string]string {
 	return map[string]string{
 		groundTemp: "°C", groundQNH: "hPa", groundSpeed: "kn", groundDirection: "°",
-		groundRain: "mm", groundZero: "m",
+		groundRain: "mm", groundZero: "m", groundLow: "%", groundCode: "wmo code",
 	}
 }
 

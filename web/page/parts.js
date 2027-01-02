@@ -212,7 +212,12 @@ export const nb = (...text) =>
  * @typedef {"amber" | "red" | "open"} Mark
  */
 
-/** @param {Mark} [kind] */
+/**
+ * With "none" a grey disc, where there is nothing to say of the weather, which
+ * never gets a tick.
+ *
+ * @param {Mark | "none"} [kind]
+ */
 export const dot = (kind = "amber") => h("i", { class: "dot " + kind });
 
 /**

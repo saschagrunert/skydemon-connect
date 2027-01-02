@@ -7,7 +7,8 @@ import { answered } from "./pilot.js";
 /**
  * A wind: where it is from, in degrees, and its speed in kt.
  *
- * @typedef {(at: { ft: number, latitude: number, longitude: number, hours: number }) => [number, number]} Weather
+ * @typedef {{ ft: number, latitude: number, longitude: number, hours: number, model: string }} At
+ * @typedef {(at: At) => [number, number]} Weather
  */
 
 /**
@@ -41,6 +42,8 @@ const MILD = {
   pressure_msl: 1018,
   precipitation: 0,
   cloud_cover: 0,
+  cloud_cover_low: 30,
+  weather_code: 1,
   freezing_level_height: 3500,
 };
 
@@ -53,6 +56,8 @@ const UNITS = {
   pressure_msl: "hPa",
   precipitation: "mm",
   cloud_cover: "%",
+  cloud_cover_low: "%",
+  weather_code: "wmo code",
   freezing_level_height: "m",
   wind_speed: "kn",
   wind_gusts: "kn",
@@ -65,8 +70,8 @@ const UNITS = {
  *
  * @param {string} address
  * @param {Weather} [weather]
- * @param {Partial<typeof MILD> & { cloud_cover?: (at: object) => number }} [ground]
- *   the clouds as a number everywhere, or by the place as a weather is
+ * @param {Partial<Record<keyof typeof MILD, number | ((at: At) => number)>>} [ground]
+ *   each as a number everywhere, or by the place and the hour as a weather is
  */
 function forecastFor(address, weather = WESTERLY, ground = {}) {
   const asked = new URL(address).searchParams;
@@ -97,11 +102,12 @@ function forecastFor(address, weather = WESTERLY, ground = {}) {
         const metres = hPa
           ? Math.round(44330 * (1 - (hPa / 1013.25) ** 0.19))
           : 10;
-        const at = { ft: metres / METRES, latitude, longitude };
-        const values = time.map((_, hours) => {
-          const [from, kt] = weather({ ...at, hours });
-          if (what === "cloud_cover" && typeof ground[what] === "function") {
-            return ground[what]({ ...at, hours });
+        const place = { ft: metres / METRES, latitude, longitude };
+        const valueOf = (model, hours) => {
+          const at = { ...place, hours, model };
+          const [from, kt] = weather(at);
+          if (typeof ground[what] === "function") {
+            return ground[what](at);
           }
           return (
             {
@@ -112,9 +118,11 @@ function forecastFor(address, weather = WESTERLY, ground = {}) {
               wind_direction: Math.round(from + 360) % 360,
             }[what] ?? metres
           );
-        });
-        for (const end of ends) {
-          hourly[name + end] = values;
+        };
+        for (const [i, end] of ends.entries()) {
+          hourly[name + end] = time.map((_, hours) =>
+            valueOf(models[i], hours),
+          );
           units[name + end] = UNITS[what];
         }
       }
@@ -137,7 +145,7 @@ export const asksForFields = (request) =>
  * That as options.answer of browserTest takes it.
  *
  * @param {Weather} [weather]
- * @param {Partial<typeof MILD>} [ground]
+ * @param {Parameters<typeof forecastFor>[2]} [ground]
  */
 export const windOf = (weather, ground) => (request) =>
   asksForWind(request)
@@ -206,6 +214,19 @@ export const REPORTS = {
   "metar EDDF": "EDDF 201320Z 26008KT 9999 FEW040 SCT060 17/09 Q1017 NOSIG",
   "taf EDDF":
     "TAF EDDF 201100Z 2012/2118 27010KT 9999 SCT045 BECMG 2018/2020 25008KT",
+};
+
+/**
+ * The ground of a day with low clouds at first, and showers and a storm later:
+ * the hours are those from now on, in the tests' own.
+ */
+export const SHOWERY = {
+  cloud_cover_low: ({ hours }) =>
+    [100, 95, 80, 60, 40, 30][hours] ?? 20 + hours,
+  precipitation: ({ hours }) =>
+    [0, 0, 0, 0, 0.3, 1.2, 3.4, 2.1, 0.4][hours] ?? 0,
+  weather_code: ({ hours }) =>
+    hours > 20 ? 45 : hours > 5 && hours < 8 ? 95 : 3,
 };
 
 /** Two beside the example's route, which has none on its way. */

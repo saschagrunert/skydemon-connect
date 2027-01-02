@@ -256,12 +256,17 @@ type reporter struct {
 
 // at are the reports of an airfield at a position, at a time.
 func (r *reporter) at(field *Airfield, lat, lon float64, when *time.Time) fieldReports {
-	out := fieldReports{METAR: nil, TAF: nil, At: when}
 	if when == nil || r.now.After(when.Add(reportsAfter)) {
-		return out
+		return fieldReports{METAR: nil, TAF: nil, At: when}
 	}
 
-	all := r.p.stationsOf(field, lat, lon)
+	return r.of(field, r.p.stationsOf(field, lat, lon), *when)
+}
+
+// of are the reports of an airfield at a time that isn't over, by the first of
+// stations that have some.
+func (r *reporter) of(field *Airfield, all []station, when time.Time) fieldReports {
+	out := fieldReports{METAR: nil, TAF: nil, At: &when}
 	soon := !r.off.After(r.now.Add(metarAhead))
 
 	if soon {
@@ -270,7 +275,7 @@ func (r *reporter) at(field *Airfield, lat, lon float64, when *time.Time) fieldR
 
 	if !when.After(r.now.Add(tafAhead)) {
 		out.TAF = r.first(KindTAF, r.withTAF(all, soon), func(one *report) bool {
-			return one.TAF != nil && one.TAF.reaches(*when)
+			return one.TAF != nil && one.TAF.reaches(when)
 		})
 	}
 

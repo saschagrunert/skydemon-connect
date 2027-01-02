@@ -324,13 +324,14 @@ your IP address and, by the ground the page loads, in which part of the world,
 the page send your SimBrief username or pilot ID to SimBrief, open SimBrief's
 page or VATSIM's form with the flight, or make a link of it, which names who is
 aboard to whoever you give it. For the wind and the clouds near your routes, and
-the wind, temperature, pressure and rain at your airfields and alternates, it
-asks [Open-Meteo](https://open-meteo.com), which can tell which airfields these
-are, first as you tap **Add forecast**, and from then on for each flight you
-open on that device, until you turn that off. With it, for a flight within 30
-hours, [metars.eu](https://metars.eu/) gets the codes of your airfields and
-alternates, and of airports near them and your route, for their METARs and TAFs.
-Both see your IP address. The aeronautical chart on the map of your routes comes
+the wind, temperature, pressure, rain and low clouds at your airfields and
+alternates, it asks [Open-Meteo](https://open-meteo.com), which can tell which
+airfields these are, first as you tap **Add forecast**, and from then on for
+each flight you open on that device, until you turn that off. With it, for a
+flight within 30 hours, [metars.eu](https://metars.eu/) gets the codes of your
+airfields and alternates, and of airports near them, near the alternates the
+page suggests and near your route, for their METARs and TAFs. Both see your IP
+address. The aeronautical chart on the map of your routes comes
 from the server of [open flightmaps](https://www.openflightmaps.org/), for each
 flight you open and without a tap: it sees your IP address and about where your
 flights go, as does the [Deutscher Wetterdienst](https://www.dwd.de) once you

@@ -51,9 +51,14 @@ wayTest(
       await act(page, "tile-weather").getAttribute("aria-label"),
       /^Weather: EDXW on the way ceiling 900.ft, \d+ kt/,
     );
-    // Each once, and no TAF.
+    // Each once, and no TAF but for the alternates nearby, which both are, too.
     const way = () => sky.reports.filter((one) => /EDXW|EDRK/.test(one));
-    assert.deepEqual(way().sort(), ["metar EDRK", "metar EDXW"]);
+    assert.deepEqual(way().sort(), [
+      "metar EDRK",
+      "metar EDXW",
+      "taf EDRK",
+      "taf EDXW",
+    ]);
     await settled(page);
     assert.deepEqual(await faults(page, { touch: true }), []);
 
@@ -72,7 +77,7 @@ wayTest(
     );
     assert.deepEqual(await faults(page, { touch: true }), []);
     await close(page);
-    assert.equal(way().length, 2);
+    assert.equal(way().length, 4);
   },
 );
 

@@ -124,7 +124,7 @@ func (r *fieldsRequest) url() string {
 		"longitude=" + strings.Join(lons, ","),
 		"cell_selection=land",
 		"models=" + strings.Join(asked, ","),
-		"hourly=" + strings.Join(append(groundValues(), groundGust), ","),
+		"hourly=" + strings.Join(append(groundValues(), groundGust, groundLow, groundCode), ","),
 		"wind_speed_unit=" + unitSpeed,
 		"timeformat=unixtime",
 		"start_hour=" + r.First.Format(hourLayout),
@@ -240,10 +240,12 @@ func (m model) hoursOf(w *winds) int {
 	return min(int(max(ahead+time.Hour, 0)/time.Hour), w.Asked.hours())
 }
 
-// fieldAt is the air at a place of w at an hour and a part of the way to the
-// next, by the first model that has all that makes a figure, nil for none. All
-// of its values are of that model.
-func (w *winds) fieldAt(place *flightplan.Point, hour int, part float64) *airfieldAir {
+// fieldAirs is the air at a place of w at an hour and a part of the way to the
+// next, by each model that has all that makes a figure, the one that counts
+// first. All values of each are of that model.
+func (w *winds) fieldAirs(place *flightplan.Point, hour int, part float64) []*airfieldAir {
+	var out []*airfieldAir
+
 	for _, one := range w.Fields[spotAt(place)] {
 		air := one.Air.at(hour, part)
 		if air.TempC == nil || air.QNH == nil || air.Wind == nil {
@@ -251,11 +253,10 @@ func (w *winds) fieldAt(place *flightplan.Point, hour int, part float64) *airfie
 		}
 
 		air.Of, air.Near = one.Of, true
-
-		return air
+		out = append(out, air)
 	}
 
-	return nil
+	return out
 }
 
 // lacks reports whether w has some airfields' own air, but not that of each of

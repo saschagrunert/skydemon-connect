@@ -1121,6 +1121,35 @@ type PlanField struct {
 	CrossForATime *WorseWind `json:"crossForATime"`
 	TempBy        string     `json:"tempBy"`
 	Sky           FieldSky   `json:"sky"`
+	Day           *FieldDay  `json:"day"`
+	Spread        Spread     `json:"spread"`
+}
+
+// FieldDay is what the models have at an airfield for the hours around the time
+// the flight is there: From is when the first of them begins, in ms, and By whose
+// they are, one after the other.
+type FieldDay struct {
+	From  int64       `json:"from"`
+	By    []string    `json:"by"`
+	Hours []FieldHour `json:"hours"`
+}
+
+// FieldHour is an hour of it, each nil for not known.
+type FieldHour struct {
+	// Low is how much of the sky has low clouds, in percent.
+	Low     *int     `json:"low"`
+	RainMm  *float64 `json:"rainMm"`
+	GustKt  *int     `json:"gustKt"`
+	Fog     bool     `json:"fog"`
+	Thunder bool     `json:"thunder"`
+}
+
+// Spread is where the models of a forecast disagree on the runway taken: Across
+// is the least and the most crosswind there, in kt, empty where they are about
+// the same.
+type Spread struct {
+	Across []int    `json:"across"`
+	Words  []string `json:"words"`
 }
 
 // Nearby is an airfield to go on to from the destination of a flight without an
@@ -1140,6 +1169,17 @@ type Nearby struct {
 	LeftM   *int `json:"leftM"`
 	LengthM int  `json:"lengthM"`
 	Tight   bool `json:"tight"`
+	// Weather is nil where there is no report to have.
+	Weather *NearbyWeather `json:"weather"`
+}
+
+// NearbyWeather is the weather at a Nearby as the flight would be there, at At, in
+// ms.
+type NearbyWeather struct {
+	At    int64        `json:"at"`
+	METAR *FieldReport `json:"metar"`
+	TAF   *FieldReport `json:"taf"`
+	Sky   FieldSky     `json:"sky"`
 }
 
 // SkyState is whether there is something to look at in the weather of an
@@ -1186,7 +1226,7 @@ type ReportAsk struct {
 	Kind    ReportKind `json:"kind"`
 	Station string     `json:"station"`
 	URL     string     `json:"url"`
-	// Way is that it is of Plan.OnWay alone.
+	// Way is that it is of Plan.OnWay or Plan.Nearby alone, and so in no figure.
 	Way bool `json:"way"`
 }
 

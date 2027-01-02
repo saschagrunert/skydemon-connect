@@ -107,6 +107,13 @@
   vertical-align: 0.06em;
 }
 
+.dot.none {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--dim);
+}
+
 .ok {
   flex: none;
   fill: none;

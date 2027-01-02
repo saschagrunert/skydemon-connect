@@ -207,7 +207,7 @@ function neededCard(app, plan, needed, about) {
           row("Usable", [other(usable), fuelText(usable, unit)], "soft"),
       ),
       fuel && h("p", { class: "fine" }, tanksWords(fuel, craft)),
-      nearbyPart(plan, about),
+      nearbyPart(app, plan, about),
     ],
   });
 }
@@ -582,7 +582,7 @@ function usedCard(app, plan, fuel, about) {
     more: [
       h("ul", { class: "rows three" }, rows(fuel)),
       h("p", { class: "fine" }, tanksWords(fuel, craft)),
-      nearbyPart(plan, about),
+      nearbyPart(app, plan, about),
     ],
   });
 }

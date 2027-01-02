@@ -13,6 +13,7 @@
 import { alternateName } from "./alternate.js";
 import { isComing } from "./byitself.js";
 import { compass, galePart } from "./compass.js";
+import { dayNote, dayPart } from "./day.js";
 import { openOwn } from "./distancesheet.js";
 import { h, s } from "./dom.js";
 import { fold } from "./fold.js";
@@ -25,6 +26,7 @@ import { barKey, reportNote, reportsPart, worseWords } from "./reportwords.js";
 import { openRunway, pickedAt } from "./runwaysheet.js";
 import {
   aboutWords,
+  acrossWords,
   briefHint,
   leftWords,
   isOverCross,
@@ -98,6 +100,7 @@ export function runwaysPart(app, flight, plan) {
             farWords(fields),
             basisOf(fields),
             reportNote(fields),
+            dayNote(fields),
             app.room.big && GUIDE,
           ]
             .filter(Boolean)
@@ -408,6 +411,7 @@ function lanePart(app, field, whole, { reason, assumed, canKeep, over }) {
     end ? picture(role, end, whole) : lacksRunway(field),
     skyPart(field),
     toldPart(app, field, { own, others, canKeep, over }),
+    dayPart(field),
     reportsPart(field),
   );
 }
@@ -450,12 +454,16 @@ function toldPart(app, field, said) {
           { class: "gale" },
           tailDot(end),
           windWords(field, end, said.over),
+          acrossWords(field, true),
         ),
       // The wind from any side stands above, and all of it may be across.
       wind.from === null &&
         !other &&
         isOverCross(field) &&
         h("p", { class: "gale" }, dot("amber"), "maybe across", said.over),
+      !isBlown &&
+        field.spread.across.length > 0 &&
+        h("p", { class: "gale" }, acrossWords(field, false)),
       end && aboutPart(app, field, end, said),
     ),
   );
@@ -473,6 +481,9 @@ const aboutPart = (app, field, end, { own, others, canKeep, over }) =>
     "p",
     { class: "tells" },
     worseWords(field, otherCross(field, end, over)),
+    field.spread.words.map((one) =>
+      h("span", { class: "says" }, dot("open"), one),
+    ),
     end.reason &&
       h(
         "span",

@@ -193,12 +193,13 @@ export const reportNote = (fields) =>
   hasReports(fields) && "METAR and TAF: clouds above ground.";
 
 /**
- * Whose the METARs are, where there is no TAF.
+ * Whose the METARs are, and the TAFs where there are some.
  *
+ * @param {boolean} [hasTAF]
  * @returns {Child[]}
  */
-export const metarsBy = () => [
-  "METARs of ",
+export const metarsBy = (hasTAF = false) => [
+  `METARs ${hasTAF ? "and TAFs " : ""}of `,
   whoseReports(),
   ", clouds above ground.",
 ];
