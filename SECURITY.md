@@ -2,13 +2,17 @@
 
 - [Reporting a vulnerability](#reporting-a-vulnerability)
 - [What SkyDemonConnect exposes](#what-skydemonconnect-exposes):
-  [file checks](#file-checks)
+  [file checks](#file-checks), [the GTN's folders](#the-gtns-folders),
+  [the Community folder](#the-community-folder),
+  [the exe's folder](#the-exes-folder), [a problem report](#a-problem-report)
 - [The route server](#the-route-server):
   [the requests it takes](#the-requests-it-takes),
   [who can ask](#who-can-ask)
 - [The EFB page's window](#the-efb-pages-window)
 - [Updates](#updates)
-- [The planner's page](#the-planners-page)
+- [The planner's page](#the-planners-page):
+  [what it sends](#what-the-planner-sends),
+  [what it keeps](#what-the-planner-keeps)
 
 ## Reporting a vulnerability
 
@@ -33,8 +37,9 @@ release, so please check with the latest one.
   traffic around it, by default to this PC and to the broadcast address of
   each local network. With GDL90 on, as it is by default, it also sends
   the sim's METARs: those near the aircraft and those of the route's
-  aerodromes and alternates, each with its airport's position. Anyone on those networks can read them, and so tell where you
-  are and where you may fly from and to.
+  aerodromes and alternates, each with its airport's position. Anyone on
+  those networks can read them, and so tell where you are and where you
+  may fly from and to.
 - It serves the route last saved in SkyDemon on `http://127.0.0.1:49080`,
   on this PC only, for its route plugin and EFB app, and opens VATSIM's
   flight plan form, SimBrief's dispatch page or Navigraph Charts when asked, see
@@ -693,87 +698,8 @@ menu opens the page with your route in its address, and **To the sim** on the
 page writes a route into SkyDemon's Routes folder, where SkyDemonConnect finds
 it as any other.
 
-- **What it sends.** A file you open is read in the browser, by Go code
-  built as WebAssembly, and not uploaded. As you tap **Import latest
-  SimBrief plan**, and only then, the page asks SimBrief
-  (`www.simbrief.com`) for your latest plan, with your SimBrief username
-  or pilot ID and SkyDemonConnect's name and version as `client=`.
-  **Plan in SimBrief** opens SimBrief's page with the flight in its
-  address: the route, its times, the aircraft and its load, or your
-  SimBrief airframe's Internal ID, which holds your pilot ID. **File on
-  VATSIM** opens VATSIM's form (`my.vatsim.net`) with the flight in its
-  address: the route, its times and its endurance, the callsign, and the
-  aircraft with its equipment and, where SkyDemon has it, its Mode S address,
-  but not who is aboard. **Open in Navigraph Charts** opens Charts' app, or its
-  page (`charts.navigraph.com`), with the route, its altitude and its first
-  alternate in its address. None is told the page's address. As you tap
-  **Add forecast**, **Get this forecast**, **Get the newest** or **Try
-  again**, the page asks Open-Meteo (`api.open-meteo.com`) for the wind,
-  the clouds, showers and the height of 0 °C, and for the air and the rain at the
-  ground: at places on a grid of
-  half a degree near your routes, their airfields and alternates, for
-  the altitudes and the hours of the flights. Then it asks for the air, the
-  rain, the low clouds and the kind of weather at those airfields and
-  alternates themselves, to a tenth of a degree, for the same hours:
-  Open-Meteo can tell from that which airfields they are.
-  It gets nothing else of the flights.
-  Before the first such tap on a device nothing asks it. From the first
-  forecast that came of one on, but for one in the example, the page
-  asks the same by itself for the flight shown and the others of its
-  trip: where it has none for their routes and departures, or for
-  another departure you pick, and where the one it has is 6 hours old as
-  you come back or go on. It begins none while it is hidden, nor for the
-  example or a flight you put back to still air. What failed it asks for
-  again after 6 hours at the earliest, but for want of a connection or
-  as the page was left or reloaded meanwhile, and each open page asks
-  for about half of what Open-Meteo gives away in a minute and an hour
-  at most. **Always add the forecast**, in the sheet of the forecast, turns
-  that off, as do **Turn off** on the Aircraft page and **Forget
-  everything**. With a forecast, for a flight that takes off within 3
-  hours, the page asks metars.eu (`metars.eu`) for the METAR, and within 30
-  hours for the TAF, of its airfields and alternates, by their ICAO codes, and
-  where one has none of the next airport within 30 NM, three stations for each
-  at most, and of one station for each of the up to three airfields it suggests
-  as alternates. Within those 3 hours it asks for the METARs of airports
-  within 20 NM of the route, too, 20 at most, so metars.eu can tell about
-  where the flight goes. It gets nothing else. The page asks it only for the
-  flight shown: by itself wherever it asks Open-Meteo by itself, else in the 10
-  minutes after a forecast that came by a tap. It asks again for a METAR after
-  10 minutes, for a TAF after 30 and for one that a station lacks after 60, and
-  for nothing in the 10 minutes after a request that failed, unless the page
-  is loaded anew. For the map of the routes the page loads the pictures of an
-  aeronautical chart from the server of open flightmaps
-  (`nwy-tiles-api.prod.newaydata.com`), by itself with each flight shown: those
-  of the squares that the map has, or that you look at on the large one, some 6
-  to 200 km wide, so it can tell about where the flight goes. It gets nothing
-  else. As you open the large map of a flight that leaves within 2 hours or is
-  on its way, in or near Germany, until you switch off **Rain** there, the page
-  loads the pictures of the rain radar from the Deutscher Wetterdienst (`maps.dwd.de`): each of all of that map, so it can
-  tell about where the flight goes, and nothing else. As you open that map for
-  a flight in or near Germany, Austria or Switzerland, until you switch off
-  **GAFOR** there, it loads one file from GitHub
-  (`raw.githubusercontent.com`), the same for everyone, which tells nothing
-  of the flight. To the requests to SimBrief, to Open-Meteo, to metars.eu, to
-  EasyVFR and to open flightmaps the browser adds the site it is on,
-  `https://saschagrunert.de`. GitHub sees the requests for the page's files, as for any site: of the flight shown that tells the part of
-  the world, 20° by 20°, whose ground the page loads, and after an update those
-  of flights before, where the ground changed. SimBrief, Open-Meteo, metars.eu,
-  open flightmaps and the Deutscher Wetterdienst see those to them, each with
-  your IP address.
-- **The sign-in for NOTAMs.** As you tap **Get NOTAMs** the first time, the page
-  leads to EasyVFR's (`auth.easyvfr.app`), where you sign in: the page never
-  sees your password. What you come back with it turns into an access, by OAuth
-  2.1 with PKCE and a state that only the tab you left from knows; an answer
-  without that state is dropped. The access reads NOTAMs and airspace, and
-  nothing of your account; it lasts up to an hour, and what renews it until you
-  sign out or EasyVFR ends it. Both are sent to EasyVFR alone. Signed in, the
-  page asks `dynam.easyvfr.stream` for the NOTAMs along the route's points and
-  around the alternate, for the day of the flight: at a tap, and by itself for
-  the flight shown, for the same route and day once in 6 hours at most, but
-  again for want of a connection or once EasyVFR takes more, never while it is
-  hidden nor for the example. It gets nothing else of the flight, and before the
-  sign-in it is asked for nothing. **Sign out of EasyVFR** and **Forget
-  everything** delete both here, and ask EasyVFR to end them.
+- **What may be sent**, and to whom: see
+  [What the planner sends](#what-the-planner-sends).
 - **What a link can open.** Anybody can make an address of the page with files
   behind `#open=`, as [a shortcut](docs/web.md#from-the-share-sheet) or [a
   flight sent](docs/web.md#send-it-as-a-link) does. A browser doesn't send
@@ -814,49 +740,24 @@ it as any other.
 - **What may run in it.** The page's policy (Content-Security-Policy) lets it
   run only script files of its own site, its service worker among them, none
   written into the page, and load from nowhere but that site,
-  `www.simbrief.com`, `api.open-meteo.com`, `metars.eu`,
-  `dynam.easyvfr.stream`, `auth.easyvfr.app` and, for the GAFOR,
-  `raw.githubusercontent.com`, and pictures, for the chart,
-  from `nwy-tiles-api.prod.newaydata.com`, and for the rain radar from
-  `maps.dwd.de`. Of a forecast only
-  numbers are read, up to a size; why Open-Meteo refused one is shown as plain
-  text, 200 letters of it at most; of a METAR or TAF only its text, printable
-  ASCII up to 400 and 1,600 characters, is read, group by group, and shown as
-  plain text; a NOTAM is shown as plain text, with links to
-  `notambriefing.com` alone; of the GAFOR only numbers, classes and a word or two
-  of weather are read, and shown as plain text; and no redirect is followed. So text in a file,
-  e.g. a route's name, that got into the page as markup could neither run a
-  script nor load anything from elsewhere. A browser that knows Trusted Types is
-  told more: to take no text for markup at all, and none for the address of a
-  script but the service worker's, by the page's one rule for it. The page uses
-  no code of others but Go's.
-- **What it keeps.** Its own files, in the browser's cache, for a service
-  worker, `sw.js`, to start the page without a connection: only those GitHub
-  Pages served it, none of yours and no answer of another site. It takes the
-  page published by now wherever that comes within 3 seconds, and keeps it in
-  place of the one before. Your last five flights, up to 20 MB, in the
-  browser's IndexedDB: each with its files whole, so with the names and
-  weights of the people in them, or, in a SimBrief plan, your name and pilot
-  ID, and with what you picked, until you forget it, or newer ones take its
-  place; how many they are, in its localStorage; the aircraft you opened, in
-  its IndexedDB; the power you picked last and the most crosswind you entered,
-  by the aircraft's name and registration, in its localStorage; the names and
-  positions of the waypoints in the files and SimBrief plans you opened, and
-  the distances, runways, hourly rates and fuel prices you entered, by the
-  aircraft's name and registration, the airfield's code and the kind of fuel,
-  with the currency, the lowest ceiling and the least visibility you entered
-  as your weather minima, whether each flight gets its forecast by itself, and
-  whether you switched off the rain or the GAFOR on the large map, in its
-  localStorage; of a tab that opened a
-  link, nothing of yours before you tap **Keep**; your sign-in with EasyVFR, in
-  its localStorage until you sign out, also from the tab of a link, as you
-  signed in there yourself, but no NOTAM; your SimBrief user,
-  what is open, the last twelve forecasts of Open-Meteo's, with those places,
-  and the last 64 METARs and TAFs in its sessionStorage, until the tab is
-  closed; and that user in its localStorage, too, while **Remember it on this
-  device** is ticked, as it is at first; all of it unencrypted. A browser keeps
-  these per site, not per folder: the other pages on `saschagrunert.de`, the
-  repository owner's, could read them.
+  `www.simbrief.com`, `api.open-meteo.com`, `metars.eu`, `dynam.easyvfr.stream`,
+  `auth.easyvfr.app` and, for the GAFOR, `raw.githubusercontent.com`, and
+  pictures, for the chart, from `nwy-tiles-api.prod.newaydata.com`, and for the
+  rain radar from `maps.dwd.de`. Of a forecast only numbers are read, up to a
+  size; why Open-Meteo refused one is shown as plain text, 200 letters of it at
+  most; of a METAR or TAF only its text, printable ASCII up to 400 and 1,600
+  characters, is read, group by group, and shown as plain text; a NOTAM is shown
+  as plain text, with links to `notambriefing.com` alone; of the GAFOR only
+  numbers, classes and a word or two of weather are read, and shown as plain
+  text. No redirect is followed but SimBrief's and those of the pictures, which
+  the policy keeps to the addresses above. So text in a file, e.g. a route's
+  name, that got into the page as markup could neither run a script nor load
+  anything from elsewhere. A browser that knows Trusted Types is told more: to
+  take no text for markup at all, and none for the address of a script but the
+  service worker's, by the page's one rule for it. The page uses no code of
+  others but Go's.
+- **What it keeps**, and where: see
+  [What the planner keeps](#what-the-planner-keeps).
 - **What a policy in the page can't do.** GitHub Pages lets a page send
   no headers of its own, so the page can't keep another site from showing
   it in a frame. The most a click led there could do is what a tap does:
@@ -872,3 +773,166 @@ it as any other.
   before stays online for pages still open. It is taken from the page as
   published, not built again, and only if all its files have the hashes
   the folder is named by.
+
+### What the planner sends
+
+A file you open is read in the browser, by Go code built as WebAssembly, and not
+uploaded. This is what goes out, by who gets it. Each of them sees your IP
+address. SimBrief, Open-Meteo, metars.eu, EasyVFR and open flightmaps also see
+the site that asks, `https://saschagrunert.de`, but none the page's address.
+
+Only as you tap:
+
+- **SimBrief** (`www.simbrief.com`), with **Import latest SimBrief plan**: your
+  SimBrief username or pilot ID, and SkyDemonConnect's name and version as
+  `client=`, for your latest plan.
+- **SimBrief's page**, which **Plan in SimBrief** opens with the flight in its
+  address: the route, its altitude and times, the callsign, the aircraft, the
+  people, baggage and fuel, and the registration or your SimBrief airframe's
+  Internal ID, which holds your pilot ID.
+- **VATSIM's form** (`my.vatsim.net`), which **File on VATSIM** opens with the
+  flight in its address: the route, its altitude, its times and its endurance,
+  the callsign, and the aircraft with its equipment and, where SkyDemon has it,
+  its Mode S address, but not who is aboard.
+- **Navigraph Charts**, its app or its page (`charts.navigraph.com`), which
+  **Open in Navigraph Charts** opens with the route, its altitude and its first
+  alternate in its address.
+- **DFS's AIP**, of which **AIP** opens an airfield's page: DFS sees which one.
+- **Open-Meteo** (`api.open-meteo.com`), with **Find destinations**: the airfield
+  you leave from and up to 39 in reach, to a tenth of a degree, places on the ways
+  there, on a grid of a degree or more, and the hours.
+
+With each flight you open:
+
+- **open flightmaps** (`nwy-tiles-api.prod.newaydata.com`), for the map of the
+  routes: it gives the pictures of the chart's squares that the map has, or that
+  you look at on the large one, some 6 to 200 km wide. So it can tell about where
+  the flight goes, and gets nothing else.
+
+As you open the large map, until you switch it off there:
+
+- **the Deutscher Wetterdienst** (`maps.dwd.de`), for **Rain**, of a flight that
+  leaves within 2 hours or is on its way, in or near Germany: each picture of the
+  radar is of all of that map, so it can tell about where the flight goes, and
+  nothing else.
+- **GitHub** (`raw.githubusercontent.com`), for **GAFOR**, of a flight in or near
+  Germany, Austria or Switzerland: one file, the same for everyone, which tells
+  nothing of the flight.
+
+With a forecast, from the first you add:
+
+- **Open-Meteo** (`api.open-meteo.com`), for the wind, the clouds, showers, the
+  height of 0 °C, and the air and the rain at the ground. It gets places on a grid
+  of half a degree, up to 20 NM off, near your routes, their airfields and
+  alternates, the altitudes and the hours, and then the airfields and alternates
+  themselves, to a tenth of a degree, up to 4 NM off, for the same hours: **it
+  can tell from that which airfields they are**. It gets nothing else of the
+  flights, and may keep such requests in its logs for 90 days.
+- **metars.eu**, for the METAR of a flight that takes off within 3 hours, and the
+  TAF within 30. It gets the ICAO codes of its airfields and alternates, where
+  one has none those of the next airports within 30 NM, three for each at most,
+  and that of one station for each of the up to three airfields the page suggests
+  as alternates. Within those 3 hours it gets those of airports within 20 NM of
+  the route, too, 20 at most, so **it can tell about where the flight goes**. It
+  gets nothing else. It says that it keeps such requests in its logs, with the
+  browser and the time.
+
+Once you sign in for NOTAMs, until you sign out:
+
+- **EasyVFR** (`dynam.easyvfr.stream`), for the NOTAMs along the route and, with
+  EasyVFR Live, its restricted and danger areas: the route's points and the
+  alternate, to some 10 m, and the day of the flight, **by your account**. It
+  gets nothing else of the flight.
+
+Always:
+
+- **GitHub** serves the page, and sees the requests for its files, as for any
+  site. Those of the ground tell in which part of the world, 20° by 20°, a flight
+  is, and after an update those of flights before, where the ground changed.
+
+What a link brings or holds stands behind the `#` of its address, which a browser
+sends to nobody.
+
+#### When it asks by itself
+
+- **Open-Meteo**: before the first tap on **Add forecast**, **Get this
+  forecast**, **Get the newest** or **Try again** on a device nothing asks it,
+  but for **Find destinations** at each tap.
+  From the first forecast that came of one on, but for one in the example, the
+  page asks by itself for the flight shown and the others of its trip: where it
+  has none for their routes and departures, or for another departure you pick, and
+  where the one it has is 6 hours old as you come back or go on. It begins none
+  while it is hidden, nor for the example or a flight you put back to still air.
+- **Again**: what failed it asks for after 6 hours at the earliest, but for want
+  of a connection or as the page was left or reloaded meanwhile. Each open page
+  asks for about half of what Open-Meteo gives away in a minute and an hour at
+  most.
+- **Off**: **Always add the forecast**, in the sheet of the forecast, turns that
+  off, as do **Turn off** on the Aircraft page and **Forget everything**.
+- **metars.eu** it asks only for the flight shown: by itself wherever it asks
+  Open-Meteo by itself, else in the 10 minutes after a forecast that came by a
+  tap. It asks again for a METAR after 10 minutes, for a TAF after 30 and for one
+  that a station lacks after 60, and for nothing in the 10 minutes after a request
+  that failed, unless the page is loaded anew.
+- **EasyVFR** it asks at a tap and, signed in, by itself for the flight shown:
+  for the same route and day once in 6 hours at most, but again for want of a
+  connection or once EasyVFR takes more, never while it is hidden nor for the
+  example.
+
+#### The sign-in for NOTAMs
+
+As you tap **Get NOTAMs** the first time, the page leads to EasyVFR's
+(`auth.easyvfr.app`), where you sign in: the page never sees your password. What
+you come back with it turns into an access, by OAuth 2.1 with PKCE and a state
+that only the tab you left from knows; an answer without that state is dropped.
+
+The access reads NOTAMs and airspace, and nothing of your account. It lasts up to
+an hour, and what renews it until you sign out or EasyVFR ends it. Both are sent
+to EasyVFR alone. Before the sign-in the page asks it for nothing. **Sign out of
+EasyVFR** and **Forget everything** delete both here, and ask EasyVFR to end them.
+
+### What the planner keeps
+
+All of it unencrypted, in the browser. A browser keeps it per site, not per
+folder: the other pages on `saschagrunert.de`, the repository owner's, could read
+it.
+
+- **In its cache**, for a service worker, `sw.js`, to start the page without a
+  connection: the page's own files, only those GitHub Pages served it, none of
+  yours and no answer of another site. These are some 13 MB, and the ground, the
+  airspace and the places that your routes asked for. It takes the page published
+  by now wherever that comes within 3 seconds, and keeps it in place of the one
+  before.
+- **In its IndexedDB**:
+  - your last five flights, up to 20 MB, each with its files whole, so with the
+    names and weights of the people in them, or, in a SimBrief plan, your name
+    and pilot ID, and with what you picked and the figures you saw last, until
+    you forget it, or newer ones take its place;
+  - the aircraft you opened;
+  - which folder SkyDemon's routes are in, see above.
+- **In its localStorage**:
+  - how many those flights are;
+  - by the aircraft's name and registration, the power you picked last, the most
+    crosswind, the distances and the hourly rates you entered;
+  - the runways you entered, by the airfield's code, and the fuel prices, by the
+    kind of fuel, with the currency;
+  - the lowest ceiling and the least visibility you entered as your weather
+    minima;
+  - the names and positions of the waypoints in the files and SimBrief plans you
+    opened;
+  - which files the page wrote into SkyDemon's folder;
+  - whether each flight gets its forecast by itself, and whether you switched off
+    the rain or the GAFOR on the large map;
+  - your SimBrief user, while **Remember it on this device** is ticked, as it is
+    at first;
+  - your sign-in with EasyVFR until you sign out, also from the tab of a link, as
+    you signed in there yourself, but no NOTAM.
+- **In its sessionStorage**, until the tab is closed: your SimBrief user, what is
+  open, the last twelve forecasts of Open-Meteo's, with those places, and the last
+  64 METARs and TAFs.
+
+Of a tab that opened a link it keeps nothing of yours before you tap **Keep**.
+
+Once you enter something the page asks the browser to keep its data, and Firefox
+passes that question on to you. Safari clears all of it after a week without a
+visit, any browser as you clear its data for the site.

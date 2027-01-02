@@ -30,11 +30,12 @@ brings:
   frequencies on standby 30 NM out; the heading bug to the runway's
   heading for takeoff and to the final's course, a hand-set HSI's course
   along the GPS's legs.
-- [**A pilot log in the EFB:**](docs/efb.md) the route with live and
-  block times, its frequencies tuned with a tap; the EFB app also loads
-  its fuel and payload, and makes a SkyDemon aircraft of yours. Its page
-  also opens [in a window](docs/efb.md#a-window-in-the-pcs-browser) of
-  the PC's browser, e.g. on a second monitor.
+- [**A pilot log in the EFB**](docs/efb.md), MSFS 2024's own tablet in the
+  cockpit: the route with live and block times, its frequencies tuned with
+  a tap; the EFB app also loads its fuel and payload, and makes a SkyDemon
+  aircraft of yours. Its page also opens [in a
+  window](docs/efb.md#a-window-in-the-pcs-browser) of the PC's browser,
+  e.g. on a second monitor.
 - [**VATSIM**](docs/flight-plans.md#filing-on-vatsim) **and
   [SimBrief](docs/simbrief.md):** their forms filled in with the route,
   and your new SimBrief plans as SkyDemon routes, by themselves.
@@ -322,33 +323,14 @@ Each request to openAIP, GeoNames, SimBrief and GitHub names
 SkyDemonConnect and its version, e.g. `SkyDemonConnect/v1.2.0`, as the
 user agent. Those services' own privacy policies apply to what they get.
 
-[The planner in the browser](docs/web.md) is a page GitHub serves, which sees
-your IP address and, by the ground the page loads, in which part of the world,
-20° by 20°, a flight is. Your files stay in the browser: only as you tap does
-the page send your SimBrief username or pilot ID to SimBrief, open SimBrief's
-page or VATSIM's form with the flight, or make a link of it, which names who is
-aboard to whoever you give it. For the wind, clouds and showers near your routes, and
-the wind, temperature, pressure, rain and low clouds at your airfields and
-alternates, it asks [Open-Meteo](https://open-meteo.com), which can tell which
-airfields these are, first as you tap **Add forecast**, and from then on for
-each flight you open on that device, until you turn that off. It also asks it
-for the airfields in reach of one as you tap **Find destinations**. With a
-forecast, for a flight within 30 hours, [metars.eu](https://metars.eu/) gets the codes of your
-airfields and alternates, and of airports near them, near the alternates the
-page suggests and near your route, for their METARs and TAFs. Both see your IP
-address. The aeronautical chart on the map of your routes comes
-from the server of [open flightmaps](https://www.openflightmaps.org/), for each
-flight you open and without a tap: it sees your IP address and about where your
-flights go, as does the [Deutscher Wetterdienst](https://www.dwd.de) as you open
-that map large, until you switch off **Rain** there. Once you sign in for NOTAMs,
-[EasyVFR](https://notambriefing.com) gets the route, its alternate and the day of each flight you open on that
-device, without a tap, until you sign out: it sees your IP address and knows you
-by your account. What the page keeps stays in your browser, and **Forget
-everything**, at the foot of its page **Aircraft**, deletes it: see [What stays
-on your device](docs/web.md#what-stays-on-your-device).
-
-The page keeps your last five flights in that browser, as whole files, also
-with the names and weights of people in them, until you forget them there.
+[The planner in the browser](docs/web.md) is a page GitHub serves. Your files
+stay in your browser, which also keeps your last five flights, with the names
+and weights of the people in them, until you forget them: see [What stays on your
+device](docs/web.md#what-stays-on-your-device). What it asks other sites for, as the
+chart, the weather and the NOTAMs, tells them your IP address and about where
+you fly; what you open by a tap, as SimBrief or Navigraph Charts, gets the
+flight. Who gets what, and when:
+[What the planner sends](https://github.com/saschagrunert/skydemon-connect/blob/main/SECURITY.md#what-the-planner-sends).
 
 ## License
 

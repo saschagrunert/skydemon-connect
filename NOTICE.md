@@ -1,6 +1,6 @@
 # Third-party files
 
-[The planner in the browser](docs/web.md) links this page as its
+[The planner in the browser](https://github.com/saschagrunert/skydemon-connect/blob/main/docs/web.md) links this page as its
 **Licences**. Of what follows it contains parts of Go, the font Inter, and
 data of GeoNames, of OurAirports, of openAIP, of DFS and of Copernicus DEM.
 
@@ -18,7 +18,7 @@ Microsoft.
 With an API key of the user's own, SkyDemonConnect fetches names of
 airports, navaids and reporting points, and FIS sectors, from
 [openAIP](https://www.openaip.net) while it runs, by country, see
-[Names from openAIP](docs/names.md#names-from-openaip). That data is
+[Names from openAIP](https://github.com/saschagrunert/skydemon-connect/blob/main/docs/names.md#names-from-openaip). That data is
 © openAIP, under openAIP's licence,
 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), and is
 not covered by SkyDemonConnect's Apache License 2.0. SkyDemonConnect keeps
@@ -26,11 +26,11 @@ what it fetched in `%LOCALAPPDATA%\SkyDemonConnect\openaip` on that PC:
 the same data, under the same licence. Neither the release zip nor the
 source contains any of it: the test data is made up.
 
-The release zip and [the planner in the browser](docs/web.md) also contain
+The release zip and [the planner in the browser](https://github.com/saschagrunert/skydemon-connect/blob/main/docs/web.md) also contain
 `places.bin.gz`, made from the `cities500` data of
 [GeoNames](https://www.geonames.org) when the release is built or the page
 is published, which names the towns of SkyDemon's routes, see
-[Town names from GeoNames](docs/names.md#town-names-from-geonames). That
+[Town names from GeoNames](https://github.com/saschagrunert/skydemon-connect/blob/main/docs/names.md#town-names-from-geonames). That
 data is © GeoNames, [www.geonames.org](https://www.geonames.org), under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and is not
 covered by SkyDemonConnect's Apache License 2.0. It is modified: reduced to
@@ -62,7 +62,7 @@ domain, as [GeographicLib](https://geographiclib.sourceforge.io)
 distributes it, reduced to a value for each degree, in whole metres.
 
 `SkyDemonConnect.exe`, and `planner.wasm` of
-[the planner in the browser](docs/web.md), contain the runtime and
+[the planner in the browser](https://github.com/saschagrunert/skydemon-connect/blob/main/docs/web.md), contain the runtime and
 standard library of [Go](https://go.dev), which they are built with, and
 the planner's `wasm_exec.js` is Go's, unmodified, under Go's BSD-style
 licence:
@@ -209,6 +209,7 @@ contains any, and the page keeps none: those of the tests are made up.
 
 SkyDemonConnect is not affiliated with or endorsed by Microsoft, SkyDemon
 (Divelements Ltd), ForeFlight, Garmin, Working Title, TDS, Navigraph
-(SimBrief), VATSIM, openAIP, GeoNames, OurAirports, Open-Meteo, NOAA,
-DWD, Austro Control, skybriefing, metars.eu, EasyVFR, open flightmaps, OpenStreetMap
-or the Copernicus programme.
+(SimBrief), VATSIM, IVAO, BeyondATC, openAIP, GeoNames, OurAirports,
+Open-Meteo, NOAA, ECMWF, NASA, DFS, DWD, Austro Control, skybriefing,
+metars.eu, EasyVFR, open flightmaps, OpenStreetMap or the Copernicus
+programme.

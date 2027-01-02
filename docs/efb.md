@@ -20,8 +20,10 @@ in [The EFB app's page](rules.md#the-efb-apps-page) and the sections after it.
   [SimBrief's SID and STAR](#the-sid-and-the-star-without-the-avionics-plan),
   [the approach](#the-approach), [frequencies to tap](#tap-a-frequency),
   [the METAR](#the-metar), [the FIS](#the-fis-where-you-are),
-  [the block times](#the-block-times) and
-  [the flight summed up](#the-flight-summed-up)
+  [the block times](#the-block-times),
+  [the cruise you flew before](#the-cruise-you-flew-before),
+  [the flight summed up](#the-flight-summed-up) and
+  [looking back at earlier flights](#looking-back-at-earlier-flights)
 - [A window in the PC's browser](#a-window-in-the-pcs-browser), e.g. on a
   second monitor
 - [When SkyDemonConnect doesn't answer](#when-skydemonconnect-doesnt-answer)
@@ -31,7 +33,8 @@ in [The EFB app's page](rules.md#the-efb-apps-page) and the sections after it.
 - [Fuel and payload](#fuel-and-payload),
   [the balance as planned](#the-balance-as-planned) and
   [before takeoff](#before-takeoff)
-- [Takeoff and landing](#takeoff-and-landing)
+- [Takeoff and landing](#takeoff-and-landing),
+  [your own figures](#your-own-figures)
 - [Create SkyDemon aircraft](#create-skydemon-aircraft)
 
 ## What the page shows
@@ -98,9 +101,9 @@ and, there and before the takeoff, more crosswind than
 [you want](#your-own-figures):
 
 <img src="images/efb/weather-936.png" width="420"
-alt="The page Flight on the way in: the status line says in amber that the
-altimeter reads 160 ft low, and below the runway stand its crosswind over your
-12 kt and a ceiling and a visibility too low for VFR">
+alt="The page Flight on the way in: in amber that the altimeter reads 160 ft
+low, and the crosswind over your 12 kt, the ceiling and the visibility too low
+for VFR">
 
 An altimeter still to set, low clouds and too much crosswind.
 
@@ -398,9 +401,9 @@ Either NAV radio will do: it says **LOC2** while only NAV2 is on the
 frequency.
 
 <img src="images/efb/ils-warn-936.png" width="420"
-alt="The page Flight just before the final approach fix of an ILS: its card
-with the frequency as a button, in amber CDI still on GPS: switch to LOC1, the
-course, the glidepath, the minimum and the missed approach with its hold">
+alt="The page Flight just before the final approach fix: the ILS's card with
+its frequency, in amber CDI still on GPS: switch to LOC1, the course, the
+glidepath, the minimum and the missed approach">
 
 An ILS with the CDI still on GPS.
 
@@ -770,9 +773,9 @@ to 50 ft, or your descent from there, above it:
   kt from ahead, 10 kt from the left.
 
 <img src="images/efb/runways-936.png" width="420"
-alt="Three runways drawn: the takeoff at EDKB on wet grass, 90 m too short, in
-red past the runway's end; the landing at EDFE over a displaced threshold,
-550 m left; and the long runway of EDFZ cut by a gap">
+alt="Three runways drawn: EDKB's for the takeoff, in red 90 m too short; EDFE's
+for the landing over a displaced threshold, 550 m left; and EDFZ's long one cut
+by a gap">
 
 A takeoff too short, a displaced threshold and a long runway.
 

@@ -424,7 +424,9 @@ left out). `auto` is this PC and every local network.
 
 `auto` sends to this PC and to each local network's broadcast address,
 e.g. `192.168.1.255`, so a tablet on the same Wi-Fi gets it without any
-setup, also through most corporate VPNs.
+setup, also through most corporate VPNs. That goes for public networks, too,
+e.g. a hotel's or an airfield's Wi-Fi: anyone there can read your position. A
+**Tablet address**, as below, sends to this PC and that tablet only.
 
 If your router doesn't pass broadcasts to Wi-Fi, or to send to one tablet
 only, type its address in **Tablet address** in **Settings…**, e.g.

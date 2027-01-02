@@ -65,7 +65,8 @@ figure, and none where 30 °C is beyond the handbook.
 - The A36TC and the Cessnas land with the brakes full on, the Cessnas as on a
   short field.
 - The A36TC's are without tip tanks and end at 1,656 kg. One with tip tanks
-  that may weigh more, up to 1,830 kg, has them up to 1,656 kg.
+  that may weigh more, up to 1,830 kg, has them up to 1,656 kg. Its landing is
+  shorter at 1,656 than at 1,451 kg, as in the handbook's chart.
 - The DA40-180's revision 4 has longer distances than revision 10: hence
   what is added. For the others that is for reading a chart.
 - The Cessna 182T's landing at 1,000 ft and 0 °C is printed as 1,265 ft,

@@ -23,7 +23,7 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 /**
- * What Open-Meteo gets: docs/web.md and index.html say the same.
+ * What Open-Meteo gets: SECURITY.md and index.html say the same.
  *
  * @param {number} places how many near the routes
  */

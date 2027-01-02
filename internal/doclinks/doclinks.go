@@ -62,26 +62,49 @@ func Slug(text string) string {
 	return strings.ReplaceAll(text, " ", "-")
 }
 
-// Anchors are md's anchors: its headings', those of the same name after
-// the first numbered as GitHub numbers them, and those of <a name> or
-// <a id>, outside code fences.
-func Anchors(md string) map[string]bool {
-	anchors := map[string]bool{}
+// Heading is a heading of a page: Line, its line, from 1, Level, from 1, and
+// Anchor, the one GitHub gives it.
+type Heading struct {
+	Line, Level int
+	Anchor      string
+}
+
+// Headings are md's headings outside code fences, in order, the anchors of
+// those of the same name after the first numbered as GitHub numbers them.
+func Headings(md string) []Heading {
+	var headings []Heading
+
 	seen := map[string]int{}
 
-	lines(md, func(_ int, line string) {
-		if m := headingRE.FindStringSubmatch(line); m != nil {
-			slug := Slug(m[2])
-			n := seen[slug]
-			seen[slug]++
-
-			if n > 0 {
-				slug += "-" + strconv.Itoa(n)
-			}
-
-			anchors[slug] = true
+	lines(md, func(i int, line string) {
+		match := headingRE.FindStringSubmatch(line)
+		if match == nil {
+			return
 		}
 
+		slug := Slug(match[2])
+		n := seen[slug]
+		seen[slug]++
+
+		if n > 0 {
+			slug += "-" + strconv.Itoa(n)
+		}
+
+		headings = append(headings, Heading{Line: i, Level: len(match[1]), Anchor: slug})
+	})
+
+	return headings
+}
+
+// Anchors are page's anchors: its headings', and those of <a name> or <a id>,
+// outside code fences.
+func Anchors(page string) map[string]bool {
+	anchors := map[string]bool{}
+	for _, h := range Headings(page) {
+		anchors[h.Anchor] = true
+	}
+
+	lines(page, func(_ int, line string) {
 		for _, m := range namedRE.FindAllStringSubmatch(line, -1) {
 			anchors[m[1]] = true
 		}
