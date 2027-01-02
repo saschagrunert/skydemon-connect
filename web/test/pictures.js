@@ -37,6 +37,7 @@ import { serve } from "./serve.js";
 import {
   LOW,
   REPORTS,
+  SHOWERY,
   asksForReport,
   reportsOf,
   windOf,
@@ -173,6 +174,8 @@ const PICTURES = {
   [DOCS + "runways-1440.png"]: {
     width: 1440,
     height: 930,
+    // For there to be something in the hours.
+    ground: { ...SKY, ...SHOWERY },
     act: async (page) => {
       await openExample(page);
       await tap(page, "wind");
@@ -275,7 +278,7 @@ async function optimiser() {
  */
 async function pictureOf(browser, url, picture) {
   const { width, height, scale = 1, act, part } = picture;
-  const { before, report = reportsOf(REPORTS) } = picture;
+  const { before, report = reportsOf(REPORTS), ground = SKY } = picture;
   const easy = new EasyVFR();
   easy.brief = () => briefing([...SOME, ...AREAS.slice(0, 2)]);
   const context = await browser.newContext({
@@ -299,7 +302,7 @@ async function pictureOf(browser, url, picture) {
         return;
       }
       await route.fulfill(
-        windOf(undefined, SKY)(route.request()) ??
+        windOf(undefined, ground)(route.request()) ??
           (asksForReport(route.request()) ? report(route.request()) : null) ??
           easy.answer(route.request()) ??
           (await answerOf(PLAN)),

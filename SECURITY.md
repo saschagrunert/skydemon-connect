@@ -686,9 +686,10 @@ ask it for anything.
   the clouds and the height of 0 °C, and for the air and the rain at the
   ground: at places on a grid of
   half a degree near your routes, their airfields and alternates, for
-  the altitudes and the hours of the flights. Then it asks for the air at
-  those airfields and alternates themselves, to a tenth of a degree, for
-  the same hours: Open-Meteo can tell from that which airfields they are.
+  the altitudes and the hours of the flights. Then it asks for the air, the
+  rain, the low clouds and the kind of weather at those airfields and
+  alternates themselves, to a tenth of a degree, for the same hours:
+  Open-Meteo can tell from that which airfields they are.
   It gets nothing else of the flights.
   Before the first such tap on a device nothing asks it. From the first
   forecast that came of one on, but for one in the example, the page
@@ -706,12 +707,13 @@ ask it for anything.
   hours, the page asks metars.eu (`metars.eu`) for the METAR, and within 30
   hours for the TAF, of its airfields and alternates, by their ICAO codes, and
   where one has none of the next airport within 30 NM, three stations for each
-  at most. Within those 3 hours it asks for the METARs of airports within 20 NM
-  of the route, too, 20 at most, so metars.eu can tell about where the flight
-  goes. It gets nothing else. The page asks it only for the flight shown:
-  by itself wherever it asks Open-Meteo by itself, else in the 10 minutes
-  after a forecast that came by a tap. It asks again for a METAR after 10
-  minutes, for a TAF after 30 and for one that a station lacks after 60, and
+  at most, and of one station for each of the up to three airfields it suggests
+  as alternates. Within those 3 hours it asks for the METARs of airports
+  within 20 NM of the route, too, 20 at most, so metars.eu can tell about
+  where the flight goes. It gets nothing else. The page asks it only for the
+  flight shown: by itself wherever it asks Open-Meteo by itself, else in the 10
+  minutes after a forecast that came by a tap. It asks again for a METAR after
+  10 minutes, for a TAF after 30 and for one that a station lacks after 60, and
   for nothing in the 10 minutes after a request that failed, unless the page
   is loaded anew. For the map of the routes the page loads the pictures of an
   aeronautical chart from the server of open flightmaps
@@ -796,7 +798,7 @@ ask it for anything.
   its localStorage until you sign out, also from the tab of a link, as you
   signed in there yourself, but no NOTAM; your SimBrief user,
   what is open, the last twelve forecasts of Open-Meteo's, with those places,
-  and the last 24 METARs and TAFs in its sessionStorage, until the tab is
+  and the last 64 METARs and TAFs in its sessionStorage, until the tab is
   closed; and that user in its localStorage, too, while **Remember it on this
   device** is ticked, as it is at first; all of it unencrypted. A browser keeps
   these per site, not per folder: the other pages on `saschagrunert.de`, the

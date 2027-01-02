@@ -5,20 +5,28 @@
  * plan.
  */
 
-/** @import { FuelUnit, Nearby, Plan } from "../planner.d.ts" */
+/** @import { FuelUnit, Nearby, NearbyWeather, Plan } from "../planner.d.ts" */
+/** @import { App } from "./types.d.ts" */
 /** @import { Child } from "./dom.js" */
 /** @import { GoingOn } from "./trip.js" */
 
 import { isLittle } from "../draw/scene.js";
 import { h, s } from "./dom.js";
-import { dot, heard, sign, tick } from "./parts.js";
+import { shownOf } from "./lengthform.js";
+import { skyPart } from "./minima.js";
+import { classes, dot, goes, heard, nb, sign, tick } from "./parts.js";
+import { metarsBy, reportText, sentText } from "./reportwords.js";
 import { m } from "./runwaywords.js";
 import { fuelState } from "./state.js";
-import { distance, fuel as fuelText } from "./text.js";
+import { distance, fuel as fuelText, zulu } from "./text.js";
+
+/** What the sheet with their reports is called. */
+const LABEL = "Weather nearby";
 
 /**
  * Null without any.
  *
+ * @param {App} app
  * @param {Plan} plan
  * @param {object} about see About of fuel.js
  * @param {FuelUnit} about.unit
@@ -26,22 +34,34 @@ import { distance, fuel as fuelText } from "./text.js";
  * @param {GoingOn | null} about.goingOn
  * @returns {Child}
  */
-export function nearbyPart(plan, { unit, isWindy, goingOn }) {
+export function nearbyPart(app, plan, { unit, isWindy, goingOn }) {
   const { nearby } = plan;
   if (nearby.length === 0) {
     return null;
   }
   // Without refuelling a later flight has less than its own file says.
   const isSure = fuelState(plan) === "ok" && !goingOn;
+  // The row has its place before the reports come, and is there for all.
+  const isAired = hasWeather(nearby);
   return h(
     "div",
     { class: "near" },
     h("h3", null, "Alternates nearby"),
     h(
       "ul",
-      { class: "nearby" },
-      nearby.map((one) => chip(one, unit, isSure)),
+      { class: classes("nearby", isAired && "aired-too") },
+      nearby.map((one) =>
+        chip(one, unit, isSure, isAired && skyOf(one.weather)),
+      ),
     ),
+    isAired &&
+      h(
+        "p",
+        { class: "reports-there" },
+        goes("nearby-weather", "METAR and TAF there", () =>
+          app.sheet(LABEL, () => panel(app)),
+        ),
+      ),
     h("p", { class: "fine" }, nearbyWords(nearby, isWindy)),
   );
 }
@@ -51,8 +71,9 @@ export function nearbyPart(plan, { unit, isWindy, goingOn }) {
  * @param {FuelUnit} unit
  * @param {boolean} isSure whether the flight itself has enough, and nothing
  *   about its fuel is open
+ * @param {Child} sky its weather, in a row of its own
  */
-function chip(one, unit, isSure) {
+function chip(one, unit, isSure, sky) {
   const { airfield, nm, track, leftM, lengthM, tight } = one;
   const { value, than } = fuelOf(one);
   const isShort = than !== "" && value < 0;
@@ -86,7 +107,89 @@ function chip(one, unit, isSure) {
             `${m(leftM)} of runway left${tight ? ", tight" : ""}`,
           ),
     ),
+    sky,
   );
+}
+
+/** @param {Nearby[]} nearby */
+const hasWeather = (nearby) => nearby.some(({ weather }) => weather !== null);
+
+/**
+ * The weather at one of them, marked as that on the way is: what is below the
+ * minima, a disc where nothing of it is, and a ring where nobody knows.
+ *
+ * @param {NearbyWeather | null} weather
+ */
+function skyOf(weather) {
+  const { state, marks } = weather?.sky ?? { state: "unknown", marks: [] };
+  const [first] = marks;
+  const said = {
+    look: marks.map(({ words }) => words).join(", "),
+    fine: "weather not below the minima",
+    unknown: "weather not known",
+  }[state];
+  const kind = /** @type {const} */ ({
+    look: "amber",
+    fine: "none",
+    unknown: "open",
+  })[state];
+  return h(
+    "span",
+    null,
+    dot(kind),
+    // "thunderstorm" has no room.
+    heard(
+      first ? first.words.split(" ")[0].replace("thunder", "") : "weather",
+      said,
+    ),
+  );
+}
+
+/**
+ * The reports of all of them.
+ *
+ * @param {App} app
+ * @returns {Child}
+ */
+function panel(app) {
+  const nearby = shownOf(app)?.plan.nearby ?? [];
+  return h(
+    "div",
+    { class: "panel" },
+    h("h2", null, LABEL),
+    hasWeather(nearby)
+      ? h(
+          "ol",
+          { class: "on-way" },
+          nearby.map((one) => h("li", null, weatherPart(one))),
+        )
+      : h("p", null, "There is none any more."),
+    h("p", { class: "fine" }, metarsBy(true)),
+  );
+}
+
+/**
+ * @param {Nearby} one
+ * @returns {Child}
+ */
+function weatherPart({ airfield, weather }) {
+  const reports = [weather?.metar, weather?.taf].flatMap((one) => one ?? []);
+  const [first] = reports;
+  const from =
+    first && first.nm !== null
+      ? `, by ${first.name || first.station} ${distance(first.nm)} from there`
+      : "";
+  return [
+    h("h3", null, airfield.id, " ", nb(airfield.name)),
+    weather && h("p", { class: "where" }, `About ${zulu(weather.at)}${from}`),
+    weather && skyPart(weather),
+    reports.length > 0
+      ? reports.map((report) => [
+          h("p", { class: "report" }, reportText(report)),
+          sentText(report),
+        ])
+      : h("p", null, dot("open"), "No METAR or TAF"),
+  ];
 }
 
 /**
@@ -117,9 +220,12 @@ export function nearbyWords(nearby, isWindy) {
   }[fuelOf(first).than];
   const runway = first.leftM === null ? "length of the runway" : "runway left";
   const isStill = isWindy && nearby.some(({ wind }) => !wind);
+  const unchecked = hasWeather(nearby)
+    ? "Airspace and permission"
+    : "Weather, airspace and permission";
   return (
     `${fuel}${isStill ? " in still air" : ""} and ${runway}, dry and without ` +
-    "wind. Weather, airspace and permission aren't checked."
+    `wind. ${unchecked} aren't checked.`
   );
 }
 

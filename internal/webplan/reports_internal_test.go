@@ -41,11 +41,14 @@ func takeReport(
 	}
 }
 
-// askedText are the asks of a plan, e.g. "metar EDKB, taf EDFE".
+// askedText are the asks of a plan for its airfields, e.g. "metar EDKB, taf EDFE".
 func askedText(plan *Plan) string {
-	out := make([]string, len(plan.Asks))
-	for i, one := range plan.Asks {
-		out[i] = string(one.Kind) + " " + one.Station
+	var out []string
+
+	for _, one := range plan.Asks {
+		if !one.Way {
+			out = append(out, string(one.Kind)+" "+one.Station)
+		}
 	}
 
 	return strings.Join(out, ", ")

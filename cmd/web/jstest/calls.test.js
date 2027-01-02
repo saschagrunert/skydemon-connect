@@ -1448,6 +1448,8 @@ test("the METARs and TAFs of a flight's airfields, or of those beside them", () 
     "taf EDDK": "TAF EDDK 201100Z 2012/2118 28007KT CAVOK",
     "taf EDFE":
       "TAF EDFE 201100Z 2012/2118 19014G25KT CAVOK TEMPO 2014/2018 TS",
+    // EDFE has its own: this is for EDDF as an alternate nearby.
+    "taf EDDF": "TAF EDDF 201100Z 2012/2118 28007KT 9999 BKN009",
   };
   let asked = 0;
   for (let { asks } = before; asks.length > 0; { asks } = plan()) {
@@ -1463,7 +1465,7 @@ test("the METARs and TAFs of a flight's airfields, or of those beside them", () 
       asked++;
     }
   }
-  assert.equal(asked, 6);
+  assert.equal(asked, 7);
   const [from, to] = plan().fields;
   assert.deepEqual(
     [from.metar.station, from.metar.nm, from.taf.station],
@@ -1475,10 +1477,17 @@ test("the METARs and TAFs of a flight's airfields, or of those beside them", () 
   // All but the airfields is as before.
   const after = plan();
   for (const name of Object.keys(before)) {
-    if (!["fields", "asks", "notes"].includes(name)) {
+    if (!["fields", "asks", "notes", "nearby"].includes(name)) {
       assert.deepEqual(after[name], before[name], name);
     }
   }
+  const weather = ({ nearby: [{ airfield, weather }] }) => [
+    airfield.id,
+    weather.taf?.station,
+    weather.sky.state,
+  ];
+  assert.deepEqual(weather(before), ["EDDF", undefined, "unknown"]);
+  assert.deepEqual(weather(after), ["EDDF", "EDDF", "look"]);
   assert.equal(
     desk.problem(
       "report",

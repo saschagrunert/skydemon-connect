@@ -1625,9 +1625,9 @@ export interface Plan {
 
 /**
  * An airfield within 50 NM of the destination that the fuel aboard gets to, with a
- * runway long enough to land on, for a flight without an alternate. It is an idea, and in no figure and no
- * file: nobody has looked at its weather, its airspace, its opening hours or who
- * may land there.
+ * runway long enough to land on, for a flight without an alternate. It is an
+ * idea, and in no figure and no file: nobody has looked at its airspace, its
+ * opening hours or who may land there.
  * Military ones are left out as far as their names tell, as are the private
  * airstrips of the United States, and for a flight by IFR it is a larger airport.
  */
@@ -1662,6 +1662,21 @@ export interface Nearby {
   lengthM: number;
   /** Whether that is less than advised. */
   tight: boolean;
+  /**
+   * null in still air, more than 30 hours ahead, half an hour after the landing,
+   * and without a station whose weather counts there.
+   */
+  weather: NearbyWeather | null;
+}
+
+/** The reports for a Nearby as the flight would be there, as PlanField's. */
+export interface NearbyWeather {
+  /** When that is, ms since 1970. */
+  at: number;
+  /** null where there is none, or none yet, see Plan.asks. */
+  metar: FieldReport | null;
+  taf: FieldReport | null;
+  sky: FieldSky;
 }
 
 /**
@@ -2074,6 +2089,51 @@ export interface PlanField {
   /** "METAR" where tempC is its own, else "". */
   tempBy: string;
   sky: FieldSky;
+  /** null in still air, and where no model has the airfield's own air. */
+  day: FieldDay | null;
+  spread: Spread;
+}
+
+/**
+ * The weather at an airfield by the models alone, an hour after the other, up to
+ * 24 of them, among which PlanField.at is. They are no report: a model has no
+ * ceiling, and misses much of the fog. Nothing of it is compared with the minima.
+ */
+export interface FieldDay {
+  /** When the first hour begins, ms since 1970. */
+  from: number;
+  /** The models they are of, e.g. "ICON-D2", in their order. */
+  by: string[];
+  hours: FieldHour[];
+}
+
+/** An hour of a FieldDay, null for what isn't known. */
+export interface FieldHour {
+  /** How much of the sky has low clouds, percent. */
+  low: number | null;
+  /** What falls in it, mm, to a tenth, snow by its water. */
+  rainMm: number | null;
+  /** The strongest gust. */
+  gustKt: number | null;
+  fog: boolean;
+  thunder: boolean;
+}
+
+/**
+ * Where the models of a forecast disagree on the runway taken, of which only the
+ * finest counts. There is nothing of it once a METAR counts at the airfield.
+ */
+export interface Spread {
+  /**
+   * The least and the most crosswind by any of them, kt, from either side: [] where
+   * these are less than 5 kt apart.
+   */
+  across: number[];
+  /**
+   * What another model would change, e.g. "GFS: 17 kt from the left, over your
+   * 15 kt", only where nothing that counts is over it, or "GFS favours 06".
+   */
+  words: string[];
 }
 
 /**
@@ -2117,7 +2177,9 @@ export interface ReportAsk {
   station: string;
   /** Where to GET it. */
   url: string;
-  /** Whether only Plan.onWay is to have it. */
+  /**
+   * Whether only Plan.onWay or Plan.nearby is to have it, and so no figure.
+   */
   way: boolean;
 }
 

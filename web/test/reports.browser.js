@@ -94,7 +94,7 @@ windTest(
     await addAll(page, REPORTS, sky);
     assert.match(
       await says(page, 0),
-      / 290° 5 kt ICON-D2 5 kt headwind asphalt, level, 15 °C Cologne Bonn \(EDDK\), 6 NM away METAR 13:20Z: 290° 6 kt, 10 km or more, few clouds 4,200 ft, 15 °C, 1018 hPa TAF: 280° 7 kt, 10 km or more, scattered clouds 4,000 ft As sent$/,
+      / 290° 5 kt ICON-D2 5 kt headwind asphalt, level, 15 °C 0 mm 8 kt 18Z ?00Z ?06Z Cologne Bonn \(EDDK\), 6 NM away METAR 13:20Z: 290° 6 kt, 10 km or more, few clouds 4,200 ft, 15 °C, 1018 hPa TAF: 280° 7 kt, 10 km or more, scattered clouds 4,000 ft As sent$/,
     );
     assert.match(
       await says(page, 1),
@@ -105,7 +105,7 @@ windTest(
     assert.deepEqual([...sky.reports].sort(), ASKED);
     assert.match(
       await sourcesOf(page),
-      / METAR and TAF: clouds above ground\. A guide: /,
+      / METAR and TAF: clouds above ground\. Low cloud, .* A guide: /,
     );
     assert.match(await whoseOf(page), /METAR and TAF NOAA, by metars\.eu /);
 
@@ -121,7 +121,7 @@ windTest(
     await showReports(page);
     assert.match(
       await says(page, 1),
-      /°C METAR 13:20Z: 290° 6 kt, CAVOK, 15 °C, 1018 hPa TAF: 280° 7 kt, CAVOK As sent$/,
+      /°C 0 mm 8 kt 18Z ?00Z ?06Z METAR 13:20Z: 290° 6 kt, CAVOK, 15 °C, 1018 hPa TAF: 280° 7 kt, CAVOK As sent$/,
     );
     assert.equal(await reports(page, 0).count(), 0);
   },
@@ -598,7 +598,8 @@ windTest(
       await quiet(page);
       assert.deepEqual([await says(page, 0), await says(page, 1)], bare, what);
       assert.ok(sky.reports.length > 0, what);
-      assert.ok(sky.reports.length <= 3, `${what}: ${sky.reports}`);
+      // With the two of an airport nearby, on their way by then.
+      assert.ok(sky.reports.length <= 5, `${what}: ${sky.reports}`);
       const asked = sky.reports.length;
       await tap(page, "runway-from");
       await close(page);

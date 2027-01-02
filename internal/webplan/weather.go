@@ -30,7 +30,7 @@ type phenomenon struct {
 // kinds of weather that may stand alone, without a sign.
 func aloneText(kind string) string {
 	return map[string]string{
-		"BR": "mist", "FG": "fog", "FU": "smoke", "VA": "volcanic ash", "DU": "dust",
+		"BR": "mist", "FG": foggy, "FU": "smoke", "VA": "volcanic ash", "DU": "dust",
 		"SA": "sand", "HZ": "haze", "PO": "dust whirls", "SQ": "squalls",
 		"FC": "funnel cloud", "SS": "sandstorm", "DS": "duststorm", "IC": "ice crystals",
 		"TS": "thunderstorm", "+FC": "tornado or waterspout", "+SS": "heavy sandstorm",

@@ -17,7 +17,7 @@ func (p *Planner) plan(arg FlightArg) (Plan, error) {
 	figures, now := p.figuresOf(picked), time.UnixMilli(arg.Now)
 	terrain, ground := p.terrainOf(s)
 	fields, reporter := p.fieldsOf(s, arg.Fields, arg.GoingOnKg, figures, now)
-	s.Fields, s.CrossLimitKt = fields, figures.CrossLimitKt
+	s.Fields, s.CrossLimitKt = s.withDays(fields, now), figures.CrossLimitKt
 
 	out := Plan{
 		Flight:       picked.Flight.Head.ID,
@@ -56,12 +56,12 @@ func (p *Planner) plan(arg FlightArg) (Plan, error) {
 		return Plan{}, err
 	}
 
-	out.Nearby, err = p.nearby(s, figures, arg.GoingOnKg)
+	out.Nearby, err = p.nearby(s, figures, arg.GoingOnKg, reporter, &out.Minima)
 	if err != nil {
 		return Plan{}, err
 	}
 
-	out.Fuel = s.fuel()
+	out.Asks, out.Fuel = reporter.Asks, s.fuel()
 
 	return out, nil
 }

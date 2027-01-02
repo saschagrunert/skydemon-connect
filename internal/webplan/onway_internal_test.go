@@ -75,6 +75,21 @@ func askedOnWay(plan *Plan) string {
 	return strings.Join(out, ", ")
 }
 
+// checkWay compares the asks of got that are of no figure, and what text has of it.
+func checkWay(
+	tb testing.TB, got *Plan, text func(*Plan) string, asks, shown string,
+) {
+	tb.Helper()
+
+	if s := askedOnWay(got); s != asks {
+		tb.Errorf("asks %q, not %q", s, asks)
+	}
+
+	if s := text(got); s != shown {
+		tb.Errorf("%q, not %q", s, shown)
+	}
+}
+
 // Of each stretch the nearest airport is asked for, then the next one, where
 // that has none, and what came is against the minima.
 func TestOnWay(t *testing.T) {
@@ -101,13 +116,7 @@ func TestOnWay(t *testing.T) {
 		t.Helper()
 
 		got := planAt(t, p, off, now)
-		if s := askedOnWay(&got); s != asks {
-			t.Errorf("asks %q, not %q", s, asks)
-		}
-
-		if s := onWayText(&got); s != shown {
-			t.Errorf("%q, not %q", s, shown)
-		}
+		checkWay(t, &got, onWayText, asks, shown)
 
 		return got
 	}

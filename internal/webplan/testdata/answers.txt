@@ -445,6 +445,7 @@ plan.fields[0].counted []
 plan.fields[0].course 110
 plan.fields[0].crossForATime null
 plan.fields[0].crossGustKt []
+plan.fields[0].day null
 plan.fields[0].dry false
 plan.fields[0].forATime null
 plan.fields[0].hint ""
@@ -453,6 +454,7 @@ plan.fields[0].overCross []
 plan.fields[0].qnh null
 plan.fields[0].role "from"
 plan.fields[0].sky {"ceilingFt":null,"marks":[],"state":"unknown","visibilityM":null}
+plan.fields[0].spread {"across":[],"words":[]}
 plan.fields[0].sums.assumed ["wind not known, none counted","temperature not known, 15 to 30 °C counted","pressure not known, 1013 hPa counted"]
 plan.fields[0].sums.by "By the DA40 D's handbook, revision 5"
 plan.fields[0].sums.ends[0].about "asphalt, level"
@@ -494,6 +496,7 @@ plan.fields[1].counted []
 plan.fields[1].course 264
 plan.fields[1].crossForATime null
 plan.fields[1].crossGustKt []
+plan.fields[1].day null
 plan.fields[1].dry false
 plan.fields[1].forATime null
 plan.fields[1].hint ""
@@ -502,6 +505,7 @@ plan.fields[1].overCross []
 plan.fields[1].qnh null
 plan.fields[1].role "to"
 plan.fields[1].sky {"ceilingFt":null,"marks":[],"state":"unknown","visibilityM":null}
+plan.fields[1].spread {"across":[],"words":[]}
 plan.fields[1].sums.assumed ["wind not known, none counted","temperature not known, 15 to 30 °C counted","pressure not known, 1013 hPa counted"]
 plan.fields[1].sums.by "By the DA40 D's handbook, revision 5"
 plan.fields[1].sums.ends[0].about "asphalt, 0.3 % down"
@@ -606,6 +610,7 @@ plan.nearby[0].nm 4.3
 plan.nearby[0].spare 29.5
 plan.nearby[0].tight false
 plan.nearby[0].track 320
+plan.nearby[0].weather null
 plan.nearby[0].wind false
 plan.notes []
 plan.onWay null
@@ -717,6 +722,7 @@ plan.fields[0].counted []
 plan.fields[0].course 110
 plan.fields[0].crossForATime null
 plan.fields[0].crossGustKt []
+plan.fields[0].day null
 plan.fields[0].dry false
 plan.fields[0].forATime null
 plan.fields[0].hint ""
@@ -725,6 +731,7 @@ plan.fields[0].overCross []
 plan.fields[0].qnh null
 plan.fields[0].role "from"
 plan.fields[0].sky {"ceilingFt":null,"marks":[],"state":"unknown","visibilityM":null}
+plan.fields[0].spread {"across":[],"words":[]}
 plan.fields[0].sums.assumed []
 plan.fields[0].sums.by ""
 plan.fields[0].sums.ends[0] {"about":"asphalt, level","advisedM":0,"availableM":800,"coolM":0,"crossKt":null,"ground":"asphalt","headKt":null,"leftM":0,"lengthM":800,"name":"11","needM":0,"own":false,"reason":"","rollM":0,"slope":"level","steps":[],"surface":"asphalt","thresholdM":0,"verdict":"none"}
@@ -746,6 +753,7 @@ plan.fields[1].counted []
 plan.fields[1].course 84
 plan.fields[1].crossForATime null
 plan.fields[1].crossGustKt []
+plan.fields[1].day null
 plan.fields[1].dry false
 plan.fields[1].forATime null
 plan.fields[1].hint ""
@@ -754,6 +762,7 @@ plan.fields[1].overCross []
 plan.fields[1].qnh null
 plan.fields[1].role "to"
 plan.fields[1].sky {"ceilingFt":null,"marks":[],"state":"unknown","visibilityM":null}
+plan.fields[1].spread {"across":[],"words":[]}
 plan.fields[1].sums.assumed []
 plan.fields[1].sums.by ""
 plan.fields[1].sums.ends[0] {"about":"asphalt, 0.3 % up","advisedM":0,"availableM":1400,"coolM":0,"crossKt":null,"ground":"asphalt","headKt":null,"leftM":0,"lengthM":1400,"name":"08","needM":0,"own":false,"reason":"","rollM":0,"slope":"0.3 % up","steps":[],"surface":"asphalt","thresholdM":0,"verdict":"none"}
@@ -836,6 +845,7 @@ plan.nearby[0].nm 4.3
 plan.nearby[0].spare 57.6
 plan.nearby[0].tight false
 plan.nearby[0].track 320
+plan.nearby[0].weather null
 plan.nearby[0].wind false
 plan.notes []
 plan.onWay null
@@ -1020,6 +1030,7 @@ plan.fields[0].counted []
 plan.fields[0].course 110
 plan.fields[0].crossForATime null
 plan.fields[0].crossGustKt []
+plan.fields[0].day null
 plan.fields[0].dry false
 plan.fields[0].forATime null
 plan.fields[0].hint ""
@@ -1028,6 +1039,7 @@ plan.fields[0].overCross []
 plan.fields[0].qnh null
 plan.fields[0].role "from"
 plan.fields[0].sky {"ceilingFt":null,"marks":[],"state":"unknown","visibilityM":null}
+plan.fields[0].spread {"across":[],"words":[]}
 plan.fields[0].sums.assumed ["wind not known, none counted","temperature not known, 15 to 30 °C counted","pressure not known, 1013 hPa counted"]
 plan.fields[0].sums.by "By the DA40 D's handbook, revision 5"
 plan.fields[0].sums.ends[0].about "asphalt, level"
@@ -1069,6 +1081,7 @@ plan.fields[1].counted []
 plan.fields[1].course 264
 plan.fields[1].crossForATime null
 plan.fields[1].crossGustKt []
+plan.fields[1].day null
 plan.fields[1].dry false
 plan.fields[1].forATime null
 plan.fields[1].hint ""
@@ -1077,6 +1090,7 @@ plan.fields[1].overCross []
 plan.fields[1].qnh null
 plan.fields[1].role "to"
 plan.fields[1].sky {"ceilingFt":null,"marks":[],"state":"unknown","visibilityM":null}
+plan.fields[1].spread {"across":[],"words":[]}
 plan.fields[1].sums.assumed ["wind not known, none counted","temperature not known, 15 to 30 °C counted","pressure not known, 1013 hPa counted"]
 plan.fields[1].sums.by "By the DA40 D's handbook, revision 5"
 plan.fields[1].sums.ends[0].about "asphalt, 0.3 % down"
@@ -1122,6 +1136,7 @@ plan.fields[2].counted []
 plan.fields[2].course null
 plan.fields[2].crossForATime null
 plan.fields[2].crossGustKt []
+plan.fields[2].day null
 plan.fields[2].dry false
 plan.fields[2].forATime null
 plan.fields[2].hint ""
@@ -1130,6 +1145,7 @@ plan.fields[2].overCross []
 plan.fields[2].qnh null
 plan.fields[2].role "alternate"
 plan.fields[2].sky {"ceilingFt":null,"marks":[],"state":"unknown","visibilityM":null}
+plan.fields[2].spread {"across":[],"words":[]}
 plan.fields[2].sums {"assumed":[],"by":"By the DA40 D's handbook, revision 5","ends":[],"reason":"No runway known","source":"DA 40 D Flughandbuch 6.01.05, 2008, revision 5; 1 % more, for what a reading of its chart may be off","why":""}
 plan.fields[2].taf null
 plan.fields[2].tempBy ""
@@ -1446,6 +1462,7 @@ plan.fields[0].counted []
 plan.fields[0].course null
 plan.fields[0].crossForATime null
 plan.fields[0].crossGustKt []
+plan.fields[0].day null
 plan.fields[0].dry false
 plan.fields[0].forATime null
 plan.fields[0].hint ""
@@ -1454,6 +1471,7 @@ plan.fields[0].overCross []
 plan.fields[0].qnh null
 plan.fields[0].role "from"
 plan.fields[0].sky {"ceilingFt":null,"marks":[],"state":"unknown","visibilityM":null}
+plan.fields[0].spread {"across":[],"words":[]}
 plan.fields[0].sums {"assumed":[],"by":"","ends":[],"reason":"No runway known","source":"","why":""}
 plan.fields[0].taf null
 plan.fields[0].tempBy ""
@@ -1469,6 +1487,7 @@ plan.fields[1].counted []
 plan.fields[1].course null
 plan.fields[1].crossForATime null
 plan.fields[1].crossGustKt []
+plan.fields[1].day null
 plan.fields[1].dry false
 plan.fields[1].forATime null
 plan.fields[1].hint ""
@@ -1477,6 +1496,7 @@ plan.fields[1].overCross []
 plan.fields[1].qnh null
 plan.fields[1].role "to"
 plan.fields[1].sky {"ceilingFt":null,"marks":[],"state":"unknown","visibilityM":null}
+plan.fields[1].spread {"across":[],"words":[]}
 plan.fields[1].sums {"assumed":[],"by":"","ends":[],"reason":"No runway known","source":"","why":""}
 plan.fields[1].taf null
 plan.fields[1].tempBy ""
@@ -1492,6 +1512,7 @@ plan.fields[2].counted []
 plan.fields[2].course null
 plan.fields[2].crossForATime null
 plan.fields[2].crossGustKt []
+plan.fields[2].day null
 plan.fields[2].dry false
 plan.fields[2].forATime null
 plan.fields[2].hint ""
@@ -1500,6 +1521,7 @@ plan.fields[2].overCross []
 plan.fields[2].qnh null
 plan.fields[2].role "alternate"
 plan.fields[2].sky {"ceilingFt":null,"marks":[],"state":"unknown","visibilityM":null}
+plan.fields[2].spread {"across":[],"words":[]}
 plan.fields[2].sums {"assumed":[],"by":"","ends":[],"reason":"No runway known","source":"","why":""}
 plan.fields[2].taf null
 plan.fields[2].tempBy ""

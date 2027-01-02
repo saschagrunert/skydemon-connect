@@ -287,7 +287,8 @@ func (p *Planner) fieldOf(
 		Role: role, Airfield: *field, Code: "", TempC: nil, QNH: nil, Hint: "", Dry: false,
 		Air: air.told(), Course: nil, Best: "", CrossGustKt: nil, OverCross: nil,
 		At: nil, METAR: nil, TAF: nil, Counted: nil, Changes: "", Worse: nil, ForATime: nil,
-		CrossForATime: nil, TempBy: "", Sky: FieldSky{},
+		CrossForATime: nil, TempBy: "", Sky: FieldSky{}, Day: nil,
+		Spread: Spread{Across: []int{}, Words: []string{}},
 	}
 	if field.Coded {
 		out.Code = field.ID
@@ -323,6 +324,7 @@ func (p *Planner) fieldOf(
 	out.Dry = slices.Contains(out.Sums.Assumed, distances.WetNotCounted)
 	out.Course, out.Best = courseOf(out.Sums.Ends), bestOf(ask, &out.Sums)
 	worst.told(&out, ask, figures)
+	out.Spread = worst.spread(air, &out, ask, figures.CrossLimitKt)
 	reports.told(&out)
 
 	return out

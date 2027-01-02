@@ -891,7 +891,13 @@ The forecast:
     and 5 days; IFS, 9 km; GFS, 13 km, else as on the way, as the page says.
     The departures beside each other are yours, the route's own and the whole
     hours around it that it covers, for a trip all of it: 4 to 6 of them, none
-    within half an hour of yours, 2 of them earlier.
+    within half an hour of yours, 2 of them earlier. The strip of an airfield's
+    hours begins now, but ends at least 6 hours after the one you are there,
+    as far as the forecast goes. Each hour is of the finest model that has it:
+    the more of the low clouds at its two ends, the rain and the strongest gust
+    in it, and fog and thunderstorms by the weather codes 45 and 48, and from 95
+    on. They make the ring of a departure where no report tells the weather, fog
+    and low cloud only against a minimum, and low cloud from 94 % on.
 13. After your first **Add forecast** the page asks by itself: for a flight
     without one, for a route, departure or trip changed to one it isn't for,
     and for one 6 hours old as you come back, but not in the 6 hours after the
@@ -915,7 +921,11 @@ The forecast:
     with `CAVOK` or a few clouds.
 16. The crosswind limit is compared with the forecast, the TAF and the METAR
     that count, and with their gusts; of a wind that varies, e.g. `250V330`,
-    with the most across between the two.
+    with the most across between the two. The other models are never counted.
+    Their range, without gusts, is told from 5 kt between the least and the most
+    on, a crosswind of theirs over the limit, with gusts, where none that counts
+    is, and another runway where they have 5 kt more from ahead on it. None of it
+    is told once a METAR counts at the airfield.
 
 The ground:
 
@@ -1039,7 +1049,9 @@ The legs, alternates nearby and links:
     hot day. Without figures for the aircraft the page says how long the runway
     is, at least as long as the shorter one of the departure and the
     destination. An amber triangle is for too little fuel, or less runway than
-    advised.
+    advised. Its weather is that of one station, the nearest with reports that
+    counts there by rule 14, as you would get there straight from the
+    destination, up to 30 hours ahead. It counts in no figure.
 37. A link holds the flight's files with their waypoints' names, and the
     aircraft where that is open or kept, without its checklists, and no forecast.
     Of a trip too long for one link, over 8,192 characters, only the flight
