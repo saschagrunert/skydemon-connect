@@ -68,7 +68,7 @@ func made(t *testing.T, airports, navaids, runways, folder string) (string, stri
 		}
 	}
 
-	told, err := run(from, out, time.Date(2026, time.June, 20, 1, 2, 3, 0, time.UTC))
+	told, err := run(from, out, time.Date(2026, time.June, 20, 1, 2, 3, 0, time.UTC), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func TestRunErrors(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		_, err = run(from, out, time.Now())
+		_, err = run(from, out, time.Now(), nil)
 		if err == nil || tc.want != nil && !errors.Is(err, tc.want) {
 			t.Errorf("%s: %v, want %v", name, err, tc.want)
 		}

@@ -2,6 +2,7 @@ package position_test
 
 import (
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/saschagrunert/skydemon-connect/internal/position"
@@ -136,5 +137,49 @@ func TestAreaKm2(t *testing.T) {
 
 	if got := position.AreaKm2([]position.Ring{{{0, 0}, {1, 1}}}); got != 0 {
 		t.Errorf("AreaKm2 of a ring of two corners = %v, want 0", got)
+	}
+}
+
+// A round outline keeps its shape with a few corners, also across the
+// antimeridian, and none of those gone is far off it.
+func TestThinned(t *testing.T) {
+	t.Parallel()
+
+	const (
+		corners = 720
+		withinM = 200
+	)
+
+	for _, east := range []float64{7, 180} {
+		ring := make(position.Ring, 0, corners+1)
+		for i := range corners + 1 {
+			sin, cos := math.Sincos(2 * math.Pi * float64(i%corners) / corners)
+			ring = append(ring, [2]float64{50 + 0.2*cos, position.Norm180(east + 0.3*sin)})
+		}
+
+		// Whether the last repeats the first or not.
+		got, open := ring.Thinned(withinM), ring[:corners].Thinned(withinM)
+		if !slices.Equal(got, open) {
+			t.Errorf("%v: %d corners, %d of one left open", east, len(got), len(open))
+		}
+
+		if len(got) < 20 || len(got) > 60 || got[0] != ring[0] || got[len(got)-1] == ring[0] ||
+			ring[corners] != ring[0] {
+			t.Errorf("%v: %d corners, %v to %v", east, len(got), got[0], got[len(got)-1])
+		}
+
+		for _, corner := range ring {
+			if m := position.EdgeM(corner[0], corner[1], []position.Ring{got}); m > withinM {
+				t.Errorf("%v: %v is %.0f m off", east, corner, m)
+			}
+		}
+	}
+
+	for name, ring := range map[string]position.Ring{
+		"none": nil, "a line": {{50, 7}, {50, 8}}, "there and back": {{50, 7}, {50, 7.5}, {50, 8}},
+	} {
+		if got := ring.Thinned(withinM); len(got) >= position.MinRing {
+			t.Errorf("%s: %v", name, got)
+		}
 	}
 }

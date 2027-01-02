@@ -5,7 +5,6 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"math"
-	"math/cmplx"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -331,7 +330,7 @@ func (s *sector) rings() []string {
 				return nil
 			}
 
-			ring := thinned(corners)
+			ring := corners.Thinned(fisAcrossM)
 			if len(ring) >= position.MinRing {
 				out = append(out, ringText(ring))
 			} else if i == 0 {
@@ -346,17 +345,17 @@ func (s *sector) rings() []string {
 
 // cornersOf are those of a ring, which may have an altitude, too: not ok where
 // one is nowhere.
-func cornersOf(raw [][]float64) ([][2]float64, bool) {
+func cornersOf(raw [][]float64) (position.Ring, bool) {
 	const axes = 2
 
-	out := make([][2]float64, len(raw))
+	out := make(position.Ring, len(raw))
 
 	for i, corner := range raw {
 		if len(corner) < axes || !position.ValidLatLon(corner[1], corner[0]) {
 			return nil, false
 		}
 
-		out[i] = [2]float64(corner[:axes])
+		out[i] = [2]float64{corner[1], corner[0]}
 	}
 
 	return out, true
@@ -364,12 +363,12 @@ func cornersOf(raw [][]float64) ([][2]float64, bool) {
 
 // ringText is a ring as the file has it, each corner its latitude and its
 // longitude.
-func ringText(ring [][2]float64) string {
+func ringText(ring position.Ring) string {
 	degrees := func(v float64) string { return strconv.FormatFloat(v, 'f', fisDecimals, 64) }
 
 	texts := make([]string, len(ring))
 	for i, corner := range ring {
-		texts[i] = degrees(corner[1]) + " " + degrees(corner[0])
+		texts[i] = degrees(corner[0]) + " " + degrees(corner[1])
 	}
 
 	return strings.Join(texts, ",")
@@ -421,71 +420,4 @@ func titled(name string) string {
 
 		return string(unicode.ToUpper(first)) + strings.ToLower(one[size:])
 	})
-}
-
-// thinned is a ring without the corners that are hardly off the line between
-// those kept, and without its last, which repeats the first.
-func thinned(ring [][2]float64) [][2]float64 {
-	if len(ring) < position.MinRing {
-		return nil
-	}
-
-	if ring[0] != ring[len(ring)-1] {
-		ring = append(ring, ring[0])
-	}
-
-	kept := make([]bool, len(ring))
-	// Both ends are one corner: the farthest from it parts the ring.
-	kept[0] = true
-	keepBetween(ring, kept, 0, len(ring)-1)
-
-	out := make([][2]float64, 0, len(ring))
-
-	for i, at := range ring {
-		if kept[i] {
-			out = append(out, at)
-		}
-	}
-
-	return out
-}
-
-// keepBetween keeps the corner farthest from the line between two kept, where it
-// is too far to go without, and then those between it and each of them.
-func keepBetween(ring [][2]float64, kept []bool, from, until int) {
-	far, most := -1, float64(fisAcrossM)
-
-	for i := from + 1; i < until; i++ {
-		if m := offLineM(ring[i], ring[from], ring[until]); m > most {
-			far, most = i, m
-		}
-	}
-
-	if far < 0 {
-		return
-	}
-
-	kept[far] = true
-	keepBetween(ring, kept, from, far)
-	keepBetween(ring, kept, far, until)
-}
-
-// offLineM is about how far a corner is from the line between two others.
-func offLineM(corner, from, until [2]float64) float64 {
-	const nmPerDeg = 60
-
-	// On a plane around the corner, east and north of it, in degrees of latitude.
-	shrink := math.Cos(corner[1] / position.DegPerRad)
-	flat := func(p [2]float64) complex128 {
-		return complex(position.Norm180(p[0]-corner[0])*shrink, p[1]-corner[1])
-	}
-
-	start, line := flat(from), flat(until)-flat(from)
-	along := 0.0
-
-	if long := cmplx.Abs(line); long > 0 {
-		along = min(max(-real(start*cmplx.Conj(line))/(long*long), 0), 1)
-	}
-
-	return cmplx.Abs(start+complex(along, 0)*line) * nmPerDeg * position.MetersPerNM
 }

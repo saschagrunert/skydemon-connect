@@ -10,7 +10,8 @@
 // It keeps the classes a flight by VFR needs a clearance for, and what is
 // prohibited, restricted, dangerous or reserved, or needs a radio or a
 // transponder. All else, e.g. classes E to G, sectors and what is for gliders,
-// is left out, as is what begins above all a flight by VFR gets to.
+// is left out, as is what begins above all a flight by VFR gets to. Where there is
+// far less of a kind than there was it makes nothing, see least.
 package main
 
 import (
@@ -28,6 +29,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/saschagrunert/skydemon-connect/internal/airspace"
+	"github.com/saschagrunert/skydemon-connect/internal/enough"
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/ident"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
@@ -45,8 +47,8 @@ const (
 	highestFt = 19500
 	// mostFt is above any limit.
 	mostFt = 99900
-	// offSec is how far an outline may be off, in seconds of arc: 45 m.
-	offSec = 1.5
+	// offM is how far an outline may be off, in metres.
+	offM = 45
 )
 
 var (
@@ -61,7 +63,7 @@ func main() {
 		os.Exit(exitUsage)
 	}
 
-	made, err := run(os.Args[1], os.Args[2])
+	made, err := run(os.Args[1], os.Args[2], least())
 	if err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, "genairspace:", err)
 
@@ -71,11 +73,60 @@ func main() {
 	_, _ = fmt.Fprintln(os.Stdout, made)
 }
 
-// run writes all tiles into a folder, and returns what to tell of them.
-func run(from, folder string) (string, error) {
+// least is how many airspaces there have to be of each kind: about half of those
+// that openAIP had on 2 January 2027.
+func least() map[string]int {
+	//nolint:mnd // see above
+	return map[string]int{
+		named:                        10000,
+		airspace.Prohibited.String(): 800,
+		airspace.Restricted.String(): 3000,
+		airspace.ClassA.String():     150,
+		airspace.ClassB.String():     500,
+		airspace.ClassC.String():     800,
+		airspace.ControlZ.String():   1500,
+		airspace.ClassD.String():     900,
+		airspace.RadioZ.String():     300,
+		airspace.TransZ.String():     70,
+		airspace.Danger.String():     1800,
+		airspace.Reserved.String():   800,
+	}
+}
+
+// named is what those with a name are counted as.
+const named = "with a name"
+
+// countsOf is how many there are of each kind.
+func countsOf(all []airspace.Space) map[string]int {
+	out := map[string]int{named: 0}
+	for _, kind := range airspace.Kinds() {
+		out[kind.String()] = 0
+	}
+
+	for i := range all {
+		out[all[i].Kind.String()]++
+
+		if all[i].Name != "" {
+			out[named]++
+		}
+	}
+
+	return out
+}
+
+// run writes all tiles into a folder, and returns what to tell of them. With a file
+// it is an error if there are fewer airspaces of a kind than the least.
+func run(from, folder string, least map[string]int) (string, error) {
 	all, told, err := read(from)
 	if err != nil {
 		return "", err
+	}
+
+	if len(all) > 0 {
+		err = enough.Check(countsOf(all), least)
+		if err != nil {
+			return "", fmt.Errorf("%s: %w", from, err)
+		}
 	}
 
 	size := 0
@@ -363,18 +414,22 @@ func joined(rings [][][2]float64) (airspace.Ring, error) {
 // outlineOf is a ring in seconds of arc, with no more corners than it takes,
 // and the last not as the first.
 func outlineOf(corners [][2]float64) (airspace.Ring, error) {
-	const least = 3
+	ring := make(position.Ring, len(corners))
+
+	for i, c := range corners {
+		if !position.ValidLatLon(c[1], c[0]) {
+			return nil, errNone
+		}
+
+		ring[i] = [2]float64{c[1], c[0]}
+	}
 
 	var out airspace.Ring
 
 	was := 0.0
 
-	for i, c := range corners {
-		lon, lat := c[0], c[1]
-		if !position.ValidLatLon(lat, lon) {
-			return nil, errNone
-		}
-
+	for i, c := range ring.Thinned(offM) {
+		lat, lon := c[0], c[1]
 		// On from the corner before, also across 180°.
 		if i > 0 {
 			lon = was + position.Norm180(lon-was)
@@ -394,67 +449,9 @@ func outlineOf(corners [][2]float64) (airspace.Ring, error) {
 		out = out[:last]
 	}
 
-	if len(out) < least {
-		return nil, errNone
-	}
-
-	// By halves, as one line has to have two ends.
-	half := len(out) / 2 //nolint:mnd // the half
-	out = slices.Concat(
-		simplified(out[:half+1])[1:], simplified(append(slices.Clone(out[half:]), out[0]))[1:])
-
-	if len(out) < least {
+	if len(out) < position.MinRing {
 		return nil, errNone
 	}
 
 	return out, nil
-}
-
-// simplified is a line without the corners that are nearer than offSec to what
-// is left: its ends stay.
-func simplified(line []airspace.Point) []airspace.Point {
-	keep := make([]bool, len(line))
-	keep[0], keep[len(line)-1] = true, true
-
-	for todo := [][2]int{{0, len(line) - 1}}; len(todo) > 0; {
-		first, last := todo[len(todo)-1][0], todo[len(todo)-1][1]
-		todo = todo[:len(todo)-1]
-
-		farthest, most := 0, offSec
-
-		for i := first + 1; i < last; i++ {
-			if off := offLine(line[i], line[first], line[last]); off > most {
-				farthest, most = i, off
-			}
-		}
-
-		if farthest > 0 {
-			keep[farthest] = true
-			todo = append(todo, [2]int{first, farthest}, [2]int{farthest, last})
-		}
-	}
-
-	out := make([]airspace.Point, 0, len(line))
-
-	for i, p := range line {
-		if keep[i] {
-			out = append(out, p)
-		}
-	}
-
-	return out
-}
-
-// offLine is how far p is from the line from a to b, in seconds of latitude.
-func offLine(p, a, b airspace.Point) float64 {
-	cos := math.Cos(float64(p.Lat) / airspace.Unit / position.DegPerRad)
-	bLat, bLon := float64(b.Lat-a.Lat), float64(b.Lon-a.Lon)*cos
-	pLat, pLon := float64(p.Lat-a.Lat), float64(p.Lon-a.Lon)*cos
-
-	part := 0.0
-	if long := bLat*bLat + bLon*bLon; long > 0 {
-		part = min(max((pLat*bLat+pLon*bLon)/long, 0), 1)
-	}
-
-	return math.Hypot(pLat-part*bLat, pLon-part*bLon)
 }

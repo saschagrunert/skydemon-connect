@@ -19,7 +19,7 @@
 // here says which has. So has a radio aid in service, see aids.go. Of a reporting
 // point it keeps the name, the position and the airfields it is for, see
 // points.go, and of a waypoint of instrument flight the code and the position, see
-// dfs.go.
+// dfs.go. Of a source that has far less than it had it makes nothing, see least.go.
 package main
 
 import (
@@ -38,6 +38,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/enough"
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/places"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
@@ -74,7 +75,7 @@ func main() {
 	made, err := run(&lists{
 		Airports: os.Args[1], Navaids: os.Args[2], Runways: os.Args[3], Points: os.Args[4],
 		DFS: os.Args[5],
-	}, os.Args[6], time.Now().UTC())
+	}, os.Args[6], time.Now().UTC(), least())
 	if err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, "genairports:", err)
 
@@ -88,22 +89,11 @@ func main() {
 // DFS's.
 type lists struct{ Airports, Navaids, Runways, Points, DFS string }
 
-// run writes out of the lists, downloaded on the day, whole or not at all,
-// and returns what to tell of it.
-func run(from *lists, out string, day time.Time) (string, error) {
-	columns := []string{"ident", "name", "type", "latitude_deg", "longitude_deg", "iso_country"}
-
-	fields, err := read(from.Airports, columns, airfieldOf)
-	if err != nil {
-		return "", err
-	}
-
-	aids, err := read(from.Navaids, columns, radioAidOf)
-	if err != nil {
-		return "", err
-	}
-
-	runways, err := read(from.Runways, runwayColumns(), runwayOf)
+// run writes out of the lists, downloaded on the day, whole or not at all, and
+// returns what to tell of it. It is an error if there are fewer of a kind than
+// the least.
+func run(from *lists, out string, day time.Time, least map[string]int) (string, error) {
+	fields, aids, runways, err := from.ours()
 	if err != nil {
 		return "", err
 	}
@@ -125,6 +115,11 @@ func run(from *lists, out string, day time.Time) (string, error) {
 	single := withoutTwins(fields.kept)
 	kept := slices.Concat(single, radio, theirs.Points, fixes)
 	heard := withRadio(kept[:len(single)], theirs.Airports)
+
+	err = enough.Check(countsOf(single, radio, fixes, theirs, heard), least)
+	if err != nil {
+		return "", fmt.Errorf("make: %w", err)
+	}
 
 	err = fileio.Write(out, fileOf(kept, theirs.Sectors, day))
 	if err != nil {
@@ -150,6 +145,25 @@ func run(from *lists, out string, day time.Time) (string, error) {
 		aids.sum,
 		runways.sum,
 	), nil
+}
+
+// ours are what is kept of OurAirports' airfields, radio aids and runways.
+func (l *lists) ours() (*list[place], *list[place], *list[runway], error) {
+	columns := []string{"ident", "name", "type", "latitude_deg", "longitude_deg", "iso_country"}
+
+	fields, err := read(l.Airports, columns, airfieldOf)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+
+	aids, err := read(l.Navaids, columns, radioAidOf)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+
+	runways, err := read(l.Runways, runwayColumns(), runwayOf)
+
+	return fields, aids, runways, err
 }
 
 // ofKind is how many of the places are of the kind.

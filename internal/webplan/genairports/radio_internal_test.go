@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"math"
 	"strings"
 	"testing"
 )
@@ -187,34 +186,5 @@ func TestWithRadio(t *testing.T) {
 	if n := withRadio(fields, airports); n != 1 || fields[0].radio != "T118.300" ||
 		fields[1].radio != "" {
 		t.Errorf("%d: %+v", n, fields)
-	}
-}
-
-// A round outline keeps its shape with a few corners, and none is far off it.
-func TestThinned(t *testing.T) {
-	t.Parallel()
-
-	const corners = 720
-
-	ring := make([][2]float64, 0, corners+1)
-	for i := range corners + 1 {
-		sin, cos := math.Sincos(2 * math.Pi * float64(i%corners) / corners)
-		ring = append(ring, [2]float64{7 + 0.3*sin, 50 + 0.2*cos})
-	}
-
-	got := thinned(ring)
-	if len(got) < 20 || len(got) > 60 || got[0] != ring[0] || got[len(got)-1] == ring[0] {
-		t.Errorf("%d corners, %v to %v", len(got), got[0], got[len(got)-1])
-	}
-
-	for _, corner := range ring {
-		nearest := math.Inf(1)
-		for i := range got {
-			nearest = min(nearest, offLineM(corner, got[i], got[(i+1)%len(got)]))
-		}
-
-		if nearest > fisAcrossM {
-			t.Errorf("%v is %.0f m off", corner, nearest)
-		}
 	}
 }
