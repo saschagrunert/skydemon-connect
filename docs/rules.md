@@ -1111,6 +1111,10 @@ The GAFOR, which is calculated, not the official one:
 39. It is made of the newest run of the DWD's model ICON-D2, every 3 hours, whose
     cells are some 2 km wide, in periods of 2 hours that begin at even hours UTC.
     Of a period count its start, its middle and its end.
+    It has a switch where some of the flight's way is between 45.7° and 55.2°
+    north and 5.5° and 17.3° east, and is on by itself, until it is switched off,
+    for a flight that isn't all IFR, leaves within 42 hours and would land no more
+    than half an hour ago. For another it can be switched on, for that map alone.
 40. The ceiling is the lowest height where clouds cover more than half of the
     sky, above the reference altitude of the area or route, rounded down to
     100 ft. The model has no visibility: it is worked out from the humidity, the
@@ -1124,10 +1128,6 @@ The GAFOR, which is calculated, not the official one:
     than half, occasional up to three quarters, widespread more.
 43. Against the DWD's own GAFOR of one day in January, 204 periods of areas,
     two thirds had the same class, and 95 % one no further than the next.
-44. It has a switch where some of the flight's way is between 45.7° and 55.2°
-    north and 5.5° and 17.3° east. It is on by itself, until it is switched off,
-    for a flight that isn't all IFR, leaves within 42 hours and would land no more
-    than half an hour ago. For another it can be switched on, for that map alone.
 
 Which areas are active:
 
