@@ -53,6 +53,14 @@ func simbriefTray() trayForm {
 	}
 }
 
+// chartsTray is Navigraph Charts, for Open in Navigraph Charts.
+func chartsTray() trayForm {
+	return trayForm{
+		name: "Navigraph Charts", noPlan: "No route for Navigraph Charts: ",
+		open: (*routeserver.Server).OpenChartsRoute,
+	}
+}
+
 // avionicsTray hands out a route to the avionics, for Route for the
 // avionics: no form, so without a name, as it only fails as one whose
 // route makes none.

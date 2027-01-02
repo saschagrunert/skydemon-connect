@@ -13,6 +13,9 @@
 // see Tap: by its name to the EFB app, in the answer to its next
 // hand-over, which does what the same tap on its own page does. The pin,
 // which keeps the window on top, is the page's own, see Config.Pin.
+//
+// The same port leads the browser on to an address too long for Windows to
+// open, see LeadTo.
 package efbwindow
 
 import (
@@ -123,6 +126,8 @@ type Window struct {
 	second  time.Time
 	// taps are those of the last tapSeen, in their order.
 	taps []*waitingTap
+	// led is where the address of LeadTo leads.
+	led lead
 	// openings are the windows opened by themselves, and the pilot's.
 	openings openings
 

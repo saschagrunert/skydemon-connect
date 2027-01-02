@@ -818,11 +818,18 @@ func TestStartFeedRoutes(t *testing.T) {
 			opts := trayOptions(c, r, updates, "", "", testutil.Log(t))
 			if (opts.VATSIM == nil) != noRoute || (opts.SimBrief == nil) != noRoute ||
 				(opts.UseRoute == nil) != noRoute || (opts.MSFSPlan == nil) != noRoute ||
-				(opts.CopyPlan == nil) != noRoute {
+				(opts.CopyPlan == nil) != noRoute || (opts.Charts == nil) != noRoute ||
+				(opts.Planner == nil) != noRoute {
 				t.Errorf("-no-route %v: VATSIM %v, SimBrief %v, avionics %v, MSFS %v, "+
-					"copy %v", noRoute,
+					"copy %v, Charts %v, planner %v", noRoute,
 					opts.VATSIM != nil, opts.SimBrief != nil, opts.UseRoute != nil,
-					opts.MSFSPlan != nil, opts.CopyPlan != nil)
+					opts.MSFSPlan != nil, opts.CopyPlan != nil, opts.Charts != nil,
+					opts.Planner != nil)
+			}
+
+			// Save a problem report, also with that.
+			if opts.Report == nil {
+				t.Error("no problem report")
 			}
 
 			select {

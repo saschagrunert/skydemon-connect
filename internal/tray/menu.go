@@ -30,24 +30,7 @@ func (t *tray) showMenu() {
 		state.routes, revision = t.opts.FormRoutes()
 	}
 
-	if t.opts.VATSIM == nil {
-		state.noVATSIM = routesOffText
-	}
-
-	if t.opts.CopyPlan == nil {
-		state.noCopyPlan = routesOffText
-	}
-
-	if t.opts.SimBrief == nil {
-		state.noSimBrief = routesOffText
-	}
-
-	state.useRoute = t.opts.UseRoute != nil
-	state.noImport = t.opts.Import == nil
-
-	if t.opts.MSFSPlan == nil {
-		state.noMSFSPlan = routesOffText
-	}
+	t.offItems(state)
 
 	t.check = Command{Run: nil, Off: ""}
 	if t.opts.CheckUpdates != nil {
@@ -72,6 +55,28 @@ func (t *tray) showMenu() {
 	t.showHeld()
 }
 
+// offItems notes in state which items can't work, as the app gave the tray
+// nothing to run for them.
+func (t *tray) offItems(state *menuState) {
+	off := func(isOff bool) string {
+		if isOff {
+			return routesOffText
+		}
+
+		return ""
+	}
+
+	state.noVATSIM = off(t.opts.VATSIM == nil)
+	state.noCopyPlan = off(t.opts.CopyPlan == nil)
+	state.noSimBrief = off(t.opts.SimBrief == nil)
+	state.noMSFSPlan = off(t.opts.MSFSPlan == nil)
+	state.noCharts = off(t.opts.Charts == nil)
+	state.noPlanner = off(t.opts.Planner == nil)
+	state.useRoute = t.opts.UseRoute != nil
+	state.noImport = t.opts.Import == nil
+	state.report = t.opts.Report != nil
+}
+
 // menuCommand uses the revision shown when the menu opened, even if a
 // background refresh has since found a newer file.
 func (t *tray) menuCommand(cmd int, revision string) {
@@ -85,6 +90,8 @@ func (t *tray) menuCommand(cmd int, revision string) {
 		t.useRoute(number, revision)
 	case base == idCopyRoute:
 		t.copyPlan(number, revision)
+	case base == idChartsRoute:
+		t.openInCharts(number, revision)
 	default:
 		t.planInSimBrief(number, revision)
 	}
@@ -102,7 +109,10 @@ func (t *tray) command(cmd int) {
 		idCopyPlan: func() { t.copyPlan(0, "") },
 		idSimBrief: func() { t.planInSimBrief(0, "") },
 		idImport:   t.importFromSimBrief,
+		idCharts:   func() { t.openInCharts(0, "") },
+		idPlanner:  t.openInPlanner,
 		idMSFSPlan: t.saveForMSFS,
+		idReport:   t.saveReport,
 		idQuit:     t.quit,
 	}[cmd]
 	if run != nil {
@@ -264,6 +274,30 @@ func (t *tray) copyPlan(route int, revision string) {
 func (t *tray) planInSimBrief(route int, revision string) {
 	if t.opts.SimBrief != nil {
 		t.opts.SimBrief(route, revision, t.report)
+	}
+}
+
+// openInCharts opens Navigraph Charts with the newest route, or that
+// numbered route, as fileOnVATSIM, in the default browser, in the
+// background.
+func (t *tray) openInCharts(route int, revision string) {
+	if t.opts.Charts != nil {
+		t.opts.Charts(route, revision, t.report)
+	}
+}
+
+// openInPlanner opens the planner's page with the route handed out, in the
+// default browser, in the background.
+func (t *tray) openInPlanner() {
+	if t.opts.Planner != nil {
+		t.opts.Planner(t.report)
+	}
+}
+
+// saveReport saves the logs, and what a bug report asks, in the background.
+func (t *tray) saveReport() {
+	if t.opts.Report != nil {
+		t.opts.Report(t.report, t.reportSaved)
 	}
 }
 

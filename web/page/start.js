@@ -9,6 +9,7 @@
 
 import { fill, find, h, hold, refill } from "./dom.js";
 import { closeFiles } from "./files.js";
+import { folderPart } from "./folder.js";
 import {
   bringLast,
   forgetLast,
@@ -75,7 +76,7 @@ export function startView(app) {
     places.files.classList.toggle("main", !isAsking);
     hold(places.ways, [places.files, importPart(app) ?? places.import]);
     const rows = flightRows(app);
-    showLast(rows, pastePart(app));
+    showLast(rows, pastePart(app), folderPart(app));
     // Not while files are being opened, which would take its place.
     const isBusy = app.state.busy !== "";
     // Nor beside a flight that is open, as that of a link, which has no row.
@@ -122,8 +123,9 @@ const hasFlight = ({ isOwn, state: { list } }) =>
  *
  * @param {Element[]} rows
  * @param {Element | null} text the form of a route as text, below the ways in
+ * @param {Element | null} folder SkyDemon's Routes folder, below that
  */
-function showLast(rows, text) {
+function showLast(rows, text, folder) {
   const isAgain = rows.length > 0;
   const { classList } = document.documentElement;
   classList.toggle("again", isAgain);
@@ -132,12 +134,12 @@ function showLast(rows, text) {
   fill(flights, rows);
   hold(section, isAgain ? AGAIN : first.all);
   const { example, heard, waits } = places;
-  hold(
-    places.todo,
-    first.todo.filter(
+  hold(places.todo, [
+    ...first.todo.filter(
       (one) => !isAgain || ![example, heard, waits].some((its) => its === one),
     ),
-  );
+    folder,
+  ]);
   hold(places.text, [text]);
 }
 

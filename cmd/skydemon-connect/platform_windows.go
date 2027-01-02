@@ -332,6 +332,12 @@ func runConsoleWindow(c *config, exe string) int {
 	return 0
 }
 
+// windowsVersion is which Windows runs, see win.Version.
+func windowsVersion() string { return win.Version() }
+
+// runsElevated tells whether this copy runs as administrator.
+func runsElevated() (bool, error) { return win.SelfElevated() }
+
 // logDirs are where the log goes: next to the exe, as when started via
 // exe.xml the working directory is MSFS's, or in a read-only folder to
 // appDir, in %LOCALAPPDATA%; appDir first, should the exe's folder fail

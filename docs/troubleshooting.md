@@ -901,10 +901,12 @@ shows too are under [balloons](#in-balloons-and-the-trays-boxes).
   Do so: what you tapped stays on the page, and is kept then.
 
 - `VATSIM: opened in your usual browser at 14:05Z; log in there, check the plan and file it`,
-  `SimBrief, route 2: opened in your usual browser at 14:05Z; …`
+  `SimBrief, route 2: opened in your usual browser at 14:05Z; …`,
+  `Navigraph Charts: opened in your usual browser at 14:05Z; …`
 
-  Do so, see [Filing on VATSIM](flight-plans.md#filing-on-vatsim) and
-  [Planning in SimBrief](simbrief.md#planning-in-simbrief).
+  Do so, see [Filing on VATSIM](flight-plans.md#filing-on-vatsim),
+  [Planning in SimBrief](simbrief.md#planning-in-simbrief) and
+  [In Navigraph Charts](web.md#in-navigraph-charts).
 
 - `VATSIM, route 3: not opened (not in the file saved last, of 2 routes)`,
   `… (the route file changed, pick the route again)`,
@@ -1092,7 +1094,8 @@ a menu line says why the routes don't reach the avionics while it lasts.
   See **Open log**, e.g. for security software.
 
 - `File on VATSIM (SkyDemon routes are off)`, so **Copy ICAO flight plan**,
-  **Plan in SimBrief** and **Save route for MSFS**
+  **Plan in SimBrief**, **Save route for MSFS**, **Open in Navigraph Charts**
+  and **Open in the planner**
 
   Turn SkyDemon routes on. [Why](rules.md#the-tray-and-the-log)
 
@@ -1160,7 +1163,8 @@ The EFB app shows most of them too.
 
 - `SkyDemon's routes aren't ready yet; try again in a moment.`,
   `VATSIM's flight plan form was opened a moment ago, from the EFB or here. If it didn't come up, try again in a few seconds.`,
-  `Couldn't open VATSIM's flight plan form in the browser.`
+  `Couldn't open VATSIM's flight plan form in the browser.`,
+  or the same of `SimBrief's dispatch page` and `Navigraph Charts`
 
   Click again; look behind MSFS for the browser first.
 
@@ -1171,6 +1175,31 @@ The EFB app shows most of them too.
   click **Open the EFB page in a window** again. Where Windows reserves
   the port, see `Routes not served` [above](#in-the-tray-icon-and-menu).
   [Why](rules.md#the-efb-apps-page)
+
+- `Another program uses the port localhost:49081, which hands the route to the planner. Quit that program, wait half a minute and try again.`
+
+  As for the EFB page's window, above, or open the route's file in
+  [the planner](web.md) yourself.
+
+- `The planner can't be opened yet; try again in a moment.`,
+  `The route can't be handed to the planner. See Open log in the tray menu.`,
+  `Couldn't open the planner in the browser. It is at https://saschagrunert.de/skydemon-connect/`,
+  `No route for the planner: the file is too large. Open it in the planner yourself: …`,
+  `No route for the planner: …`
+
+  Try again, or open the route's file in the planner yourself.
+
+- `this link is over: click in SkyDemonConnect's tray menu again` (in the
+  browser)
+
+  Do so: the way to the planner works for two minutes, or until the next click.
+
+- `Saved Problem report … in …. Attach it to your bug report on GitHub: what its form asks of your PC is copied, to paste there.`,
+  or, where another program has the clipboard, `about this PC.txt in it has what its form asks of your PC.`;
+  `Couldn't save the problem report: …`
+
+  Look through the logs in it first. Where it couldn't be saved, do as it
+  says, or attach the logs themselves, see [Log](reference.md#log).
 
 - `The EFB page's window can't open. See Open log in the tray menu.`,
   `The EFB page's window isn't ready yet; try again in a moment.`
@@ -1454,6 +1483,7 @@ The EFB app shows most of them too.
   `… makes a callsign longer than the 7 characters of a flight plan`,
   `… the route has too many points for VATSIM's form`,
   `No plan for SimBrief: the route has too many points for SimBrief's dispatch page`,
+  `No route for Navigraph Charts: …`,
   `No ICAO flight plan: …`
 
   Set the registration in SkyDemon, or split the route.
@@ -1634,6 +1664,19 @@ What each line means is in
 What [the planner in the browser](web.md) tells beside a flight's
 figures. How they are made is in
 [How the figures are made](web.md#how-the-figures-are-made).
+
+- `That isn't SkyDemon's Routes folder.`,
+  `SkyDemon's Routes folder isn't there any more: pick it again.`
+
+  Pick `Routes` in `Documents`, `SkyDemon`, or wherever SkyDemon saves its
+  routes on this PC.
+
+- `The browser doesn't let the page into SkyDemon's Routes folder.`,
+  `SkyDemon's Routes folder didn't take it.`
+
+  Click again, and allow the browser to save there. Where Windows' controlled
+  folder access blocks the browser, allow it there, or use **Forget** on the
+  start page, then **Save for SkyDemon**.
 
 - `This aircraft has no climb and descent figures in SkyDemon, so all of the way is counted as cruise. The flight takes more time and fuel.`,
   `This aircraft has no climb figures in SkyDemon, so its climb isn't counted. The flight takes more time and fuel.`,

@@ -1955,10 +1955,11 @@ Guide: [Settings, tray and options](reference.md#tray-icon).
 4. A line why the routes don't reach the avionics stays; a balloon tells it
    once.
 5. Greyed out: **File on VATSIM…**, **Copy ICAO flight plan**, **Plan in
-   SimBrief…** and **Save route for MSFS** with the routes off; **Open
+   SimBrief…**, **Save route for MSFS**, **Open in Navigraph Charts…** and
+   **Open in the planner…** with the routes off; **Open
    log** where no folder for the log was writable; **Check for updates
    now** with updates off, in a development build, with the settings file
-   unreadable, or by rule 7 of [Updates](#updates). Without a route the four say so once clicked.
+   unreadable, or by rule 7 of [Updates](#updates). Without a route they say so once clicked.
 6. Run as administrator, it opens browser and files without those rights.
 7. While MSFS runs, a balloon also tells of routes not served, answers that
    can't be proven, or a new plugin MSFS hasn't loaded.

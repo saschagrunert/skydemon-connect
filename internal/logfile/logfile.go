@@ -72,6 +72,9 @@ const (
 	linePrefix = "2006/01/02 15:04:05 "
 )
 
+// Names are the logs' files, the newest first.
+func Names() []string { return []string{Name, Previous, Older, Crash, Other} }
+
 // errNotLog is a log before that isn't a file, e.g. a link.
 var errNotLog = errors.New("not a file")
 

@@ -19,7 +19,8 @@
  *
  * File on VATSIM asks SkyDemonConnect to open VATSIM's flight plan form,
  * filled in with the route, in the browser on the PC, and Plan in SimBrief
- * SimBrief's dispatch page, for the pilot's own SimBrief account.
+ * SimBrief's dispatch page, for the pilot's own SimBrief account. Open in
+ * Navigraph Charts has Charts make a flight of the route there.
  *
  * Create SkyDemon aircraft asks SkyDemonConnect to make a starter SkyDemon
  * aircraft of the aircraft in the sim, of its SimVars, in SkyDemonConnect's

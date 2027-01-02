@@ -14,6 +14,8 @@
  * - whether the maps have the aeronautical chart, in localStorage, likewise,
  * - the SimBrief user, in localStorage, only where the pilot ticked it,
  * - the sign-in for NOTAMs, in localStorage, until the pilot signs out,
+ * - SkyDemon's Routes folder, as the browser names it to the page, in IndexedDB,
+ *   until the pilot forgets it, and in localStorage what the page wrote there,
  * - what is open, the forecasts, the METARs and the TAFs got last, and who
  *   SimBrief was asked for last, in sessionStorage, so that a reload brings it
  *   back, and a tablet that threw the tab away while the pilot was in SimBrief.
@@ -35,12 +37,13 @@
 const PREFIX = "skydemonconnect.planner.";
 
 /**
- * The databases, each with its one table and what that has its rows by. Two,
+ * The databases, each with its one table and what that has its rows by. Three,
  * as one with another table can't be opened by an older version of the page
  * that is still open.
  */
 const HANGAR = { database: "hangar", table: "aircraft", key: "name" };
 const FLIGHTS = { database: "flights", table: "flights", key: "id" };
+const FOLDER = { database: "folder", table: "folder", key: "id" };
 const VERSION = 1;
 
 /**
@@ -887,13 +890,83 @@ export function flightsCounted() {
   return Number.isInteger(count) ? Math.max(0, count) : 0;
 }
 
+// ---- The browser: SkyDemon's Routes folder
+
+/** The one row of its table. */
+const ROUTES = "routes";
+
+/**
+ * Keeps the folder the pilot picked, or forgets it for null, also from the tab
+ * of a link: no link can pick one. Another day the browser asks the pilot before
+ * the page may use it again.
+ *
+ * @param {FileSystemDirectoryHandle | null} handle
+ */
+export const storeFolder = (handle) =>
+  quietly(
+    () =>
+      inDatabase(
+        FOLDER,
+        "asked",
+        (table) =>
+          /** @type {IDBRequest<unknown>} */ (
+            handle ? table.put({ id: ROUTES, handle }) : table.delete(ROUTES)
+          ),
+      ),
+    false,
+    () => true,
+  );
+
+/**
+ * The folder storeFolder kept.
+ *
+ * @returns {Promise<FileSystemDirectoryHandle | null>}
+ */
+export const keptFolder = () =>
+  quietly(
+    () => inDatabase(FOLDER, "readonly", (table) => table.get(ROUTES)),
+    /** @type {FileSystemDirectoryHandle | null} */ (null),
+    (row) => row?.handle ?? null,
+  );
+
+const WRITTEN = "written";
+/** How many of them are remembered: an older one is the pilot's own then. */
+const WRITTEN_MOST = 50;
+
+/**
+ * Remembers that the page wrote a file into the folder, and when that was saved
+ * by that: nobody has saved it since while that stays.
+ *
+ * @param {string} name
+ * @param {number} saved
+ */
+export function keepWritten(name, saved) {
+  const all = Object.entries(keptWritten()).filter(([one]) => one !== name);
+  put(
+    browserStorage,
+    WRITTEN,
+    Object.fromEntries([...all, [name, saved]].slice(-WRITTEN_MOST)),
+  );
+}
+
+/**
+ * When each was saved that keepWritten remembers, by its name.
+ *
+ * @returns {Record<string, number>}
+ */
+export function keptWritten() {
+  const kept = get(browserStorage, WRITTEN);
+  return kept && typeof kept === "object" && !Array.isArray(kept) ? kept : {};
+}
+
 // ---- All of it
 
 /**
  * Forgets everything the page kept in this browser: the last flights, the
  * aircraft, the names of points, the pilot's own distances, runways, rates,
  * prices, powers and minima, whether the forecast comes by itself, the sign-in
- * for NOTAMs, the SimBrief user and what is open. It says whether all is gone.
+ * for NOTAMs, SkyDemon's Routes folder, the SimBrief user and what is open. It
+ * says whether all is gone.
  *
  * @returns {Promise<boolean>}
  */
@@ -905,6 +978,7 @@ export async function forgetEverything() {
   const isGone = [
     (await removeDatabase(HANGAR)) || (await storedAircraft()).length === 0,
     (await removeDatabase(FLIGHTS)) || !(await flightsKept())?.length,
+    (await removeDatabase(FOLDER)) || (await keptFolder()) === null,
     ...storages,
   ].every(Boolean);
   isForgetting = isGone;

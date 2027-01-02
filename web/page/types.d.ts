@@ -226,6 +226,8 @@ export interface Done {
   whole: boolean;
   /** Whether the file went to the device's share sheet, see Saved. */
   shared?: boolean;
+  /** Whether it went into SkyDemon's Routes folder, see folder.js. */
+  inFolder?: boolean;
 }
 
 /**

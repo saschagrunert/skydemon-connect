@@ -2,10 +2,12 @@ package forms_test
 
 import (
 	"net/url"
+	"slices"
 	"testing"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/forms"
+	"github.com/saschagrunert/skydemon-connect/internal/position"
 )
 
 // Charts gets the route from end to end, its points to the second or by their
@@ -85,6 +87,42 @@ func TestCharts(t *testing.T) {
 	_, err := forms.Charts(&flightplan.Route{}, nil) //nolint:exhaustruct // it has no points
 	if err == nil {
 		t.Error("a route without points")
+	}
+}
+
+// An aerodrome without an ICAO code of its own goes by the sim's airport there,
+// the alternate's after the points'; one that has a code, and a point that is no
+// aerodrome, keep theirs.
+func TestChartsCodes(t *testing.T) {
+	t.Parallel()
+
+	r := parse(t, `<AircraftReference Registration="" />`,
+		`<PrimaryRoute Start="N504607.99 E0070946.99" Rules="Vfr">`+
+			`<RhumbLineRoute To="N503337.60 W0071029.40" />`+
+			`<RhumbLineRoute To="N495739.01 E0083828.99" /></PrimaryRoute>`)
+	r.Points[0].Aerodrome, r.Points[2].Aerodrome = true, true
+	r.Alternates = []flightplan.Point{r.Points[2]}
+	r.Alternates[0].Lat, r.Alternates[0].Lon = 50.03, 8.57
+
+	airports := []position.Airport{
+		{Ident: "EDKB", Lat: r.Points[0].Lat, Lon: r.Points[0].Lon},
+		{Ident: "EDKK", Lat: r.Points[1].Lat, Lon: r.Points[1].Lon},
+		{Ident: "EDFE", Lat: r.Points[2].Lat, Lon: r.Points[2].Lon},
+		{Ident: "EDDF", Lat: 50.03, Lon: 8.57},
+	}
+
+	for _, tc := range []struct{ codes, want []string }{
+		{nil, []string{"EDKB", "", "EDFE", "EDDF"}},
+		{[]string{"EDKX", "NVO", "", ""}, []string{"EDKX", "NVO", "EDFE", "EDDF"}},
+	} {
+		if got := forms.ChartsCodes(&r, tc.codes, airports); !slices.Equal(got, tc.want) {
+			t.Errorf("%q: %q, want %q", tc.codes, got, tc.want)
+		}
+	}
+
+	if got := forms.ChartsCodes(&r, []string{"EDKB"}, nil); !slices.Equal(got,
+		[]string{"EDKB", "", "", ""}) {
+		t.Errorf("without the sim's airports: %q", got)
 	}
 }
 

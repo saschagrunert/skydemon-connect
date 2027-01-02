@@ -2804,11 +2804,12 @@ test("App: installed once, it starts its Sender and renders the view of it", asy
   assert.equal(a.render().props.sender, a.sender);
 });
 
-test("view: File on VATSIM and Plan in SimBrief in one row of the route's card, shown as a route can open them", () => {
+test("view: File on VATSIM, Plan in SimBrief and Open in Navigraph Charts in one row of the route's card, shown as a route can open them", () => {
   const { sender, view, tree } = viewed();
   const tapped = [];
   sender.fileOnVatsim = () => tapped.push("VATSIM");
   sender.planInSimBrief = () => tapped.push("SimBrief");
+  sender.openInCharts = () => tapped.push("Charts");
   const r = view.refs;
   // The page's style first, its parts, and its end, a space clear of the
   // EFB's buttons.
@@ -2818,7 +2819,8 @@ test("view: File on VATSIM and Plan in SimBrief in one row of the route's card, 
 
   const [file] = withText(tree, "File on VATSIM");
   const [plan] = withText(tree, "Plan in SimBrief");
-  assert.ok(file && plan);
+  const [charts] = withText(tree, "Open in Navigraph Charts");
+  assert.ok(file && plan && charts);
   // In a card of their own, what one of them said below them; the routes of a
   // file of several and Use this route in the route's.
   const buttons = r.buttons.instance;
@@ -2831,7 +2833,7 @@ test("view: File on VATSIM and Plan in SimBrief in one row of the route's card, 
     );
   assert.ok(has("planCard", routes, r.sendRow.instance, use));
   assert.ok(has("importCard", buttons, line, r.importPart.instance));
-  assert.deepEqual(buttons.children, [file, plan]);
+  assert.deepEqual(buttons.children, [file, plan, charts]);
   assert.equal(buttons.props.class, "sdc-buttons");
   assert.equal(plan.props.class, "sdc-button");
 
@@ -2847,7 +2849,8 @@ test("view: File on VATSIM and Plan in SimBrief in one row of the route's card, 
 
   plan.listeners.click();
   file.listeners.click();
-  assert.deepEqual(tapped, ["SimBrief", "VATSIM"]);
+  charts.listeners.click();
+  assert.deepEqual(tapped, ["SimBrief", "VATSIM", "Charts"]);
 
   // Of a file of one, no row of its routes.
   assert.equal(routes.style.display, "none");

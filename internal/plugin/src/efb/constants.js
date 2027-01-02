@@ -1,10 +1,11 @@
   const ROUTE_URL =
     "http://127.0.0.1:49080/route?client=efb&plugin=" + queryValue(PLUGIN_ID);
-  // A POST there, with the header, opens VATSIM's flight plan form, or
-  // SimBrief's dispatch page, filled in with the route, in the PC's
-  // browser. Web pages can't send it.
+  // A POST there, with the header, opens VATSIM's flight plan form,
+  // SimBrief's dispatch page or Navigraph Charts, filled in with the route,
+  // in the PC's browser. Web pages can't send it.
   const VATSIM_URL = "http://127.0.0.1:49080/vatsim";
   const SIMBRIEF_URL = "http://127.0.0.1:49080/simbrief";
+  const CHARTS_URL = "http://127.0.0.1:49080/charts";
   const FILE_HEADER = "Skydemonconnect-File";
   // ROUTE_PARAM, in such a POST, names the route of a file of several the
   // form is filled in with, by its number from 1, see FileOpener.pick:

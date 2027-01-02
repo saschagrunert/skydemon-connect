@@ -57,7 +57,8 @@ const (
 )
 
 // ServeHTTP answers the page's requests: GETs of its files, and of what
-// it is to show, and POSTs of the taps on it and of its pin. Anything else
+// it is to show, and POSTs of the taps on it and of its pin; and the
+// browser's of an address of LeadTo. Anything else
 // is refused, see refusal: other hosts and methods, a body elsewhere, and
 // pages of other sites, which get no CORS header either.
 func (w *Window) ServeHTTP(out http.ResponseWriter, r *http.Request) {
@@ -87,6 +88,12 @@ func (w *Window) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 		return
 	case pinPath:
 		w.servePin(out, r)
+
+		return
+	}
+
+	if strings.HasPrefix(r.URL.Path, leadPath) {
+		w.serveLead(out, r)
 
 		return
 	}
@@ -128,15 +135,18 @@ func refusal(r *http.Request) (int, string) {
 	return 0, ""
 }
 
+// opened reports whether the pilot, or another program for them, opens path in
+// the browser: the page, or an address of LeadTo.
+func opened(path string) bool { return path == "/" || strings.HasPrefix(path, leadPath) }
+
 // ofPage reports whether r is of the page itself, as far as its headers
 // tell, or opens it: "none" is the browser's word for one no page asked for.
 func ofPage(r *http.Request) bool {
 	origin, site := r.Header.Get("Origin"), r.Header.Get("Sec-Fetch-Site")
-	opens := r.URL.Path == "/" && site == "none"
 	asks := r.URL.Path == statePath || r.URL.Path == tapPath || r.URL.Path == pinPath
 
 	return (origin == "" || origin == "http://"+Host) &&
-		(site == "" || site == "same-origin" || opens) &&
+		(site == "" || site == "same-origin" || site == "none" && opened(r.URL.Path)) &&
 		(!asks || r.Header.Get(askHeader) == "1")
 }
 

@@ -7,3 +7,19 @@ declare class Go {
   /** Runs the program, done once its main returns. */
   run(instance: WebAssembly.Instance): Promise<void>;
 }
+
+// What Chrome and Edge have on a PC beside what TypeScript knows: the File
+// System Access API.
+
+type FolderMode = { mode: "read" | "readwrite" };
+
+interface FileSystemHandle {
+  queryPermission(descriptor: FolderMode): Promise<PermissionState>;
+  requestPermission(descriptor: FolderMode): Promise<PermissionState>;
+}
+
+interface Window {
+  showDirectoryPicker(
+    options: FolderMode & { id: string; startIn: "documents" },
+  ): Promise<FileSystemDirectoryHandle>;
+}

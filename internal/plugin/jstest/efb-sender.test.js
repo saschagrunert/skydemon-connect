@@ -579,6 +579,14 @@ test("Sender: Plan in SimBrief asks for SimBrief's page as File on VATSIM does",
   );
   assert.equal(s.fileMark.get(), "ok");
 
+  // So does Navigraph Charts.
+  await s.openInCharts();
+  assert.equal(asked[2][0], "http://127.0.0.1:49080/charts?nonce=N");
+  assert.match(
+    s.fileStatus.get(),
+    /^Navigraph Charts: opened in your usual browser at \d\d:\d\dZ; sign in there to see the route$/,
+  );
+
   answer = response(429, "just opened");
   await s.planInSimBrief();
   assert.equal(

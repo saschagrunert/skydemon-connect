@@ -204,7 +204,7 @@ export function watchDrops(app) {
  * @param {File[]} files
  * @param {boolean} forFlight
  */
-async function openFiles(app, files, forFlight) {
+export async function openFiles(app, files, forFlight) {
   const sources = files.map((file) => ({
     name: file.name,
     size: file.size,

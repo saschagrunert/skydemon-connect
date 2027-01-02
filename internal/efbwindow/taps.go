@@ -40,10 +40,25 @@ var tapID = regexp.MustCompile(`^[0-9a-f-]{8,64}$`)
 // sets a value of the page's own.
 func tapNames() []string {
 	return []string{
-		"answerSimBrief", "createAircraft", "fileOnVatsim", "importSimBrief", "loadNewest",
-		"openInSkyDemon", "pickField", "pickFileRoute", "planInSimBrief", "sendNewest",
-		"setUpNow", "toggleBug", "toggleLoads", "toggleNext", "toggleRefuel", "toggleSetup",
-		"tune", "useFileRoute",
+		"answerSimBrief",
+		"createAircraft",
+		"fileOnVatsim",
+		"importSimBrief",
+		"loadNewest",
+		"openInCharts",
+		"openInSkyDemon",
+		"pickField",
+		"pickFileRoute",
+		"planInSimBrief",
+		"sendNewest",
+		"setUpNow",
+		"toggleBug",
+		"toggleLoads",
+		"toggleNext",
+		"toggleRefuel",
+		"toggleSetup",
+		"tune",
+		"useFileRoute",
 	}
 }
 

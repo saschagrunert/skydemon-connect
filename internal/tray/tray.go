@@ -186,13 +186,26 @@ type Options struct {
 	// page filled in with the newest route as VATSIM opens VATSIM's form.
 	// Nil, with -no-route, greys the item out.
 	SimBrief func(route int, revision string, report func(text string, isErr bool))
+	// Charts, called by "Open in Navigraph Charts…", opens that with the
+	// newest route as VATSIM opens VATSIM's form. Nil, with -no-route,
+	// greys the item out.
+	Charts func(route int, revision string, report func(text string, isErr bool))
+	// Planner, called by "Open in the planner…", opens the planner's page
+	// with the route handed out, and the others of its trip, in the
+	// background, and hands what to tell instead to report as VATSIM does.
+	// Nil, with -no-route, greys the item out.
+	Planner func(report func(text string, isErr bool))
+	// Report, called by "Save a problem report", saves the logs, and what the
+	// form for one asks of the PC, as one zip in the background, and tells of
+	// it as MSFSPlan does. Nil leaves the item out.
+	Report func(report func(text string, isErr bool), saved func(text, folder string))
 	// FormRoutes, if set, returns the routes of the newest file VATSIM's
-	// form and SimBrief's page can be filled in with, asked each time the
-	// menu opens: with two or more, File on VATSIM, Copy ICAO flight plan
-	// and Plan in SimBrief are submenus of them. Each item sends its Number
-	// and the revision returned with the list to VATSIM, CopyPlan, SimBrief
-	// or UseRoute. Now marks
-	// the route handed out.
+	// form, SimBrief's page and Navigraph Charts can be filled in with,
+	// asked each time the menu opens: with two or more, File on VATSIM,
+	// Copy ICAO flight plan, Plan in SimBrief and Open in Navigraph Charts
+	// are submenus of them. Each item sends its Number and the revision
+	// returned with the list to VATSIM, CopyPlan, SimBrief, Charts or
+	// UseRoute. Now marks the route handed out.
 	FormRoutes func() ([]FormRoute, string)
 	// UseRoute, called by an item of "Route for the avionics", there while
 	// FormRoutes has two or more, hands out that route in the background,

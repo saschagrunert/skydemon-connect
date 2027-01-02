@@ -126,6 +126,7 @@ func TestScriptsMatchServer(t *testing.T) {
 				routeserver.ClientEFB + "&" + routeserver.PluginParam + `=" + queryValue(PLUGIN_ID)`,
 			base + routeserver.VATSIMPath + `"`,
 			base + routeserver.SimBriefPath + `"`,
+			base + routeserver.ChartsPath + `"`,
 			`reportStart("` + routeserver.ScriptEFB + `", `,
 			header("FILE_HEADER", routeserver.FileHeader),
 			// The notes of its pilot log, which the log tells apart.

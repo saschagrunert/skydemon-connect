@@ -27,6 +27,7 @@ import { fill, find, h, hold, refill } from "./page/dom.js";
 import { comeSignedIn, takeReturn } from "./page/easyvfr.js";
 import { watchErrors, watchTaps } from "./page/errors.js";
 import { fileFields, watchDrops, watchPicks } from "./page/files.js";
+import { recallFolder } from "./page/folder.js";
 import { focusTitle, keepingPlace, watchKeys } from "./page/focus.js";
 import {
   closeSheet,
@@ -1270,6 +1271,7 @@ async function start() {
     void apart(() => comeSignedIn(returned, app.drawLate));
   }
   void recallLast(app);
+  void apart(() => recallFolder(app));
   void drawn()
     // Once all is there that the page needs first.
     .then(() => session.hasCome)

@@ -256,8 +256,8 @@ func TestPostsInSecurity(t *testing.T) {
 	bodies, _, _ = strings.Cut(bodies, " have,")
 
 	for _, path := range []string{
-		VATSIMPath, SimBriefPath, AircraftPath, MeasuredPath, DistancesPath, ImportPath,
-		AnswerPath, OpenPath, SetupPath, PickPath, AskPluginPath, WeatherPath, WindowPath,
+		VATSIMPath, SimBriefPath, ChartsPath, AircraftPath, MeasuredPath, DistancesPath,
+		ImportPath, AnswerPath, OpenPath, SetupPath, PickPath, AskPluginPath, WeatherPath, WindowPath,
 	} {
 		_, row, found := strings.Cut(text, "\n| `"+path+"` ")
 		row, _, _ = strings.Cut(row, "\n")

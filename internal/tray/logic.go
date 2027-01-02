@@ -25,23 +25,29 @@ const (
 	idWindow   = 107
 	idHelp     = 108
 	idCopyPlan = 109
+	idCharts   = 110
+	idPlanner  = 111
+	idReport   = 112
 	idQuit     = 999
-	// idVATSIMRoute, idSimBriefRoute, idUseRoute and idCopyRoute are File
-	// on VATSIM's, Plan in SimBrief's, Route for the avionics' and Copy
-	// ICAO flight plan's items of the route of each number, see
-	// Options.FormRoutes, as their IDs plus the number, which maxMenuRoute
-	// keeps below the next's.
+	// idVATSIMRoute, idSimBriefRoute, idUseRoute, idCopyRoute and
+	// idChartsRoute are File on VATSIM's, Plan in SimBrief's, Route for the
+	// avionics', Copy ICAO flight plan's and Open in Navigraph Charts'
+	// items of the route of each number, see Options.FormRoutes, as their
+	// IDs plus the number, which maxMenuRoute keeps below the next's.
 	idVATSIMRoute   = 1000
 	idSimBriefRoute = 2000
 	idUseRoute      = 3000
 	idCopyRoute     = 4000
+	idChartsRoute   = 5000
 	maxMenuRoute    = 999
 )
 
 // routeCommand is the submenu's ID and the route number of the command
 // cmd of a route's item, see idVATSIMRoute, ok false for another command.
 func routeCommand(cmd int) (int, int, bool) {
-	for _, base := range []int{idVATSIMRoute, idSimBriefRoute, idUseRoute, idCopyRoute} {
+	for _, base := range []int{
+		idVATSIMRoute, idSimBriefRoute, idUseRoute, idCopyRoute, idChartsRoute,
+	} {
 		if n := cmd - base; n >= 1 && n <= maxMenuRoute {
 			return base, n, true
 		}
@@ -142,7 +148,8 @@ const (
 )
 
 // note is what File on VATSIM, Plan in SimBrief, Import latest SimBrief
-// plan or Save route for MSFS tells, from the goroutine it works on.
+// plan, Save route for MSFS or another that works in the background tells,
+// from the goroutine it works on.
 type note struct {
 	text  string
 	isErr bool
@@ -259,17 +266,26 @@ const (
 	// routes, also with -no-route: it only needs the routes folder. It
 	// tells what happened only after the click: the menu doesn't fetch.
 	importText = "Import latest SimBrief plan"
+	// chartsText opens Navigraph Charts with the route, as vatsimText
+	// VATSIM's form.
+	chartsText    = "Open in Navigraph Charts…"
+	noChartsStart = "Open in Navigraph Charts ("
+	// plannerText opens the planner's page with the route handed out, its
+	// trip along, so without a submenu; greyed out as vatsimText.
+	plannerText    = "Open in the planner…"
+	noPlannerStart = "Open in the planner ("
 	// msfsPlanText saves the newest route as a flight plan for MSFS's
 	// World Map; greyed out as vatsimText, and it tells what happened only
 	// after the click, as importText.
 	msfsPlanText    = "Save route for MSFS"
 	noMSFSPlanStart = "Save route for MSFS ("
-	// vatsimRoutesText and simbriefRoutesText are File on VATSIM and Plan
-	// in SimBrief as submenus, of the newest file's routes, each item
-	// e.g. "Route 2: EDNV-EDMK", the route handed out marked with
-	// nowSuffix: see routeItems.
+	// vatsimRoutesText, simbriefRoutesText and chartsRoutesText are File on
+	// VATSIM, Plan in SimBrief and Open in Navigraph Charts as submenus, of
+	// the newest file's routes, each item e.g. "Route 2: EDNV-EDMK", the
+	// route handed out marked with nowSuffix: see routeItems.
 	vatsimRoutesText   = "File on VATSIM"
 	simbriefRoutesText = "Plan in SimBrief"
+	chartsRoutesText   = "Open in Navigraph Charts"
 	nowSuffix          = " (handed out)"
 	// useRoutesText is the submenu, alike, that picks the route handed out
 	// to the avionics: only there with several.
@@ -277,6 +293,9 @@ const (
 	// windowText opens the EFB app's page in a window of the browser: also
 	// without MSFS, where the page says what is missing.
 	windowText = "Open the EFB page in a window"
+	// reportText saves all logs, and what a bug report asks of the PC, as
+	// one zip.
+	reportText = "Save a problem report"
 	// helpText opens the docs' page of problems in the browser.
 	helpText = "Help…"
 	// routesOffText is why none of these but importText can, with
@@ -307,6 +326,11 @@ type menuState struct {
 	noImport bool
 	// noMSFSPlan is why Save route for MSFS can't work, "" when it can.
 	noMSFSPlan string
+	// noCharts is why Open in Navigraph Charts can't work, "" when it can,
+	// and noPlanner why Open in the planner can't.
+	noCharts, noPlanner string
+	// report: there is Save a problem report.
+	report bool
 	// settings: there is a settings window. check: there is Check for
 	// updates now, greyed out with checkOff, why it can't.
 	settings, check bool
@@ -334,6 +358,29 @@ func menu(s *menuState) []menuItem {
 		openLog = menuItem{text: noLogMenuText}
 	}
 
+	items = append(items, menuItem{separator: true})
+	items = append(append(items, planItems(s)...),
+		menuItem{separator: true},
+		menuItem{text: windowText, id: idWindow},
+	)
+
+	items = append(append(items, settingsItems(s)...), openLog)
+	if s.report {
+		items = append(items, menuItem{text: reportText, id: idReport})
+	}
+
+	return append(items,
+		menuItem{text: helpText, id: idHelp},
+		menuItem{separator: true},
+		menuItem{text: "Quit", id: idQuit},
+	)
+}
+
+// planItems are the items of the route: which one the avionics get, and where
+// else it may go.
+func planItems(s *menuState) []menuItem {
+	var items []menuItem
+
 	file := formItem(menuItem{text: vatsimText, id: idVATSIM}, noVATSIMStart, s.noVATSIM,
 		vatsimRoutesText, idVATSIMRoute, s.routes)
 	copyPlan := formItem(menuItem{text: copyPlanText, id: idCopyPlan}, noCopyPlanStart,
@@ -346,37 +393,34 @@ func menu(s *menuState) []menuItem {
 		importPlan = menuItem{text: importText}
 	}
 
+	charts := formItem(menuItem{text: chartsText, id: idCharts}, noChartsStart,
+		s.noCharts, chartsRoutesText, idChartsRoute, s.routes)
+	// One item also of several routes: the planner opens them all.
+	planner := formItem(menuItem{text: plannerText, id: idPlanner}, noPlannerStart,
+		s.noPlanner, "", 0, nil)
+
 	msfsPlan := menuItem{text: msfsPlanText, id: idMSFSPlan}
 	if s.noMSFSPlan != "" {
 		msfsPlan = menuItem{text: noMSFSPlanStart + s.noMSFSPlan + ")"}
 	}
 
-	items = append(items, menuItem{separator: true})
 	if s.useRoute && len(s.routes) > 1 {
 		items = append(items,
 			menuItem{text: useRoutesText, sub: routeItems(idUseRoute, s.routes)})
 	}
 
-	items = append(items,
+	return append(items,
 		file,
 		copyPlan,
 		plan,
 		importPlan,
 		msfsPlan,
-		menuItem{separator: true},
-		menuItem{text: windowText, id: idWindow},
-	)
-
-	return append(append(items, settingsItems(s)...),
-		openLog,
-		menuItem{text: helpText, id: idHelp},
-		menuItem{separator: true},
-		menuItem{text: "Quit", id: idQuit},
+		charts,
+		planner,
 	)
 }
 
-// formItem is a form's item, File on VATSIM's, Copy ICAO flight plan's or
-// Plan in SimBrief's:
+// formItem is a form's item, e.g. File on VATSIM's or Plan in SimBrief's:
 // plain, greyed out with why it can't, after noStart, or, of a file of
 // several routes, the submenu of routes, see routeItems, of routesText,
 // their IDs from base.

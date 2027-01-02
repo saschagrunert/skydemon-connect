@@ -9,11 +9,11 @@ import (
 
 // FileHeader is "1" in the EFB app's POST to /vatsim, which opens VATSIM's
 // flight plan form in the PC's browser, to /simbrief, which opens
-// SimBrief's dispatch page, and to AircraftPath, MeasuredPath, DistancesPath,
-// ImportPath, AnswerPath, OpenPath, SetupPath, PickPath, AskPluginPath,
-// WeatherPath and WindowPath. A web page can't send it: a header of its own makes the
-// browser ask first, with a preflight, which only the sim's coui:// pages
-// are answered.
+// SimBrief's dispatch page, to /charts, which opens Navigraph Charts, and to
+// AircraftPath, MeasuredPath, DistancesPath, ImportPath, AnswerPath,
+// OpenPath, SetupPath, PickPath, AskPluginPath, WeatherPath and WindowPath.
+// A web page can't send it: a header of its own makes the browser ask first,
+// with a preflight, which only the sim's coui:// pages are answered.
 const FileHeader = "Skydemonconnect-File"
 
 // WeatherPath is where the EFB app's POST, with FileHeader, hands over
@@ -36,11 +36,11 @@ func (s *Server) weatherSet() int {
 	return s.cfg.Weather.WeatherSet()
 }
 
-// serveForm opens VATSIM's form, for /vatsim, or SimBrief's page, for
-// /simbrief, in the PC's browser for a POST of the sim's, with FileHeader,
-// and answers the preflight before it. The form uses the newest file, see
-// formopen.RouteParam and formopen.RevisionParam, and
-// formopen.Opener.Serve. /aircraft makes an aircraft profile alike, see
+// serveForm opens VATSIM's form, for /vatsim, SimBrief's page, for
+// /simbrief, or Navigraph Charts, for /charts, in the PC's browser for a POST
+// of the sim's, with FileHeader, and answers the preflight before it. The form
+// uses the newest file, see formopen.RouteParam and formopen.RevisionParam,
+// and formopen.Opener.Serve. /aircraft makes an aircraft profile alike, see
 // makeAircraft, /measured keeps the cruise measured for it, see
 // keepMeasured, /distances answers what it needs to take off and to land, see
 // sums, /simbrief-import imports the pilot's latest SimBrief plan, see
@@ -114,6 +114,8 @@ func (s *Server) postOf(path string) (func(http.ResponseWriter, *http.Request), 
 		return s.filePost(formopen.VATSIM), s.cfg.Open != nil, true
 	case SimBriefPath:
 		return s.filePost(formopen.SimBrief), s.cfg.Open != nil, true
+	case ChartsPath:
+		return s.filePost(formopen.Charts), s.cfg.Open != nil, true
 	case SetupPath:
 		return s.setSetup, s.cfg.Setup != nil, true
 	case PickPath:

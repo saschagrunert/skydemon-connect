@@ -196,6 +196,40 @@ func TestSimBriefForm(t *testing.T) {
 	}
 }
 
+// The tray's Open in Navigraph Charts opens that with the same route, and says
+// why not as File on VATSIM does.
+func TestChartsForm(t *testing.T) {
+	t.Parallel()
+
+	var opened []string
+
+	v := testLink(testutil.Log(t))
+	v.open = func(u string) error {
+		opened = append(opened, u)
+
+		return nil
+	}
+
+	f := chartsTray()
+	dir := t.TempDir()
+	serveForms(v, &routeserver.Config{Dir: dir, Log: testutil.Log(t)})
+
+	got, isErr := v.fileNow(&f, 0, "")
+	if got != "No route for Navigraph Charts: no route saved yet." || !isErr {
+		t.Errorf("no route: %q", got)
+	}
+
+	testutil.CopyFile(t, "../../internal/flightplan/testdata/Padova - TrevisoS.Angelo.flightplan",
+		filepath.Join(dir, "Padova - TrevisoS.Angelo.flightplan"), time.Now())
+	v.airports.set([]position.Airport{{Ident: "LIPU", Lat: 45.3958, Lon: 11.8478}})
+
+	got, _ = v.fileNow(&f, 0, "")
+	if got != "" || len(opened) != 1 ||
+		!strings.HasPrefix(opened[0], "https://charts.navigraph.com/flights/import?route=LIPU%20") {
+		t.Errorf("%q, opened %q", got, opened)
+	}
+}
+
 // A whole list of the sim's airports is kept for the next start, without
 // the sim; a short one isn't, nor is a file that isn't one read.
 func TestVATSIMAirportsKept(t *testing.T) {

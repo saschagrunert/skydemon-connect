@@ -2,10 +2,12 @@ package forms
 
 import (
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/position"
 )
 
 // chartsImport is where Navigraph Charts makes a flight of a route in its
@@ -60,6 +62,28 @@ func Charts(r *flightplan.Route, codes []string) (ChartsRoute, error) {
 	return ChartsRoute{
 		URL: chartsPage + flight, App: chartsApp + flight, Coded: isFromCode && isToCode,
 	}, nil
+}
+
+// ChartsCodes are codes, those of r's points and then of its first alternate,
+// as Charts takes them, with the sim's airport's among airports at an aerodrome
+// that has no ICAO code of its own in them, as New names the route's ends.
+func ChartsCodes(r *flightplan.Route, codes []string, airports []position.Airport) []string {
+	points := slices.Clone(r.Points)
+	if alt := r.Alternate(); alt != nil {
+		points = append(points, *alt)
+	}
+
+	out := make([]string, len(points))
+
+	for i, p := range points {
+		out[i] = codeAt(codes, i)
+
+		if code, at := aerodrome(p, out[i], airports); at == "" {
+			out[i] = code
+		}
+	}
+
+	return out
 }
 
 // chartsFlight is chartsImport of the route r, whose text is given, and of the code

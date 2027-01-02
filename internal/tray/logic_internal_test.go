@@ -114,6 +114,7 @@ func TestMenu(t *testing.T) {
 		hasLog:       true,
 		settings:     true,
 		check:        true,
+		report:       true,
 	})
 
 	var ids []int
@@ -130,8 +131,8 @@ func TestMenu(t *testing.T) {
 
 	if !slices.Equal(ids,
 		[]int{
-			idVATSIM, idCopyPlan, idSimBrief, idImport, idMSFSPlan, idWindow, idSettings,
-			idCheck, idLog, idHelp, idQuit,
+			idVATSIM, idCopyPlan, idSimBrief, idImport, idMSFSPlan, idCharts, idPlanner,
+			idWindow, idSettings, idCheck, idLog, idReport, idHelp, idQuit,
 		}) {
 		t.Errorf("command IDs %v", ids)
 	}
@@ -149,11 +150,14 @@ func TestMenu(t *testing.T) {
 		simbriefText,
 		importText,
 		msfsPlanText,
+		chartsText,
+		plannerText,
 		"",
 		windowText,
 		settingsText,
 		checkText,
 		"Open log",
+		reportText,
 		helpText,
 		"",
 		"Quit",
@@ -223,6 +227,33 @@ func TestMenuVATSIM(t *testing.T) {
 	if !slices.Contains(items, menuItem{text: vatsimText, id: idVATSIM}) ||
 		slices.ContainsFunc(items, func(m menuItem) bool { return m.id == idSimBrief }) {
 		t.Errorf("menu %+v", items)
+	}
+}
+
+// With -no-route, Open in Navigraph Charts and Open in the planner are greyed
+// out alike; of several routes, the first is a submenu of them, and the second
+// stays one item, as the planner opens the whole trip.
+func TestMenuChartsAndPlanner(t *testing.T) {
+	t.Parallel()
+
+	two := []FormRoute{{Number: 1, Name: "EDMK-EDNV", Now: true}, {Number: 2}}
+
+	items := menu(&menuState{routes: two})
+
+	i := slices.IndexFunc(items, func(m menuItem) bool { return m.text == chartsRoutesText })
+	if i < 0 || items[i].id != 0 || items[i].sub == nil ||
+		!slices.Equal(items[i].sub.items, []menuItem{
+			{text: "Route 1: EDMK-EDNV (handed out)", id: idChartsRoute + 1},
+			{text: "Route 2", id: idChartsRoute + 2},
+		}) || items[i+1] != (menuItem{text: plannerText, id: idPlanner}) {
+		t.Errorf("menu %+v", items)
+	}
+
+	items = menu(&menuState{routes: two, noCharts: routesOffText, noPlanner: routesOffText})
+	if !slices.Contains(items,
+		menuItem{text: "Open in Navigraph Charts (SkyDemon routes are off)"}) ||
+		!slices.Contains(items, menuItem{text: "Open in the planner (SkyDemon routes are off)"}) {
+		t.Errorf("greyed out: menu %+v", items)
 	}
 }
 
@@ -319,6 +350,7 @@ func TestRouteCommand(t *testing.T) {
 		{idCopyRoute, 0, 0, false},
 		{idCopyRoute + 4, idCopyRoute, 4, true},
 		{idCopyRoute + maxMenuRoute + 1, 0, 0, false},
+		{idChartsRoute + 1, idChartsRoute, 1, true},
 		{idVATSIM, 0, 0, false},
 		{idQuit, 0, 0, false},
 	} {
