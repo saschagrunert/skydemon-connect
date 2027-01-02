@@ -39,6 +39,7 @@ const places = {
   import: find(".do [data-do=import]", section),
   example: find("[data-do=example]", section),
   waits: find(".todo > [role=status]", section),
+  text: find(".as-text", section),
 };
 /** What it holds for a pilot who is here for the first time. */
 const first = {
@@ -131,12 +132,13 @@ function showLast(rows, text) {
   fill(flights, rows);
   hold(section, isAgain ? AGAIN : first.all);
   const { example, heard, waits } = places;
-  hold(places.todo, [
-    ...first.todo.filter(
+  hold(
+    places.todo,
+    first.todo.filter(
       (one) => !isAgain || ![example, heard, waits].some((its) => its === one),
     ),
-    text,
-  ]);
+  );
+  hold(places.text, [text]);
 }
 
 /**

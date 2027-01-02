@@ -7,6 +7,7 @@
 /** @import { Listing } from "../planner.d.ts" */
 /** @import { LastFlight } from "./types.d.ts" */
 
+import { shortOf } from "./ready.js";
 import { counted, distance, listed } from "./text.js";
 
 /** The most that are kept: a row each on a phone's first screen. */
@@ -221,7 +222,7 @@ export function aboutOf({ flights, did, crafts, files }, now) {
     const { picks } = did[flight.id] ?? {};
     const route = flight.routes.find(({ id }) => id === picks?.route);
     const craft = crafts[picks?.aircraft ?? ""] ?? route ?? flight.routes[0];
-    return craft.registration || craft.name;
+    return craft.registration || shortOf(craft.name);
   });
   const days = daysOf(files, now);
   const isSimulator = flights[0].simulatorOnly && !isPlan;

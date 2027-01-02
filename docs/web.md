@@ -4,7 +4,8 @@
 compares your SkyDemon routes: what another altitude, power, route, aircraft
 or departure takes in time, fuel and money. It runs in the browser of a PC, a tablet or a
 phone and needs neither SkyDemonConnect nor MSFS. Without a file at hand,
-**Try it with an example** shows what it does.
+**Try it with an example** shows what it does, and without SkyDemon you type a
+route and pick [a ready-made aircraft](#without-skydemon).
 
 After your first visit it also starts without a connection: only SimBrief, the
 forecast and the weather need one each time. It takes a browser of 2024 or
@@ -22,6 +23,7 @@ the hills, a row for each altitude, and the weight and balance">
 - [Open a route](#open-a-route), [names of waypoints](#names-of-waypoints),
   [from the share sheet](#from-the-share-sheet),
   [type or paste a route](#type-or-paste-a-route),
+  [without SkyDemon](#without-skydemon),
   [change the route](#change-the-route)
 - [Compare](#compare): [forecast](#forecast),
   [when to leave](#when-to-leave), [night](#night),
@@ -152,8 +154,8 @@ To see about how long a flight takes before you plan it, type its two
 airfields on the start page, e.g. `EDKB EDFE`, and tap **Plan route**. The
 same field takes a whole route, typed or copied, e.g. from Navigraph Charts:
 `EDKB TAU EDFE`, `EDKB DCT 503338N0071029E DCT EDFE`, or a flight plan from
-`(FPL` on. It is there once the page has an aircraft of yours, from a file you
-opened before.
+`(FPL` on. It is flown in an aircraft of yours, from a file you opened before, or
+in [a ready-made one](#without-skydemon).
 
 <p>
 <img src="images/web/typed-390.png" width="300"
@@ -175,6 +177,31 @@ altitudes. How it reads the text is in
 
 **Check its airspace** in SkyDemon: two airfields alone are the straight line
 between them, and [what the page knows](#airspace) is a hint.
+
+### Without SkyDemon
+
+Until the page has an aircraft of yours, it offers ready-made ones for the
+simulator below the field. Pick one, type a route, and go on to SimBrief or
+Navigraph Charts from there.
+
+| Aircraft         | By its handbook        | Not in it, so assumed           |
+| ---------------- | ---------------------- | ------------------------------- |
+| Cessna 172S      | 172SPHBUS, 2007        | descent                         |
+| Cessna 182T      | 182TPHBUS, revision 3  | descent                         |
+| Diamond DA20-A1  | DA202-D, amendment 5   | descent, fuel of taxi and climb |
+| Diamond DA40-180 | 6.01.01-E, revision 10 | descent, fuel of taxi and climb |
+| Diamond DA40 D   | 6.01.05, revision 5    | descent, fuel of taxi and climb |
+| A36TC            | 36-590003-3, A13       |                                 |
+
+- Each is the handbook's sample aircraft, no real one. The plan, and the name
+  of each file you save of it, say that it is for the simulator only.
+- It starts with full tanks, 80 kg for the pilot and 10 kg of baggage:
+  [change that](#change-the-loading) as you like.
+- Where the engine has less than the power picked, high up, what it has left
+  counts.
+- The final reserve is 45 minutes, and the contingency 5 %.
+
+Once you open an aircraft of your own, they are gone from the start page.
 
 ### Change the route
 
@@ -787,8 +814,8 @@ See also the [privacy policy](../README.md#privacy-policy).
 They are for comparing, not for flying: SkyDemon's own figures decide. The
 exact rules are in [The web planner](rules.md#the-web-planner).
 
-- **Time and fuel** are your SkyDemon aircraft's, by its rates, speeds and
-  burns, from the takeoff to 1,000 ft above the destination, without the
+- **Time and fuel** are your SkyDemon aircraft's, or
+  [a ready-made one's](#without-skydemon), by its rates, speeds and burns, from the takeoff to 1,000 ft above the destination, without the
   circuit. At first no wind is counted, so compare the times with each other
   rather than with SkyDemon's.
 - **The wind** on the way is that of the American GFS model. At an airfield

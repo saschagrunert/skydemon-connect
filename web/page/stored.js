@@ -14,6 +14,7 @@ import { fold } from "./fold.js";
 import { forgetAircraft, forgetAll, keepAircraft } from "./keep.js";
 import { isInLast, keepsFlights, lastCount } from "./lastkept.js";
 import { button, dot, goes, link, nb } from "./parts.js";
+import { isReadyMade } from "./ready.js";
 import {
   forgetUser,
   isByLink,
@@ -90,7 +91,7 @@ function askToForget(app, { id, name, registration }) {
   app.sheet("Forget this aircraft", () =>
     question({
       title: ["Forget ", nb(registration || name), "?"],
-      lead: `${isOfRoute ? "The next time it is here only with a route that has it." : "This page can't plan with it any more."} In SkyDemon it stays as it is.`,
+      lead: `${isOfRoute ? "The next time it is here only with a route that has it." : "This page can't plan with it any more."}${isReadyMade(name) ? "" : " In SkyDemon it stays as it is."}`,
       yes: "Forget it",
       nay: "Keep it",
       act: () => {

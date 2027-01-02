@@ -98,7 +98,11 @@ for (const device of [PHONE, PC]) {
     device,
     async ({ page, url }) => {
       const release = await early(page, url);
-      const waiting = page.locator("button").locator("visible=true");
+      // But for the field for a route, which the scripts put into its place.
+      const waiting = page
+        .locator("button:not([data-do=paste])")
+        .locator("visible=true");
+      const below = page.locator(".steps");
       /** Each button that is shown, how it looks and where it is. */
       const look = () =>
         waiting.evaluateAll((all) =>
@@ -114,15 +118,23 @@ for (const device of [PHONE, PC]) {
         .first()
         .evaluate((one) => one.getAnimations()[0].effect.getTiming().delay);
       assert.equal(waits, 300);
-      await page.waitForTimeout(500);
+      // On a busy machine WebKit draws that over a second late.
+      await page.waitForFunction(() =>
+        [...document.querySelectorAll("button:disabled")]
+          .filter((one) => one.checkVisibility())
+          .every((one) => Number(getComputedStyle(one).opacity) < 0.6),
+      );
       const before = await look();
+      const { y } = await below.boundingBox();
       assert.ok(before.length > 1, String(before));
       for (const [name, isAlive, opacity] of before) {
         assert.ok(!isAlive && Number(opacity) < 0.6, `${name}: ${opacity}`);
       }
       release();
       await awake(page);
+      await page.locator("#paste-text").waitFor();
       await settled(page);
+      assert.ok(Math.abs((await below.boundingBox()).y - y) < 1);
       assert.deepEqual(
         await look(),
         before.map(([name, , , ...box]) => [name, true, "1", ...box]),

@@ -15,6 +15,7 @@ func TestRotates(t *testing.T) {
 	a36tc := Aircraft{Type: "BE36", Name: "A36TC", MaxKg: 1656, FuelKgPerL: 0.72}
 	da40d := Aircraft{Type: "DA40", Name: "DA40 D", MaxKg: 1150, FuelKgPerL: 0.84}
 	c182t := Aircraft{Type: "C182", Name: "Cessna 182T", MaxKg: 1406, FuelKgPerL: 0.72}
+	c172s := Aircraft{Type: "C172", Name: "Cessna 172S", MaxKg: 1157, FuelKgPerL: 0.72}
 
 	for _, test := range []struct {
 		name  string
@@ -34,6 +35,10 @@ func TestRotates(t *testing.T) {
 		{
 			"in pounds", c182t, 2700 * kgPerLb,
 			[]Rotate{{"", false, 50, 60}, {"flaps 20", true, 45, 60}},
+		},
+		{
+			"at its rounded last mass", c172s, 1157,
+			[]Rotate{{"", false, 55, 55}, {"flaps 10", true, 51, 55}},
 		},
 		{"no handbook", Aircraft{Type: "C152", MaxKg: 757, FuelKgPerL: 0.72}, 700, []Rotate{}},
 		{
@@ -60,6 +65,7 @@ func TestFinal(t *testing.T) {
 	da40180 := Aircraft{Type: "DA40", Name: "DA40-180", MaxKg: 1200, FuelKgPerL: 0.72}
 	c182t := Aircraft{Type: "C182", Name: "Cessna 182T", MaxKg: 1406, FuelKgPerL: 0.72}
 	da20 := Aircraft{Type: "DV20", Name: "DA20", MaxKg: 730, FuelKgPerL: 0.72}
+	c172s := Aircraft{Type: "C172", Name: "Cessna 172S", MaxKg: 1157, FuelKgPerL: 0.72}
 
 	for _, test := range []struct {
 		name  string
@@ -74,6 +80,7 @@ func TestFinal(t *testing.T) {
 		{"between two", da40d, 1046, &Final{"flaps LDG", 65, 65}},
 		{"the maximum mass for none", da40180, 0, &Final{"flaps LDG", 73, 73}},
 		{"a range", c182t, 1200, &Final{"full flaps", 60, 70}},
+		{"at its rounded last mass", c172s, 1157, &Final{"full flaps", 60, 70}},
 		{"the same for all", da20, 650, &Final{"flaps LDG", 57, 57}},
 		{"no handbook", Aircraft{Type: "C152", MaxKg: 757, FuelKgPerL: 0.72}, 700, nil},
 		{

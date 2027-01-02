@@ -80,11 +80,10 @@ func (p *Planner) quickMade(
 		return PastedFile{}, nil, problem(ProblemInternal, err.Error())
 	}
 
-	if c.Head.SimulatorOnly {
-		last += " " + simOnly
-	}
-
-	return PastedFile{Name: fileName(title, last, routeExt), Terrain: files}, data, nil
+	return PastedFile{
+		Name:    fileName(title, last+" "+c.simMark(), routeExt),
+		Terrain: files,
+	}, data, nil
 }
 
 // quickFile is r, in c, as a .flightplan with all of c in it and text as its mark:

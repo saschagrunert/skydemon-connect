@@ -33,6 +33,7 @@ import {
 } from "./alternate.js";
 import { nearbyPart } from "./nearby.js";
 import { classes, dot, heard, tick, withoutRefuelling } from "./parts.js";
+import { isReadyMade } from "./ready.js";
 import { fuelState } from "./state.js";
 import {
   clock,
@@ -696,7 +697,9 @@ const emptyWords = ({ points }, { usable, taxi }, { min, toGo }, inHours) =>
 function tanksWords({ unit, tanks, unusable, from }, craft) {
   const whose = {
     route: "",
-    usual: craft ? `${craft}'s usual fuel in SkyDemon. ` : "",
+    usual: isReadyMade(craft)
+      ? "Counted with full tanks. "
+      : craft && `${craft}'s usual fuel in SkyDemon. `,
     full: "Counted with full tanks. ",
     picked: "Changed here. ",
   }[from];

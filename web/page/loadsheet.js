@@ -32,6 +32,7 @@ import {
 import { figureOf, hintOf } from "./loadwords.js";
 import { button, classes, dot, goes, nb } from "./parts.js";
 import { craftOf, planOf } from "./picks.js";
+import { isReadyMade } from "./ready.js";
 import { fuel as fuelText, fuelUnit, tenth } from "./text.js";
 import { loadTiles } from "./tiles.js";
 import { tripTotals } from "./trip.js";
@@ -290,7 +291,11 @@ function loadsPanel(of) {
     twoButtons(
       submit("apply-loads", "Apply"),
       app.flightState(flight.id).picks.loads &&
-        button("drop-loads", "As in SkyDemon", () => change(of, null)),
+        button(
+          "drop-loads",
+          isReadyMade(name) ? "As before" : "As in SkyDemon",
+          () => change(of, null),
+        ),
     ),
   );
 }

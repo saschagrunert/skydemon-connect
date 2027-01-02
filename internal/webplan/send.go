@@ -176,8 +176,11 @@ func inOneFile(picks []*pick, files []zipped) (*zipped, error) {
 	}
 
 	last := ""
-	if strings.Contains(files[0].Name, simOnly) {
-		last = simOnly
+
+	for _, mark := range []string{simOnly, readyOnly} {
+		if strings.Contains(files[0].Name, mark) {
+			last = mark
+		}
 	}
 
 	data, err := joined(files)
@@ -292,7 +295,7 @@ func tripName(picks []*pick) string {
 	case areCoded:
 		return strings.Join(fields, "-")
 	case areOfOne:
-		return strings.ReplaceAll(baseName(file.Head.Name), simOnly, "")
+		return withoutSimOnly(baseName(file.Head.Name))
 	}
 
 	return ""

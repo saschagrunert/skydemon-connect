@@ -574,6 +574,7 @@ class PlanPage {
       this.sources,
       sourcesPart(
         app,
+        flight,
         plan,
         this.did.air !== null,
         notamsSource(app, flight, plan),

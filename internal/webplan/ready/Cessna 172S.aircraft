@@ -1,0 +1,44 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Aircraft AirframeType="Aeroplane" MinimumRunwayLengthMetres="500" Name="Cessna 172S (sim only)" Registration="" HexCode="000000" BRS="False" FuelType="Avgas" AlternateFuelType="Mogas" FuelMeasurementType="Volume" FuelMeasurementVolumeType="USGallons" FuelMeasurementMassType="Kilograms" TaxiFuel="5.299576" LandingFuel="0.000000" FinalReserveMinutes="45" MaxFuel="200.626825" WeightBalanceType="Standard" EmptyWeight="744.800000" MaximumWeight="1156.700000" EmptyArmLon="968.36" EmptyArmLat="0.00" MinimumArmLat="0.00" MaximumArmLat="0.00" Type="C172" ColourMarkings="WHITE" ServiceCeiling="14000" Equipment1="GLOVY" Equipment2="S" OtherCommsEquipment="" OtherNavEquipment="" PbnEquipment="" FuelContingency="0.05" HoldingMinutes="0" HourlyCost="0" HourlyCostIncludesFuel="True" GlideAirspeed="68.00" GlideRatio="9.10" DefaultLevel="2000" EnvelopeType="DatumDistance" Envelope="889.00,680.400000,889.00,884.500000,1041.40,1156.700000,1201.42,1156.700000,1201.42,680.400000">
+  <ClimbProfile FpmSL="770.000000" FpmSC="115.000000" IndicatedAirspeed="74.000000" FuelBurnSL="61.323671" FuelBurnSC="21.198306" />
+  <DescentProfile Fpm="-500.000000" IndicatedAirspeed="110.000000" FuelBurn="29.904753" />
+  <CruiseProfiles>
+    <CruiseProfile Name="75 %" AirspeedType="True" FuelBurn="38.600000" IndicatedAirspeed="114.000000" Airspeed="114.000000">
+      <Entry Level="0" Airspeed="114.000000" FuelBurn="38.600000" />
+      <Entry Level="2000" Airspeed="116.000000" FuelBurn="38.600000" />
+      <Entry Level="4000" Airspeed="118.000000" FuelBurn="38.600000" />
+      <Entry Level="6000" Airspeed="120.000000" FuelBurn="38.600000" />
+      <Entry Level="8000" Airspeed="123.000000" FuelBurn="38.600000" />
+      <Entry Level="10000" Airspeed="123.000000" FuelBurn="37.100000" />
+      <Entry Level="12000" Airspeed="119.000000" FuelBurn="33.700000" />
+    </CruiseProfile>
+    <CruiseProfile Name="65 %" AirspeedType="True" FuelBurn="34.100000" IndicatedAirspeed="108.000000" Airspeed="108.000000">
+      <Entry Level="0" Airspeed="108.000000" FuelBurn="34.100000" />
+      <Entry Level="2000" Airspeed="111.000000" FuelBurn="34.400000" />
+      <Entry Level="4000" Airspeed="112.000000" FuelBurn="34.100000" />
+      <Entry Level="6000" Airspeed="114.000000" FuelBurn="34.100000" />
+      <Entry Level="8000" Airspeed="116.000000" FuelBurn="34.400000" />
+      <Entry Level="10000" Airspeed="118.000000" FuelBurn="34.400000" />
+      <Entry Level="12000" Airspeed="119.000000" FuelBurn="33.700000" />
+    </CruiseProfile>
+    <CruiseProfile Name="55 %" AirspeedType="True" FuelBurn="29.900000" IndicatedAirspeed="101.000000" Airspeed="101.000000">
+      <Entry Level="0" Airspeed="101.000000" FuelBurn="29.900000" />
+      <Entry Level="2000" Airspeed="102.000000" FuelBurn="29.900000" />
+      <Entry Level="4000" Airspeed="103.000000" FuelBurn="29.500000" />
+      <Entry Level="6000" Airspeed="106.000000" FuelBurn="29.900000" />
+      <Entry Level="8000" Airspeed="107.000000" FuelBurn="29.900000" />
+      <Entry Level="10000" Airspeed="109.000000" FuelBurn="30.300000" />
+      <Entry Level="12000" Airspeed="110.000000" FuelBurn="29.900000" />
+    </CruiseProfile>
+  </CruiseProfiles>
+  <LoadingPoints>
+    <FuelLoadingPoint Name="Left Fuel Tank" LeverArm="1219.20" LeverArmLat="0.00" DefaultValue="100.31" Capacity="100.31" Unusable="0.00" />
+    <FuelLoadingPoint Name="Right Fuel Tank" LeverArm="1219.20" LeverArmLat="0.00" DefaultValue="100.31" Capacity="100.31" Unusable="0.00" />
+    <LoadingPoint Name="Pilot" LeverArm="939.80" LeverArmLat="0.00" DefaultValue="80.00" />
+    <LoadingPoint Name="Front Passenger" LeverArm="939.80" LeverArmLat="0.00" DefaultValue="0.00" />
+    <LoadingPoint Name="Rear Left" LeverArm="1854.20" LeverArmLat="0.00" DefaultValue="0.00" />
+    <LoadingPoint Name="Rear Right" LeverArm="1854.20" LeverArmLat="0.00" DefaultValue="0.00" />
+    <LoadingPoint Name="Baggage A" LeverArm="2413.00" LeverArmLat="0.00" DefaultValue="10.00" />
+    <LoadingPoint Name="Baggage B" LeverArm="3124.20" LeverArmLat="0.00" DefaultValue="0.00" />
+  </LoadingPoints>
+</Aircraft>

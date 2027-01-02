@@ -4,6 +4,7 @@
  * any, and to check its airspace.
  */
 import assert from "node:assert/strict";
+import { READY, shortOf } from "../page/ready.js";
 import { browserTest } from "./browsers.js";
 import { faults } from "./measures.js";
 import {
@@ -48,14 +49,82 @@ async function again(page, url) {
   await form(page).waitFor();
 }
 
+for (const [device, options] of Object.entries({ PC, phone: PHONE })) {
+  browserTest(
+    `a pilot without an aircraft flies a ready-made one, on a ${device}`,
+    options,
+    async ({ page, url }) => {
+      await page.goto(url);
+      const crafts = form(page).getByRole("combobox");
+      await crafts.waitFor();
+      await awake(page);
+      await settled(page);
+      assert.deepEqual(await faults(page, { touch: device === "phone" }), []);
+      await form(page).getByText("No SkyDemon? Type a route").waitFor();
+      await form(page).getByText("Sim only").waitFor();
+      assert.deepEqual(
+        await crafts.getByRole("option").allInnerTexts(),
+        READY.map(shortOf),
+      );
+
+      await crafts.selectOption("Cessna 182T");
+      await field(page).fill("EDKB EDFE");
+      await field(page).press("Enter");
+      await page.locator(".facts").waitFor();
+      await headline(page).getByText("EDKB-EDFE", { exact: true }).waitFor();
+      await page.locator(".head .only").getByText(/^Sim/).waitFor();
+      await page
+        .locator(".craft")
+        .getByText("Cessna 182T", { exact: true })
+        .waitFor();
+      await page
+        .locator(".notes")
+        .getByText("Counted with full tanks, 87.0 gal, and its usual loads.")
+        .waitFor();
+      await settled(page);
+      assert.deepEqual(await faults(page), []);
+      assert.match(
+        await page.locator(".sources").textContent(),
+        /Ready-made by a handbook, not a real one/,
+      );
+
+      // The next flight is in the same one, which its row names once.
+      await flightsKept(page, 1);
+      await page.goto(url);
+      await lastFlights(page)
+        .getByText(/Cessna 182T, direct\sline/)
+        .waitFor();
+      assert.equal(await crafts.inputValue(), "Cessna 182T (sim only)");
+      assert.equal(
+        await form(page).getByText("No SkyDemon?").isVisible(),
+        false,
+      );
+      await settled(page);
+      assert.deepEqual(await faults(page), []);
+
+      // Its page names it once, too.
+      await page.goto(url + "#aircraft");
+      await page.locator("h1", { hasText: /^Cessna 182T$/ }).waitFor();
+      await page.getByText("Simulator only", { exact: true }).waitFor();
+      await settled(page);
+      assert.deepEqual(await faults(page), []);
+    },
+  );
+}
+
 browserTest(
-  "a first visit has no field for a route, as there is no aircraft",
+  "the ready-made aircraft go once the pilot has one",
   PHONE,
   async ({ page, url }) => {
     await page.goto(url);
-    await awake(page);
-    await settled(page);
-    assert.equal(await form(page).count(), 0);
+    await form(page).getByText("Sim only").waitFor();
+    await drop(page, CESSNA);
+    await aircraftStored(page, "D-EYYY");
+    await page.goto(url);
+    await field(page).focus();
+    await form(page).getByText("In D-EYYY").waitFor();
+    assert.equal(await form(page).getByRole("combobox").count(), 0);
+    assert.equal(await form(page).getByText("Sim only").isVisible(), false);
   },
 );
 

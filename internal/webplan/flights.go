@@ -493,8 +493,7 @@ func craftsFor(planned *craft, crafts []*craft) []*craft {
 // airfields where both have a code, else by the file's name. That it is for
 // the simulator only is told beside it, see Flight.SimulatorOnly.
 func (r *planned) title(f *Flight) string {
-	name := baseName(r.File.Head.Name)
-	name = strings.Join(strings.Fields(strings.ReplaceAll(name, simOnly, " ")), " ")
+	name := withoutSimOnly(baseName(r.File.Head.Name))
 
 	if f.From.Coded && f.To.Coded || name == "" {
 		return f.From.ID + "-" + f.To.ID

@@ -1,6 +1,7 @@
 package webplan
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
@@ -45,7 +46,7 @@ func (k *pick) skydemon() (SkyDemonFile, []byte, error) {
 	}
 
 	out.WholeAircraft = whole
-	out.Name = k.fileName(out.SimulatorOnly)
+	out.Name = k.fileName(cmp.Or(r.simMark(), k.Craft.simMark()))
 
 	return out, data, nil
 }
@@ -130,8 +131,8 @@ func (r *planned) handedOver(w *wanted) ([]byte, bool, error) {
 }
 
 // fileName is the name of a file made for k: its flight, and what is picked
-// otherwise than planned.
-func (k *pick) fileName(simulatorOnly bool) string {
+// otherwise than planned, with what it says of the simulator, if anything.
+func (k *pick) fileName(simMark string) string {
 	head := &k.Flight.Head
 	name := k.Route.title(head)
 
@@ -151,11 +152,6 @@ func (k *pick) fileName(simulatorOnly bool) string {
 		}
 	}
 
-	last := ""
-	if simulatorOnly {
-		last = simOnly
-	}
-
 	name = strings.TrimSpace(name + " " + k.Route.File.madeName(name))
 
 	if len(parts) > 0 {
@@ -168,7 +164,7 @@ func (k *pick) fileName(simulatorOnly bool) string {
 		name += between + strings.Join(parts, ", ")
 	}
 
-	return fileName(name, last, routeExt)
+	return fileName(name, simMark, routeExt)
 }
 
 // pickedText is what k has picked of a question in a file's name, "" for

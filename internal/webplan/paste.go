@@ -86,7 +86,7 @@ func (p *Planner) routeText(arg RouteTextArg) (RouteText, error) {
 
 // paste answers paste.
 func (p *Planner) paste(arg PasteArg) (PastedFile, []byte, error) {
-	c, err := p.craftOf(arg.Aircraft)
+	c, err := p.pastedIn(arg)
 	if err != nil {
 		return PastedFile{}, nil, err
 	}
@@ -117,6 +117,15 @@ func (p *Planner) paste(arg PasteArg) (PastedFile, []byte, error) {
 	r.LevelFt, r.FlightLevel = points[1].LevelFt, points[1].FlightLevel
 
 	return p.quickMade(r, c, read.Points[0].ID+"-"+read.Points[len(points)-1].ID, kind)
+}
+
+// pastedIn is the aircraft that arg asks for.
+func (p *Planner) pastedIn(arg PasteArg) (*craft, error) {
+	if arg.Aircraft == "" && arg.Ready != "" {
+		return readyCraft(arg.Ready)
+	}
+
+	return p.craftOf(arg.Aircraft)
 }
 
 // readText reads a route as text.

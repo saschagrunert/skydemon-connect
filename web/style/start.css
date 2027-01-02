@@ -248,8 +248,46 @@
   font-size: var(--t5);
 }
 
-.quick.touched .more {
+.quick.touched .more,
+.quick.ready .more {
   display: flex;
+}
+
+/* For a pilot without an aircraft here: what the field is for, and that the
+   ready-made ones it goes with are for the simulator. */
+.quick .without {
+  display: none;
+  grid-column: 1 / -1;
+  margin: 8px 0 4px;
+  font-weight: 600;
+}
+
+.quick.ready .without {
+  display: block;
+}
+
+.again .quick .without,
+.quick:not(.ready) .sim,
+.quick:not(.touched) .check {
+  display: none;
+}
+
+/* The place of the form, as high until page/paste.js has it, so that nothing
+   moves. */
+.as-text {
+  display: flow-root;
+}
+
+@media (scripting: enabled) {
+  html:not(.again) .as-text {
+    min-height: 155px;
+  }
+
+  @media (max-width: 22em) {
+    html:not(.again) .as-text {
+      min-height: 233px;
+    }
+  }
 }
 
 /* Safari zooms the page for a smaller one. */

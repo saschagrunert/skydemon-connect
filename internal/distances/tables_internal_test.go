@@ -151,6 +151,7 @@ func TestTablesSums(t *testing.T) {
 	want := map[string]sums{
 		"a36tc takeoff": {22360, 36481}, "a36tc landing": {13508, 24725},
 		"c172n takeoff": {805, 1440}, "c172n landing": {520, 1250},
+		"c172s takeoff": {172170, 298950}, "c172s landing": {30645, 67630},
 		"c182t takeoff": {116220, 228450}, "c182t landing": {31450, 68900},
 		"da20-a1 takeoff": {24874, 22261}, "da20-a1 landing": {1476, 2998},
 		"da40-180 takeoff": {31914, 44179}, "da40-180 landing": {21387, 48124},
@@ -305,7 +306,7 @@ func TestExamples(t *testing.T) {
 		}
 	})
 
-	if seen < 11 {
+	if seen < 13 {
 		t.Errorf("%d examples", seen)
 	}
 }
@@ -451,6 +452,9 @@ func TestFind(t *testing.T) {
 		{"C172", "Cessna 172N", 1043.26, avgas, "Cessna 172N", ""},
 		{"C172", "Cessna 172S", 1043, avgas, "", "Cessna 172N"},
 		{"C172", "Cessna 172NX", 1043, avgas, "", "Cessna 172N"},
+		{"C172", "Cessna 172S", 1156.66, avgas, "Cessna 172S", ""},
+		{"C172", "Cessna C172SP", 1160, avgas, "Cessna 172S", ""},
+		{"C172", "Cessna 172", 1157, avgas, "", "Cessna 172S"},
 		{"C42", "Ikarus C42B", 472.5, avgas, "", ""},
 		{"C152", "Cessna 152", 757, avgas, "", ""},
 		{"", "", 1200, avgas, "", ""},

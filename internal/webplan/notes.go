@@ -313,10 +313,11 @@ func loadNote(s *sums, add adder) {
 	}
 }
 
-// usualText is the fuel counted where the route has none.
+// usualText is the fuel counted where the route has none. A ready-made
+// aircraft's usual is full tanks.
 func usualText(s *sums) string {
 	from := "SkyDemon's usual fuel for this aircraft"
-	if s.Pick.FuelFrom == FuelFromFull {
+	if s.Pick.FuelFrom == FuelFromFull || s.Pick.Craft.simMark() == readyOnly {
 		from = "full tanks"
 	}
 

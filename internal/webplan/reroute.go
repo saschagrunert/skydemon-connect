@@ -396,11 +396,7 @@ func (p *Planner) changedName(picked *pick) string {
 			last += " " + strconv.Itoa(n)
 		}
 
-		if picked.Route.simulatorOnly() {
-			last += " " + simOnly
-		}
-
-		name := fileName(title, last, routeExt)
+		name := fileName(title, last+" "+picked.Route.simMark(), routeExt)
 		if !slices.ContainsFunc(p.files, func(f *opened) bool { return f.Head.Name == name }) {
 			return name
 		}

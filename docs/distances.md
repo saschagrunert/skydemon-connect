@@ -55,6 +55,7 @@ figure, and none where 30 °C is beyond the handbook.
 | DA40 NG       | an unchecked copy of revision 3    | T/O              | LDG              |                           |
 | DA20-A1       | amendment 5                        | T/O, short field | LDG              | 4 % takeoff               |
 | A36TC         | revision A13                       | up               | 30               | 3 % takeoff, 1 % landing  |
+| Cessna 172S   | original issue                     | 10, short field  | full             |                           |
 | Cessna 182T   | revision 3, landing up to 1,338 kg | 20, short field  | full             |                           |
 | Cessna T182T  | an unchecked copy                  | 20, short field  | full             |                           |
 | Cessna 172N   | an unchecked copy of two figures   | up, short field  | full             |                           |
@@ -85,6 +86,7 @@ at:
 | DA40 D        |                               | 49 at 850 kg, 55 at 1,000 kg, 59 at 1,150 kg |
 | DA20-A1       |                               | 51 to 57                                     |
 | A36TC         | 67 at 1,270 to 74 at 1,656 kg | 57 at 1,270 to 68 at 1,656 kg                |
+| Cessna 172S   | 55                            | 44 to 55 at 998 kg, 51 to 55 at 1,157 kg     |
 | Cessna 182T   | 50 to 60                      | 42 to 60 at 1,043 kg, 49 to 60 at 1,406 kg   |
 
 On final, with the flaps of the landing above, over 50 ft:
@@ -95,6 +97,7 @@ On final, with the flaps of the landing above, over 50 ft:
 | DA40 D        | 58 at 850 kg, 63 at 1,000, 67 at 1,092, 71 at 1,150                |
 | DA20-A1       | 57                                                                 |
 | A36TC         | 74 at 1,270 kg, 77 at 1,361, 78 at 1,451, 77 at 1,542, 76 at 1,656 |
+| Cessna 172S   | 60 to 70                                                           |
 | Cessna 182T   | 60 to 70                                                           |
 
 Between two weights it is in proportion. The others have none yet.

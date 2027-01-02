@@ -13,34 +13,51 @@ import { settleTaps } from "./frame.js";
 import { areKept, noteMade } from "./last.js";
 import { keptLast } from "./lastkept.js";
 import { LoadError } from "./load.js";
+import { styled } from "./pace.js";
 import { flightOf } from "./picks.js";
 import { CallError } from "./planner.js";
+import { READY, isReadyMade, shortOf } from "./ready.js";
 import { sourceOf } from "./session.js";
 import { endImport } from "./simbrief.js";
 import { storedAircraft } from "./store.js";
 
-/** How many aircraft the browser has stored, null until that is known. */
+/** How many of the pilot's own the browser has stored, null until known. */
 let stored = /** @type {number | null} */ (null);
-/** The Aircraft.id picked, "" for the one flown last. */
+let isAsking = false;
+/**
+ * What is picked: an Aircraft.id, or the name of a ready-made one, "" for the
+ * one flown last.
+ */
 let picked = "";
 
 /**
- * Whether there is an aircraft to fly in.
+ * Whether there is an aircraft of the pilot's own to fly in, null until that is
+ * known: without one the ready-made ones are offered.
  *
  * @param {App} app
  */
 export function hasCraft(app) {
-  if (stored === null) {
-    stored = 0;
-    void storedAircraft().then((all) => {
-      stored = all.length;
-      if (stored > 0 && app.state.page === "start") {
+  if (stored === null && !isAsking) {
+    isAsking = true;
+    void storedAircraft().then(async (all) => {
+      stored = all.filter(
+        ({ name }) => !isReadyMade(name.replace(/\.aircraft$/, "")),
+      ).length;
+      // To draw measures the page.
+      await styled();
+      if (app.state.page === "start") {
         app.drawLate();
       }
     });
   }
-  return (app.isOwn ? app.state.list.aircraft.length : stored) > 0;
+  if (app.isOwn) {
+    return hasOwn(app.state.list.aircraft);
+  }
+  return stored === null ? null : stored > 0;
 }
+
+/** @param {Aircraft[]} crafts */
+const hasOwn = (crafts) => crafts.some(({ name }) => !isReadyMade(name));
 
 /**
  * Writes the aircraft in place, to pick one of several.
@@ -54,40 +71,63 @@ export function writeCraft(app, place, name) {
   if (place.contains(document.activeElement)) {
     return;
   }
+  if (hasCraft(app) === false) {
+    const now = readyOf();
+    const options = READY.map((ready) => ({ id: ready, name: shortOf(ready) }));
+    fill(place, pickOf(name, options, now));
+    return;
+  }
   const crafts = app.isOwn ? app.state.list.aircraft : [];
   const now = craftOf(crafts);
   fill(
     place,
     crafts.length > 1
-      ? h(
-          "label",
-          { class: "with" },
-          "In",
-          h(
-            "span",
-            { class: "pick" },
-            h(
-              "select",
-              {
-                "data-do": name,
-                /** @param {Event} event */
-                onchange: ({ target }) => {
-                  picked = /** @type {HTMLSelectElement} */ (target).value;
-                },
-              },
-              crafts.map((craft) =>
-                h(
-                  "option",
-                  { value: craft.id, selected: craft === now },
-                  craft.registration || craft.name,
-                ),
-              ),
-            ),
-          ),
+      ? pickOf(
+          name,
+          crafts.map(({ id, registration, name }) => ({
+            ...{ id, name: registration || name },
+          })),
+          now?.id ?? "",
         )
       : now && ["In ", now.registration || now.name],
   );
 }
+
+/**
+ * @param {string} name its data-do
+ * @param {{ id: string, name: string }[]} crafts
+ * @param {string} now the id of the one picked
+ */
+const pickOf = (name, crafts, now) =>
+  h(
+    "label",
+    { class: "with" },
+    "In",
+    h(
+      "span",
+      { class: "pick" },
+      h(
+        "select",
+        {
+          "data-do": name,
+          /** @param {Event} event */
+          onchange: ({ target }) => {
+            picked = /** @type {HTMLSelectElement} */ (target).value;
+          },
+        },
+        crafts.map(({ id, name }) =>
+          h("option", { value: id, selected: id === now }, name),
+        ),
+      ),
+    ),
+  );
+
+/** The route flown last, as its flight is kept. */
+const lastRoute = () => keptLast()?.[0]?.flights[0]?.routes[0];
+
+/** The name of the ready-made aircraft picked, else of the one used last. */
+const readyOf = () =>
+  [picked, lastRoute()?.name ?? ""].find(isReadyMade) ?? READY[0];
 
 /**
  * The aircraft picked, else the one of the flight used last, else the first,
@@ -96,7 +136,7 @@ export function writeCraft(app, place, name) {
  * @param {Aircraft[]} crafts
  */
 function craftOf(crafts) {
-  const last = keptLast()?.[0]?.flights[0]?.routes[0];
+  const last = lastRoute();
   return (
     crafts.find(({ id }) => id === picked) ??
     crafts.find((craft) => last && isSameCraft(craft, last)) ??
@@ -154,19 +194,16 @@ export async function goToMade(app, { busy, open, onBadCall, failed }) {
 }
 
 /**
- * Makes it in the aircraft picked and opens it, and gives its Flight.id, "" for
- * none without an aircraft.
+ * Makes it in the aircraft picked and opens it, and gives its Flight.id.
  *
  * @param {App} app
  * @param {Planner} planner
  * @param {string} text
  */
 export async function openMade(app, planner, text) {
-  const craft = craftOf(app.state.list.aircraft);
-  if (!craft) {
-    return "";
-  }
-  const arg = { text, aircraft: craft.id };
+  const crafts = app.state.list.aircraft;
+  const aircraft = hasOwn(crafts) ? (craftOf(crafts)?.id ?? "") : "";
+  const arg = { text, aircraft, ready: aircraft ? "" : readyOf() };
   let made = planner.make("paste", arg);
   if (made.answer.terrain.length > 0) {
     // Its altitude goes by the ground, but doesn't wait for that for long.

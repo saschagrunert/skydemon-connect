@@ -2,7 +2,8 @@
  * The route as text, on the start page: two airfields, for the direct line
  * between them, to see about what it takes before SkyDemon has a route, or all
  * of a route, typed or as another program has it, such as Navigraph Charts or a
- * flight plan. It is opened in an aircraft kept on this device. The Go part
+ * flight plan. It is opened in an aircraft kept on this device, or in a ready-made
+ * one for the simulator, as a pilot without SkyDemon has none. The Go part
  * reads the text and makes a file of it, as of a way back, so it is kept and
  * closed as any other. The page says what it read before it opens that, and
  * which words it left out, as nobody would see afterwards that a point is
@@ -40,12 +41,12 @@ let points = /** @type {Suggestions | null} */ (null);
 let pause = 0;
 
 /**
- * The form for the start page, null without an aircraft to fly in.
+ * The form for the start page, null until it is known which aircraft are here.
  *
  * @param {App} app
  */
 export function pastePart(app) {
-  if (!hasCraft(app)) {
+  if (hasCraft(app) === null) {
     return null;
   }
   form ??= made(app);
@@ -75,6 +76,7 @@ function made(app) {
           void fly(app);
         },
       },
+      h("p", { class: "without" }, "No SkyDemon? Type a route"),
       h("textarea", {
         id: "paste-text",
         "aria-label": "Route, e.g. EDKB EDFE or EDKB TAU EDFE",
@@ -116,9 +118,10 @@ function made(app) {
         "div",
         { class: "more" },
         h("div", { class: "in" }),
+        h("p", { class: "fine sim" }, dot("open"), h("span", null, "Sim only")),
         h(
           "p",
-          { class: "fine" },
+          { class: "fine check" },
           dot("open"),
           h("span", null, "Check its airspace"),
         ),
@@ -147,6 +150,7 @@ function write(app, form) {
   refill(place, wrong || (read && readAs(read)) || null);
   refill(find("#paste-unknown", form), unknown || null);
   form.classList.toggle("touched", paste.isUsed);
+  form.classList.toggle("ready", hasCraft(app) === false);
   writeCraft(app, find(".in", form), "paste-aircraft");
 }
 
