@@ -446,7 +446,7 @@ Guide: [The EFB app](efb.md).
 
 <!-- efb/html.js, route.js, tuning.js, tracker.js, climb.js, plan-log.js,
 planned-way.js, weather.js, minima.js, runway.js, tanks.js, constants.js,
-approach.js;
+approach.js, descent.js, sun.js, trip.js;
 route-plugin/avionics-plan.js, approach.js -->
 
 Guide: [The pilot log](efb.md#the-pilot-log).
@@ -545,18 +545,30 @@ How it follows the flight:
     the one the GPS names, one passed only if ahead. Those not flown go
     once it names another fix for 10 seconds, or none while you are over
     5 NM off them for a minute, until flown to.
+13. The last descent, of 500 ft or more, is called from two minutes to 30
+    seconds before it begins as drawn, and once more when due for a minute:
+    each once a flight to the same place, flying level, not past the final
+    approach fix, in the last mile, nor where it takes more than the drawing
+    tells. An unknown elevation leaves out the rate.
+14. The sun at the landing is of the ETA, by the sim's UTC and date, at the
+    destination or, diverting, the alternate: its upper limb at the sea's
+    horizon, good to two minutes. Night is the sun 6° below it. Amber is for a
+    VFR route alone, not where it was night at the start as the flight began.
+15. The cruise beside the plan is the one held for 3 minutes, its airspeed and
+    flow as now, beside the profile's at that altitude: in amber from 10 %
+    more flow on, until below 8 %.
 
 What the weather warns of, in amber:
 
-13. Your **Most crosswind** is compared with the card's wind, and of a METAR's
+16. Your **Most crosswind** is compared with the card's wind, and of a METAR's
     also its gusts and, where it varies, e.g. `250V330`, the most across
     between the two; all of one from any side counts. Only more than it is
     told: before the takeoff of the start, then within 30 NM of the destination
     or the alternate of where you land.
-14. The altimeter is told in flight within 30 NM there, where the first one,
+17. The altimeter is told in flight within 30 NM there, where the first one,
     as MSFS has it, is 2 hPa or more off that METAR's QNH, in the field's unit;
     one at 1013.25 hPa only from 5,000 ft above the field down.
-15. A ceiling below 1,500 ft or a visibility below 5 km is told in flight on a
+18. A ceiling below 1,500 ft or a visibility below 5 km is told in flight on a
     VFR route, of the destination, diverting the alternate. The ceiling is the
     lowest broken or overcast layer, or the vertical visibility, above the
     station. Another station's METAR counts within 15 NM, a trend not. An
@@ -579,8 +591,8 @@ Guide: [The block times](efb.md#the-block-times).
 
 ## The flight summed up
 
-<!-- efb/measured.js, taxi-in.js, touchdown.js, final.js, final-drawing.js,
-takeoff.js, pages.js;
+<!-- efb/measured.js, cruise-before.js, taxi-in.js, touchdown.js, final.js,
+final-drawing.js, takeoff.js, pages.js;
 aircraft/measured.go -->
 
 Guide: [The flight summed up](efb.md#the-flight-summed-up).
@@ -633,6 +645,11 @@ Guide: [The flight summed up](efb.md#the-flight-summed-up).
 15. A file's route is `Flown` once you landed at its
     [end](#words-used-on-this-page) following it and slowed down to taxi,
     also as the file is saved again with the same route in its place.
+16. [The cruise you flew before](efb.md#the-cruise-you-flew-before) is the one
+    kept nearest to the route's cruising altitude, within 2000 ft, its speed
+    and its flow each within a factor of 1.5 of the profile's there. The fuel
+    left by it scales the profile's speeds and burns alike at every altitude;
+    climb and descent stay as planned.
 
 ### The stars
 

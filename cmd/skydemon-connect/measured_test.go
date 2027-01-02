@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -31,6 +32,11 @@ func TestMeasuredCruiseKept(t *testing.T) {
 	l, out := testutil.Logger()
 	c := &measuredCruise{log: l, dir: filepath.Join(t.TempDir(), "app")}
 
+	told, err := c.tell("Test Trainer")
+	if told != nil || err != nil {
+		t.Errorf("told before: %v, %v", told, err)
+	}
+
 	if got := c.levels("Test Trainer"); got != nil {
 		t.Errorf("before: %+v", got)
 	}
@@ -52,6 +58,11 @@ func TestMeasuredCruiseKept(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 
+	told, err = again.tell("Test Trainer")
+	if err != nil || !slices.Equal(told, got) {
+		t.Errorf("told %+v, %v", told, err)
+	}
+
 	if want := `aircraft: measured the cruise of "Test Trainer": 5,500 ft: 118 kt true, ` +
 		`31.0 L/h (8.2 gal/h), over 12 min`; !strings.Contains(out.String(), want) {
 		t.Errorf("log: %s", out.String())
@@ -67,10 +78,16 @@ func TestMeasuredCruiseNotKept(t *testing.T) {
 	c := &measuredCruise{log: l, dir: t.TempDir()}
 	path := filepath.Join(c.dir, measuredFile)
 
-	for _, text := range []string{"not JSON", strings.Repeat("x", aircraft.MaxMeasured+1)} {
+	for i, text := range []string{"not JSON", strings.Repeat("x", aircraft.MaxMeasured+1)} {
 		err := os.WriteFile(path, []byte(text), 0o600)
 		if err != nil {
 			t.Fatal(err)
+		}
+
+		// The EFB app's question logs nothing.
+		told, err := c.tell("Test Trainer")
+		if told != nil || err != nil || strings.Count(out.String(), "none of") != i {
+			t.Errorf("%.10s: told %v, %v, log %s", text, told, err, out.String())
 		}
 
 		err = c.keep(testCruise("Test Trainer", 5500))
@@ -96,7 +113,19 @@ func TestMeasuredCruiseNotKept(t *testing.T) {
 		t.Errorf("a folder: %v, log %s", err, out.String())
 	}
 
+	before := out.String()
+
+	_, err = c.tell("Test Trainer")
+	if !errors.Is(err, errMeasuredNotRead) || out.String() != before {
+		t.Errorf("a folder: told %v, log %s", err, out.String())
+	}
+
 	none := &measuredCruise{log: l}
+
+	told, err := none.tell("T")
+	if told != nil || err != nil {
+		t.Errorf("no folder: told %v, %v", told, err)
+	}
 
 	err = none.keep(testCruise("T", 1000))
 	if !errors.Is(err, errNoAppDir) ||

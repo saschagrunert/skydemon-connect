@@ -752,7 +752,6 @@
       const fuel = () => this.showFuel();
       const plan = () => this.showPlan();
       const tool = () => this.showTools();
-      const times = () => this.showTimes();
       const all = (subjects, show) =>
         this.subs.push(...subjects.map((s) => s.sub(show)));
       all([sender.page], () => this.showPage());
@@ -786,6 +785,7 @@
         setup,
       );
       all([sender.details, sender.noRoute, sender.procedures], route);
+      all([sender.cruiseKept], route);
       all([sender.fields, sender.details], () => this.showFields());
       all(
         [
@@ -813,7 +813,7 @@
         ],
         () => this.showLive(),
       );
-      all([sender.times, sender.flown], times);
+      all([sender.times, sender.flown], () => this.showTimes());
       all(
         [
           sender.canFile,
@@ -1633,6 +1633,16 @@
       return balanceFor(this.sender.balance.get(), d && d.route);
     }
 
+    /**
+     * The cruise measured near the one of the route the page shows, null
+     * without, and what its fuel is too low for by it, see measuredLow.
+     */
+    measuredShown() {
+      const d = this.routeShown();
+      const cruise = d && cruiseMeasured(d.route, this.sender.cruiseKept.get());
+      return { cruise, low: d ? measuredLow(d, cruise) : "" };
+    }
+
     /** The tone of the balance of the route the page shows, "" without. */
     balanceTone() {
       const answer = this.balanceShown();
@@ -1915,7 +1925,14 @@
             ? '<div class="sdc-title">' + escapeHtml(name) + "</div>"
             : "No route yet",
       );
-      const profile = d ? profileHtml(d.route, !!trip) : "";
+      const { cruise, low } = this.measuredShown();
+      const profile = d
+        ? profileHtml(
+            d.route,
+            !!trip,
+            measuredHtml(cruise, d.route, low !== ""),
+          )
+        : "";
       const about = d
         ? aboutHtml(
             d,
@@ -1969,7 +1986,10 @@
           ? ""
           : alertHtml("sdc-warn", escapeHtml(differ)),
       );
-      this.part("fuelHead", d ? fuelHeadHtml(d) : own);
+      this.part(
+        "fuelHead",
+        d ? fuelHeadHtml(d, this.measuredShown().low) : own,
+      );
       this.html("fuelLoads", more);
       this.fold(
         "fuel",

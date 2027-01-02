@@ -52,6 +52,9 @@ const (
 // maxKept aircraft of MaxLevels levels.
 const MaxMeasured = 128 << 10
 
+// CleanTitle is title, the sim's of an aircraft, as levels are kept by it.
+func CleanTitle(title string) string { return cleanText(title, maxName) }
+
 // ParseMeasured reads a Measured of body, JSON with no other fields, which
 // is read up to MaxRequest bytes, and checks it: a title, cleaned as a
 // Sim's, and 1 to MaxLevels levels, every number above 0, or the altitude
@@ -72,7 +75,7 @@ func ParseMeasured(body []byte) (*Measured, error) {
 		return nil, invalid("the request isn't the EFB app's: more after it")
 	}
 
-	measured.Title = cleanText(measured.Title, maxName)
+	measured.Title = CleanTitle(measured.Title)
 
 	switch {
 	case measured.Title == "":

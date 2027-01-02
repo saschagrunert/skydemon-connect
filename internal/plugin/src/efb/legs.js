@@ -29,7 +29,7 @@
     const info = (i) =>
       facs[i] ? facilityInfo(facs[i], i === 0, !!route.vfr) : "";
     const full = (i) => fullName(route.points[i], facs[i]);
-    const { points, performance: perf } = route;
+    const { points } = route;
     const elevation = (i) => (facs[i] ? elevationFt(facs[i]) : NaN);
     const ends = [elevation(0), elevation(points.length - 1)];
     const { fromFt, toFt, fromKnown, toKnown } = fields || {
@@ -38,6 +38,47 @@
       fromKnown: Number.isFinite(ends[0]),
       toKnown: Number.isFinite(ends[1]),
     };
+    const { ways, sec, fuel, path } = legWaysOf(route, fromFt, toFt);
+    const legs = ways.map(({ line, way }, i) => {
+      const from = points[i];
+      return Object.assign(
+        {
+          to: name(i + 1),
+          toName: full(i + 1),
+          toPos: pos(i + 1),
+          toInfo: info(i + 1),
+          track: magnetic(line.track, from.lat, from.lon),
+        },
+        way,
+      );
+    });
+    return {
+      from: name(0),
+      fromName: full(0),
+      fromPos: pos(0),
+      fromInfo: info(0),
+      legs,
+      nm: ways.reduce((nm, { line }) => nm + line.nm, 0),
+      sec: legs.length > 0 ? sec : null,
+      fuel: legs.length > 0 ? fuel : null,
+      fromFt,
+      toFt,
+      fromKnown: !!fromKnown,
+      toKnown: !!toKnown,
+      path,
+    };
+  }
+
+  /**
+   * The ways of route's legs, flown in still air from fromFt to toFt, the
+   * fields' elevations: each leg's line over the ground, and what legsOf lists
+   * of it but names and the track, which takes the sim; their time and fuel
+   * together, null unless every leg has one, and the path, see pathOf.
+   * @param {ServerRoute} route
+   * @param {number} fromFt
+   * @param {number} toFt
+   */
+  function legWaysOf({ points, performance: perf }, fromFt, toFt) {
     const lines = points.slice(1).map((to, i) => rhumbLine(points[i], to));
     const slopes = slopesOf(perf);
     const levels = levelsOf(slopes, points, { fromFt, toFt });
@@ -51,22 +92,17 @@
       fromFt,
       toFt + CLEAR_FT,
     );
-    const legs = [];
-    let nm = 0;
+    const tasAt = (levelFt) =>
+      trueAirspeed(perf, cruiseAt(perf, levelFt), levelFt);
     /** @type {number | null} */
     let sec = 0;
     /** @type {number | null} */
     let fuel = 0;
     /** @type {(number | null)[]} */
     const levelSecs = [];
-    for (let i = 1; i < points.length; i++) {
-      const from = points[i - 1];
-      const to = points[i];
-      const line = lines[i - 1];
-      nm += line.nm;
-      const tasAt = (levelFt) =>
-        trueAirspeed(perf, cruiseAt(perf, levelFt), levelFt);
-      const { heldFt, up, down } = changes[i - 1];
+    const ways = lines.map((line, i) => {
+      const to = points[i + 1];
+      const { heldFt, up, down } = changes[i];
       const cruise = cruiseAt(perf, heldFt);
       const tas = tasAt(heldFt);
       const inCruise = (way) => (tas > 0 ? (way / tas) * 3600 : null);
@@ -79,43 +115,26 @@
           : null;
       sec = sec !== null && legSec !== null ? sec + legSec : null;
       fuel = fuel !== null && legFuel !== null ? fuel + legFuel : null;
-      legs.push({
-        to: name(i),
-        toName: full(i),
-        toPos: pos(i),
-        toInfo: info(i),
+      const way = {
         levelFt: to.levelFt || 0,
         flightLevel: !!to.flightLevel,
-        track: magnetic(line.track, from.lat, from.lon),
         nm: line.nm,
-        kt: tasAt(levels[i - 1]),
+        kt: tasAt(levels[i]),
         sec: legSec,
         fuel: legFuel,
         cruiseSec: inCruise(line.nm),
         climbSec: up.sec - (inCruise(up.nm) || 0),
-      });
-    }
-    return {
-      from: name(0),
-      fromName: full(0),
-      fromPos: pos(0),
-      fromInfo: info(0),
-      legs,
-      nm,
-      sec: legs.length > 0 ? sec : null,
-      fuel: legs.length > 0 ? fuel : null,
+      };
+      return { line, way };
+    });
+    const path = pathOf(
+      slopes,
+      changes,
+      lines.map((line) => line.nm),
+      levelSecs,
       fromFt,
-      toFt,
-      fromKnown: !!fromKnown,
-      toKnown: !!toKnown,
-      path: pathOf(
-        slopes,
-        changes,
-        lines.map((line) => line.nm),
-        levelSecs,
-        fromFt,
-      ),
-    };
+    );
+    return { ways, sec, fuel, path };
   }
 
   /**

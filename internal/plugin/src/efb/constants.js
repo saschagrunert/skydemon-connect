@@ -34,7 +34,10 @@
   // SkyDemonConnect keep it for the aircraft it makes, see LevelKeeper,
   // which waits KEEP_MS for an answer, and asks again every KEEP_RETRY_MS
   // without one, KEEP_TRIES times at most.
+  // A GET there with TITLE_PARAM, the sim's title of the aircraft, tells the
+  // cruise kept of it, see CruiseBefore.
   const MEASURED_URL = "http://127.0.0.1:49080/measured";
+  const TITLE_PARAM = "title";
   const KEEP_MS = 10000;
   const KEEP_RETRY_MS = 60000;
   const KEEP_TRIES = 10;
@@ -323,6 +326,13 @@
   const GAINS_SPEED = 1.01;
   const MOVED_FT = 300;
   const SLOW = 0.8;
+  // The page tells the cruise flown beside the one planned after LEVEL_S too,
+  // and no more BESIDE_S into a climb or a descent, and warns of a fuel flow
+  // of more than OVER_PLAN of the one planned, until OVER_CLEAR of it: see
+  // Tracker.besidePlan.
+  const BESIDE_S = 15;
+  const OVER_PLAN = 1.1;
+  const OVER_CLEAR = 1.08;
   // How quickly, in seconds, the way ahead is counted as by an aircraft that
   // climbs or descends, longer than most bumps take, and after that as by
   // one in level flight, which has its cruise's airspeed and fuel flow only

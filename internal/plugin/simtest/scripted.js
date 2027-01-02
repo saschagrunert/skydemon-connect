@@ -317,6 +317,15 @@ class Scripted {
         this.tapped(query, headers),
       );
     }
+    if (url.pathname === "/measured" && method === "GET") {
+      const title = query.get("title");
+      const kept = this.measured.filter((m) => m.title === title).slice(-1)[0];
+      return json(
+        200,
+        allowing(origin, EXPOSED),
+        kept || { title, levels: [] },
+      );
+    }
     if (url.pathname === "/measured") {
       return posted(method, allowing(origin, EXPOSED), own, (headers) => {
         this.measured.push(JSON.parse(body));

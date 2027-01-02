@@ -560,10 +560,13 @@
    * The aircraft's performance planned with, as lines of HTML, with what
    * SkyDemon lacks for a climb or a descent to count, see slopeLacks, and,
    * where the page has the trip drawn, what that leaves out: "" without.
+   * measured is the line of the cruise measured, below the one planned, see
+   * measuredHtml.
    * @param {ServerRoute} route
    * @param {boolean} [drawn]
+   * @param {string} [measured]
    */
-  function profileHtml(route, drawn = false) {
+  function profileHtml(route, drawn = false, measured = "") {
     const p = route.performance;
     if (!p) {
       return "";
@@ -588,6 +591,9 @@
             ? " at " + levelText(level.feet, level.flightLevel)
             : ""),
       );
+    }
+    if (measured) {
+      lines.push(measured);
     }
     if (p.climbFpm > 0) {
       lines.push(

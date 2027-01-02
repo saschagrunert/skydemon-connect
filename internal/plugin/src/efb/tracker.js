@@ -68,6 +68,14 @@
    */
 
   /**
+   * The cruise flown beside the one planned at the aircraft's altitude: its
+   * true airspeed, tas, and the one planned, planTas, in knots, and the fuel
+   * flow planned, planFlow, in gallons an hour, each planned 0 without, and
+   * over, whether it burns much more than that: see Tracker.besidePlan.
+   * @typedef {{ tas: number, planTas: number, planFlow: number, over: boolean }} BesidePlan
+   */
+
+  /**
    * The way straight to the alternate on a diversion: how far it is, how
    * long, in seconds, and when the aircraft is there, null as in Ahead, the
    * heading to steer, null as in Live, the track, its line, see Line, where
@@ -102,9 +110,10 @@
    * see burnTo and diverts, null as in at, low of it, and to, on a diversion
    * alone, the way there, see StraightTo, trip, how the flight goes on, see
    * Line, and what the aircraft does, null where at isn't known, fis, the FIS
-   * where the aircraft flies, see FlightFis, and tanks, to change them, ""
-   * where not, see TankWatch.
-   * @typedef {{ gs: number, fob: number, flow: number, unlimited: boolean, low: LowFuel, lbsPerGallon: number, wind: Wind, along: WindAlong | null, heading: { deg: number, mag: boolean } | null, routeId: string | null, legIndex: number | null, at: (Ahead | null)[], passed: (number | null)[], alternate?: { fuel: number | null, low: LowFuel, to?: StraightTo } | null, trip?: (Line & { does: Does }) | null, metar?: NearestMETAR | null, endsAtAlternate?: boolean, fis?: AreaFis | null, tanks?: string }} Live
+   * where the aircraft flies, see FlightFis, tanks, to change them, ""
+   * where not, see TankWatch, sun, the sun where it lands, see SunWatch, and
+   * cruise, what it flies beside what is planned, see Tracker.besidePlan.
+   * @typedef {{ gs: number, fob: number, flow: number, unlimited: boolean, low: LowFuel, lbsPerGallon: number, wind: Wind, along: WindAlong | null, heading: { deg: number, mag: boolean } | null, routeId: string | null, legIndex: number | null, at: (Ahead | null)[], passed: (number | null)[], alternate?: { fuel: number | null, low: LowFuel, to?: StraightTo } | null, trip?: (Line & { does: Does }) | null, metar?: NearestMETAR | null, endsAtAlternate?: boolean, fis?: AreaFis | null, tanks?: string, sun?: SunThen | null, cruise?: BesidePlan | null }} Live
    */
 
   /**
@@ -206,6 +215,10 @@
       this.risen = 0;
       this.place = "";
       this.paused = false;
+      // beside is the cruise flown beside the one planned, as last told, null
+      // while it isn't: see besidePlan.
+      /** @type {BesidePlan | null} */
+      this.beside = null;
       // up and down are how much it climbs and descends, from 0 to 1, net how
       // fast it climbs on balance, in feet a minute, and sunk how much it is
       // down from the cruise, from 0 to 1: see lookAtSlopes. legFt is the
@@ -497,6 +510,7 @@
       if (located && !kept) {
         live.at = this.ahead(on, zulu, gs, fob, ac, leg, ends);
         live.trip = this.tripOn(on, leg, ends, onGround);
+        live.cruise = this.besidePlan(on);
       }
       /** @type {FuelLook} */
       const look = (was, gallons) =>
@@ -1282,6 +1296,31 @@
         tas: trueAirspeed(perf, plan, levelFt),
         flow: plan ? this.gallons(plan.burn, route) : 0,
       };
+    }
+
+    /**
+     * The cruise flown beside the one route plans at this altitude, once the
+     * aircraft flew level for LEVEL_S seconds, see lookAtAir, until it climbs
+     * or goes down for BESIDE_S of them: null before, or without a plan. It
+     * burns much more from OVER_PLAN of the flow planned on, until less than
+     * OVER_CLEAR of that.
+     * @param {ServerRoute} route
+     */
+    besidePlan(route) {
+      const { air, beside } = this;
+      const least = beside ? LEVEL_S - BESIDE_S : LEVEL_S;
+      const { tas, flow } = this.plannedCruise(route, this.altitude());
+      const known = !!air && this.levelFor >= least && (tas > 0 || flow > 0);
+      const over = beside && beside.over ? OVER_CLEAR : OVER_PLAN;
+      this.beside = known
+        ? {
+            tas: air.tas,
+            planTas: tas,
+            planFlow: flow,
+            over: flow > 0 && air.flow > over * flow,
+          }
+        : null;
+      return this.beside;
     }
 
     /**

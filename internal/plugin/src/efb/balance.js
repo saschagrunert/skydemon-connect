@@ -31,20 +31,11 @@
    * answered is in balance.
    * Without an answer there is none, and it is asked again.
    */
-  class BalanceAsker {
+  class BalanceAsker extends Asker {
     constructor() {
+      super("balance");
       /** @type {Subject<RouteBalance | null>} */
       this.balance = emptySubject();
-      // asked: what it was asked for last, "" for nothing, retryAt from when
-      // on it is again, Infinity while it isn't, and waitMs how long it
-      // waited, longer each time, as for the facilities of a route.
-      this.asked = "";
-      this.retryAt = Infinity;
-      this.waitMs = 0;
-      // olderBy: the version of a SkyDemonConnect that doesn't know the
-      // request, null without: no more is asked of that.
-      /** @type {string | null} */
-      this.olderBy = null;
     }
 
     /**
@@ -55,41 +46,22 @@
      * @param {string} version
      */
     follow(d, version) {
-      if (
-        !d ||
-        (d.route.loads || []).length === 0 ||
-        this.olderBy === version
-      ) {
+      if (!d || (d.route.loads || []).length === 0) {
         return;
       }
       const { id, savedAt, aircraftKey } = d.route;
       const { fromFt, toFt } = d.legs;
       const asked = JSON.stringify([id, savedAt, aircraftKey, fromFt, toFt]);
-      const again = asked === this.asked;
-      if (again && Date.now() < this.retryAt) {
-        return;
-      }
-      this.asked = asked;
-      this.retryAt = Infinity;
-      this.waitMs = again ? this.waitMs : 0;
       const ends = { [FROM_PARAM]: fromFt, [TO_PARAM]: toFt };
       const query = Object.keys(ends).map(
         (name) => "&" + name + "=" + Math.round(ends[name]),
       );
       const url =
         BALANCE_URL + "?" + ROUTE_PARAM + "=" + queryValue(id) + query.join("");
-      askBalance(url).then(({ answer, why, older, lasts }) => {
-        if (older) {
-          this.olderBy = version;
-        }
-        // Not when another was asked for meanwhile.
-        if (this.asked !== asked) {
-          return;
-        }
-        if (why !== "") {
-          this.failed(why, lasts);
-        }
-        this.show(answer && { id, answer });
+      this.ask(asked, version, url, (said) => {
+        const { balance = null, missing } = said || {};
+        const answer = { balance, missing: textOf(missing) };
+        this.show(said && { id, answer });
       });
     }
 
@@ -101,66 +73,12 @@
     }
 
     /**
-     * Has it asked again later, but where that would tell the same, lasts.
-     * Logged as it first fails.
-     * @param {string} why
-     * @param {boolean} lasts
-     */
-    failed(why, lasts) {
-      if (this.waitMs === 0) {
-        console.log("[SkyDemonConnect] no balance: " + why);
-      }
-      if (!lasts) {
-        this.waitMs = Math.min(
-          this.waitMs * 2 || LOOKUP_RETRY_MS,
-          LOOKUP_RETRY_MAX_MS,
-        );
-        this.retryAt = Date.now() + this.waitMs;
-      }
-    }
-
-    /**
      * What there is to say of route's balance before the takeoff, see
      * balanceWarning.
      * @param {ServerRoute} route
      */
     warning(route) {
       return balanceWarning(balanceFor(this.balance.get(), route));
-    }
-  }
-
-  /**
-   * What SkyDemonConnect answers at url, see BALANCE_URL: answer, null
-   * without, and then why, whether it is an older one, which doesn't know the
-   * request, and whether to ask again would tell the same, lasts. Never fails.
-   * @param {string} url
-   * @returns {Promise<{ answer: BalanceAnswer | null, why: string, older: boolean, lasts: boolean }>}
-   */
-  async function askBalance(url) {
-    try {
-      const { resp, body, proven } = await fetchProven(url);
-      const known = proven && resp.status !== 404 && resp.status !== 405;
-      const said = known && resp.ok ? JSON.parse(body) || {} : {};
-      if ("balance" in said) {
-        const answer = {
-          balance: said.balance || null,
-          missing: textOf(said.missing),
-        };
-        return { answer, why: "", older: false, lasts: true };
-      }
-      const older = !known || resp.ok;
-      return {
-        answer: null,
-        why:
-          "HTTP " +
-          resp.status +
-          (older ? ", this SkyDemonConnect tells none" : ""),
-        older,
-        // Of a route that is gone, 409, or as SkyDemon routes are off, not.
-        lasts: older || resp.status === 400,
-      };
-    } catch (e) {
-      return { answer: null, why: errorText(e), older: false, lasts: false };
     }
   }
 

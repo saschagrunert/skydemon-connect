@@ -598,7 +598,10 @@
   // SkyDemonConnect keep it for the aircraft it makes, see LevelKeeper,
   // which waits KEEP_MS for an answer, and asks again every KEEP_RETRY_MS
   // without one, KEEP_TRIES times at most.
+  // A GET there with TITLE_PARAM, the sim's title of the aircraft, tells the
+  // cruise kept of it, see CruiseBefore.
   const MEASURED_URL = "http://127.0.0.1:49080/measured";
+  const TITLE_PARAM = "title";
   const KEEP_MS = 10000;
   const KEEP_RETRY_MS = 60000;
   const KEEP_TRIES = 10;
@@ -887,6 +890,13 @@
   const GAINS_SPEED = 1.01;
   const MOVED_FT = 300;
   const SLOW = 0.8;
+  // The page tells the cruise flown beside the one planned after LEVEL_S too,
+  // and no more BESIDE_S into a climb or a descent, and warns of a fuel flow
+  // of more than OVER_PLAN of the one planned, until OVER_CLEAR of it: see
+  // Tracker.besidePlan.
+  const BESIDE_S = 15;
+  const OVER_PLAN = 1.1;
+  const OVER_CLEAR = 1.08;
   // How quickly, in seconds, the way ahead is counted as by an aircraft that
   // climbs or descends, longer than most bumps take, and after that as by
   // one in level flight, which has its cruise's airspeed and fuel flow only
@@ -14819,7 +14829,7 @@
     const info = (i) =>
       facs[i] ? facilityInfo(facs[i], i === 0, !!route.vfr) : "";
     const full = (i) => fullName(route.points[i], facs[i]);
-    const { points, performance: perf } = route;
+    const { points } = route;
     const elevation = (i) => (facs[i] ? elevationFt(facs[i]) : NaN);
     const ends = [elevation(0), elevation(points.length - 1)];
     const { fromFt, toFt, fromKnown, toKnown } = fields || {
@@ -14828,6 +14838,47 @@
       fromKnown: Number.isFinite(ends[0]),
       toKnown: Number.isFinite(ends[1]),
     };
+    const { ways, sec, fuel, path } = legWaysOf(route, fromFt, toFt);
+    const legs = ways.map(({ line, way }, i) => {
+      const from = points[i];
+      return Object.assign(
+        {
+          to: name(i + 1),
+          toName: full(i + 1),
+          toPos: pos(i + 1),
+          toInfo: info(i + 1),
+          track: magnetic(line.track, from.lat, from.lon),
+        },
+        way,
+      );
+    });
+    return {
+      from: name(0),
+      fromName: full(0),
+      fromPos: pos(0),
+      fromInfo: info(0),
+      legs,
+      nm: ways.reduce((nm, { line }) => nm + line.nm, 0),
+      sec: legs.length > 0 ? sec : null,
+      fuel: legs.length > 0 ? fuel : null,
+      fromFt,
+      toFt,
+      fromKnown: !!fromKnown,
+      toKnown: !!toKnown,
+      path,
+    };
+  }
+
+  /**
+   * The ways of route's legs, flown in still air from fromFt to toFt, the
+   * fields' elevations: each leg's line over the ground, and what legsOf lists
+   * of it but names and the track, which takes the sim; their time and fuel
+   * together, null unless every leg has one, and the path, see pathOf.
+   * @param {ServerRoute} route
+   * @param {number} fromFt
+   * @param {number} toFt
+   */
+  function legWaysOf({ points, performance: perf }, fromFt, toFt) {
     const lines = points.slice(1).map((to, i) => rhumbLine(points[i], to));
     const slopes = slopesOf(perf);
     const levels = levelsOf(slopes, points, { fromFt, toFt });
@@ -14841,22 +14892,17 @@
       fromFt,
       toFt + CLEAR_FT,
     );
-    const legs = [];
-    let nm = 0;
+    const tasAt = (levelFt) =>
+      trueAirspeed(perf, cruiseAt(perf, levelFt), levelFt);
     /** @type {number | null} */
     let sec = 0;
     /** @type {number | null} */
     let fuel = 0;
     /** @type {(number | null)[]} */
     const levelSecs = [];
-    for (let i = 1; i < points.length; i++) {
-      const from = points[i - 1];
-      const to = points[i];
-      const line = lines[i - 1];
-      nm += line.nm;
-      const tasAt = (levelFt) =>
-        trueAirspeed(perf, cruiseAt(perf, levelFt), levelFt);
-      const { heldFt, up, down } = changes[i - 1];
+    const ways = lines.map((line, i) => {
+      const to = points[i + 1];
+      const { heldFt, up, down } = changes[i];
       const cruise = cruiseAt(perf, heldFt);
       const tas = tasAt(heldFt);
       const inCruise = (way) => (tas > 0 ? (way / tas) * 3600 : null);
@@ -14869,43 +14915,26 @@
           : null;
       sec = sec !== null && legSec !== null ? sec + legSec : null;
       fuel = fuel !== null && legFuel !== null ? fuel + legFuel : null;
-      legs.push({
-        to: name(i),
-        toName: full(i),
-        toPos: pos(i),
-        toInfo: info(i),
+      const way = {
         levelFt: to.levelFt || 0,
         flightLevel: !!to.flightLevel,
-        track: magnetic(line.track, from.lat, from.lon),
         nm: line.nm,
-        kt: tasAt(levels[i - 1]),
+        kt: tasAt(levels[i]),
         sec: legSec,
         fuel: legFuel,
         cruiseSec: inCruise(line.nm),
         climbSec: up.sec - (inCruise(up.nm) || 0),
-      });
-    }
-    return {
-      from: name(0),
-      fromName: full(0),
-      fromPos: pos(0),
-      fromInfo: info(0),
-      legs,
-      nm,
-      sec: legs.length > 0 ? sec : null,
-      fuel: legs.length > 0 ? fuel : null,
+      };
+      return { line, way };
+    });
+    const path = pathOf(
+      slopes,
+      changes,
+      lines.map((line) => line.nm),
+      levelSecs,
       fromFt,
-      toFt,
-      fromKnown: !!fromKnown,
-      toKnown: !!toKnown,
-      path: pathOf(
-        slopes,
-        changes,
-        lines.map((line) => line.nm),
-        levelSecs,
-        fromFt,
-      ),
-    };
+    );
+    return { ways, sec, fuel, path };
   }
 
   /**
@@ -19111,6 +19140,14 @@
    */
 
   /**
+   * The cruise flown beside the one planned at the aircraft's altitude: its
+   * true airspeed, tas, and the one planned, planTas, in knots, and the fuel
+   * flow planned, planFlow, in gallons an hour, each planned 0 without, and
+   * over, whether it burns much more than that: see Tracker.besidePlan.
+   * @typedef {{ tas: number, planTas: number, planFlow: number, over: boolean }} BesidePlan
+   */
+
+  /**
    * The way straight to the alternate on a diversion: how far it is, how
    * long, in seconds, and when the aircraft is there, null as in Ahead, the
    * heading to steer, null as in Live, the track, its line, see Line, where
@@ -19145,9 +19182,10 @@
    * see burnTo and diverts, null as in at, low of it, and to, on a diversion
    * alone, the way there, see StraightTo, trip, how the flight goes on, see
    * Line, and what the aircraft does, null where at isn't known, fis, the FIS
-   * where the aircraft flies, see FlightFis, and tanks, to change them, ""
-   * where not, see TankWatch.
-   * @typedef {{ gs: number, fob: number, flow: number, unlimited: boolean, low: LowFuel, lbsPerGallon: number, wind: Wind, along: WindAlong | null, heading: { deg: number, mag: boolean } | null, routeId: string | null, legIndex: number | null, at: (Ahead | null)[], passed: (number | null)[], alternate?: { fuel: number | null, low: LowFuel, to?: StraightTo } | null, trip?: (Line & { does: Does }) | null, metar?: NearestMETAR | null, endsAtAlternate?: boolean, fis?: AreaFis | null, tanks?: string }} Live
+   * where the aircraft flies, see FlightFis, tanks, to change them, ""
+   * where not, see TankWatch, sun, the sun where it lands, see SunWatch, and
+   * cruise, what it flies beside what is planned, see Tracker.besidePlan.
+   * @typedef {{ gs: number, fob: number, flow: number, unlimited: boolean, low: LowFuel, lbsPerGallon: number, wind: Wind, along: WindAlong | null, heading: { deg: number, mag: boolean } | null, routeId: string | null, legIndex: number | null, at: (Ahead | null)[], passed: (number | null)[], alternate?: { fuel: number | null, low: LowFuel, to?: StraightTo } | null, trip?: (Line & { does: Does }) | null, metar?: NearestMETAR | null, endsAtAlternate?: boolean, fis?: AreaFis | null, tanks?: string, sun?: SunThen | null, cruise?: BesidePlan | null }} Live
    */
 
   /**
@@ -19249,6 +19287,10 @@
       this.risen = 0;
       this.place = "";
       this.paused = false;
+      // beside is the cruise flown beside the one planned, as last told, null
+      // while it isn't: see besidePlan.
+      /** @type {BesidePlan | null} */
+      this.beside = null;
       // up and down are how much it climbs and descends, from 0 to 1, net how
       // fast it climbs on balance, in feet a minute, and sunk how much it is
       // down from the cruise, from 0 to 1: see lookAtSlopes. legFt is the
@@ -19540,6 +19582,7 @@
       if (located && !kept) {
         live.at = this.ahead(on, zulu, gs, fob, ac, leg, ends);
         live.trip = this.tripOn(on, leg, ends, onGround);
+        live.cruise = this.besidePlan(on);
       }
       /** @type {FuelLook} */
       const look = (was, gallons) =>
@@ -20325,6 +20368,31 @@
         tas: trueAirspeed(perf, plan, levelFt),
         flow: plan ? this.gallons(plan.burn, route) : 0,
       };
+    }
+
+    /**
+     * The cruise flown beside the one route plans at this altitude, once the
+     * aircraft flew level for LEVEL_S seconds, see lookAtAir, until it climbs
+     * or goes down for BESIDE_S of them: null before, or without a plan. It
+     * burns much more from OVER_PLAN of the flow planned on, until less than
+     * OVER_CLEAR of that.
+     * @param {ServerRoute} route
+     */
+    besidePlan(route) {
+      const { air, beside } = this;
+      const least = beside ? LEVEL_S - BESIDE_S : LEVEL_S;
+      const { tas, flow } = this.plannedCruise(route, this.altitude());
+      const known = !!air && this.levelFor >= least && (tas > 0 || flow > 0);
+      const over = beside && beside.over ? OVER_CLEAR : OVER_PLAN;
+      this.beside = known
+        ? {
+            tas: air.tas,
+            planTas: tas,
+            planFlow: flow,
+            over: flow > 0 && air.flow > over * flow,
+          }
+        : null;
+      return this.beside;
     }
 
     /**
@@ -22621,6 +22689,114 @@
         );
         return false;
       }
+    }
+  }
+
+  /**
+   * Asks SkyDemonConnect for something, what as the log names it, by a GET,
+   * whose answer is JSON with key: once for each thing it is asked for, and
+   * again later where it can't tell now.
+   */
+  class Asker {
+    /**
+     * @param {string} what
+     * @param {string} [key]
+     */
+    constructor(what, key = what) {
+      this.what = what;
+      this.key = key;
+      // asked: what it was asked for last, "" for nothing, retryAt from when
+      // on it is again, Infinity while it isn't, and waitMs how long it
+      // waited, longer each time, as for the facilities of a route.
+      this.asked = "";
+      this.retryAt = Infinity;
+      this.waitMs = 0;
+      // olderBy: the version of a SkyDemonConnect that doesn't know the
+      // request, null without: no more is asked of that.
+      /** @type {string | null} */
+      this.olderBy = null;
+    }
+
+    /**
+     * Asks at url for asked, where it wasn't yet or is to be again, the
+     * SkyDemonConnect of version: show gets what it answered, null without.
+     * @param {string} asked
+     * @param {string} version
+     * @param {string} url
+     * @param {(said: any) => void} show
+     */
+    ask(asked, version, url, show) {
+      const again = asked === this.asked;
+      if (this.olderBy === version || (again && Date.now() < this.retryAt)) {
+        return;
+      }
+      this.asked = asked;
+      this.retryAt = Infinity;
+      this.waitMs = again ? this.waitMs : 0;
+      askAt(url, this.key).then(({ said, why, older, lasts }) => {
+        if (older) {
+          this.olderBy = version;
+        }
+        // Not when another was asked for meanwhile.
+        if (this.asked !== asked) {
+          return;
+        }
+        if (why !== "") {
+          this.failed(why, lasts);
+        }
+        show(said);
+      });
+    }
+
+    /**
+     * Has it asked again later, but where that would tell the same, lasts.
+     * Logged as it first fails.
+     * @param {string} why
+     * @param {boolean} lasts
+     */
+    failed(why, lasts) {
+      if (this.waitMs === 0) {
+        console.log("[SkyDemonConnect] no " + this.what + ": " + why);
+      }
+      if (!lasts) {
+        this.waitMs = Math.min(
+          this.waitMs * 2 || LOOKUP_RETRY_MS,
+          LOOKUP_RETRY_MAX_MS,
+        );
+        this.retryAt = Date.now() + this.waitMs;
+      }
+    }
+  }
+
+  /**
+   * What SkyDemonConnect answers at url, JSON with key: said, null
+   * without, and then why, whether it is an older one, which doesn't know the
+   * request, and whether to ask again would tell the same, lasts. Never fails.
+   * @param {string} url
+   * @param {string} key
+   * @returns {Promise<{ said: any, why: string, older: boolean, lasts: boolean }>}
+   */
+  async function askAt(url, key) {
+    try {
+      const { resp, body, proven } = await fetchProven(url);
+      const known = proven && resp.status !== 404 && resp.status !== 405;
+      const said = known && resp.ok ? JSON.parse(body) || {} : {};
+      if (key in said) {
+        return { said, why: "", older: false, lasts: true };
+      }
+      const older = !known || resp.ok;
+      return {
+        said: null,
+        why:
+          "HTTP " +
+          resp.status +
+          (older ? ", this SkyDemonConnect tells none" : ""),
+        older,
+        // Of a route that is gone, 409, or as SkyDemon routes are off, not.
+        lasts: older || resp.status === 400,
+      };
+    } catch (e) {
+      return { said: null, why: errorText(e), older: false, lasts: false };
     }
   }
 
@@ -25703,7 +25879,7 @@
       let plan = 0;
       let legs = [];
       d.legs.legs.forEach((leg, j) => {
-        plan += leg.sec;
+        plan += leg.sec || 0;
         legs.push(leg);
         const look = j + 1 === last ? on : at[j + 1] || null;
         const parts = look && known ? timeParts(from, look, legs) : null;
@@ -25993,6 +26169,8 @@
    */
   class LevelKeeper {
     constructor() {
+      // kept counts what SkyDemonConnect took, see CruiseBefore.
+      this.kept = 0;
       // body is what is yet to be taken, null without; running: it is
       // being asked; tries how often it was, and at when it may be again,
       // in milliseconds since 1970.
@@ -26053,6 +26231,7 @@
         if (!answer.ok) {
           throw refusedError(answer, "measured");
         }
+        this.kept++;
       } catch (e) {
         console.log(
           "[SkyDemonConnect] the cruise measured wasn't kept on the PC: " +
@@ -27498,6 +27677,403 @@
       }
       this.told.set(alert.name, alert.mark);
       this.notify(alert.text, alert.mark === "bad" ? "error" : "warning");
+    }
+  }
+
+  // ---- The descent called ------------------------------------------------
+
+  // The pilot is told of the last descent from CALL_S seconds before it is to
+  // begin, but for the last CALL_LAST_S, and that it has been due for DUE_S,
+  // as many begin it a little late: none of less than CALL_FT, as in a circuit.
+  const CALL_S = 120;
+  const CALL_LAST_S = 30;
+  const DUE_S = 60;
+  const CALL_FT = 500;
+
+  /**
+   * The descent to where the trip ends, to, as the drawing of it tells it, see
+   * TripDrawing.sayNext: in how many seconds it begins, sec, 0 once it is due,
+   * and what it takes, says, "" where the elevation there isn't known.
+   * @typedef {{ to: string, sec: number, says: string }} DescentAhead
+   */
+
+  /**
+   * The descent ahead of the aircraft that flies d by live, level, see
+   * DescentAhead. Null without one of CALL_FT, past the final approach fix of
+   * approach, the one shown, or where the drawing tells no rate either: in the
+   * last mile, or steeper than mostFpm.
+   * @param {RouteDetails | null} d
+   * @param {Live | null} live
+   * @param {ApproachShown | null} approach
+   * @returns {DescentAhead | null}
+   */
+  function descentAhead(d, live, approach) {
+    const flying =
+      d && live && logsLive(live, d.route) ? flyingOf(d, live) : null;
+    const path = flying && flying.ahead;
+    if (
+      !d ||
+      !live ||
+      !flying ||
+      flying.does !== "level" ||
+      !path ||
+      path.length < 2 ||
+      !descentOf(path) ||
+      toRunway(flying, approach, live.gs, d.legs).final
+    ) {
+      return null;
+    }
+    const { from, to } = turnsOn(path).slice(-1)[0];
+    const due = from[0] < DUE_NM;
+    const finalFt = d.legs.toFt + CLEAR_FT;
+    const high = due ? flying.altFt - finalFt : from[1] - to[1];
+    const fpm = (high / (to[2] - from[2])) * 60;
+    return high < CALL_FT ||
+      to[0] < LAST_NM ||
+      (flying.known && !(fpm <= mostFpm(d.route)))
+      ? null
+      : {
+          to: flying.to,
+          sec: due ? 0 : from[2],
+          says: flying.known ? rateText(fpm) + " to " + goalText(finalFt) : "",
+        };
+  }
+
+  /**
+   * Tells the pilot, as a notification, when to begin the descent: two minutes
+   * before, and once more where it has been due for a while. Each once a
+   * flight to the same place, as ATC may hold the aircraft up there, or have
+   * it go down in steps.
+   */
+  class DescentCall {
+    /** @param {(text: string, style: string) => unknown} notify */
+    constructor(notify) {
+      this.notify = notify;
+      this.startOver(0);
+    }
+
+    /** For the flight of number flight, the app's. */
+    startOver(/** @type {number} */ flight) {
+      this.flight = flight;
+      // told is what the pilot was told of each place, by its name, and
+      // dueSince since when by the sim's time the descent is due, null before.
+      /** @type {Map<string, "soon" | "due">} */
+      this.told = new Map();
+      /** @type {number | null} */
+      this.dueSince = null;
+    }
+
+    /**
+     * Looks at the way down, each second, as descentAhead does, in the app's
+     * flight of number flight. On the ground the next flight begins.
+     * @param {RouteDetails | null} d
+     * @param {Live | null} live
+     * @param {ApproachShown | null} approach
+     * @param {number} flight
+     */
+    look(d, live, approach, flight) {
+      const does = live && live.trip ? live.trip.does : "";
+      if (flight !== this.flight || does === "starts" || does === "landed") {
+        this.startOver(flight);
+      }
+      const ahead = descentAhead(d, live, approach);
+      if (!ahead || ahead.sec > 0) {
+        this.dueSince = null;
+      }
+      if (!ahead) {
+        return;
+      }
+      const { to, sec, says } = ahead;
+      const told = this.told.get(to);
+      if (sec === 0) {
+        const now = simTime();
+        const since = this.dueSince === null ? now : this.dueSince;
+        this.dueSince = since;
+        if (told !== "due" && now - since >= DUE_S) {
+          this.tell("due", "Descend now", to, says);
+        }
+      } else if (!told && sec <= CALL_S && sec > CALL_LAST_S) {
+        const min = Math.round(sec / 60);
+        this.tell("soon", "Descend in " + min + " min", to, says);
+      }
+    }
+
+    /**
+     * @param {"soon" | "due"} what
+     * @param {string} when
+     * @param {string} to
+     * @param {string} says
+     */
+    tell(what, when, to, says) {
+      this.told.set(to, what);
+      const text = when + (says ? ": " + says + " at " : " for ") + to;
+      this.notify(text, "info");
+      keepNotes(["descent: " + text], false);
+    }
+  }
+
+  // ---- The sun at the landing --------------------------------------------
+
+  // By the formulas of internal/webplan's sun.go, as the planner has them:
+  // good to a minute or two, which efb-sun.test.js checks. SUN_RIM is how high
+  // the middle of the sun is, in degrees, as its upper limb is just at the
+  // horizon, and SUN_DEEP as the civil twilight ends: below that it is night by
+  // the rules of the air. The sunset is told up to SUN_SOON_MS before.
+  const SUN_RIM = -0.833;
+  const SUN_DEEP = -6;
+  const SUN_SOON_MS = 3600000;
+  const MINUTE_MS = 60000;
+  const DAY_MS = 86400000;
+  // Of the formulas, which count centuries from noon of the first day of 2000,
+  // so many days after 1970 began.
+  const DAYS_PER_CENTURY = 36525;
+  const EPOCH_DAYS = 10957.5;
+  // The sim counts the seconds of its clock from the year 1 on, of which 1970
+  // is so many later. UNCONFIRMED on the tablet, so the log tells what came of
+  // it: the SDK's avionics read their date of this. Before the year 1900 it is
+  // none.
+  const SIM_EPOCH_S = 62135596800;
+  const FIRST_DATE_MS = -70 * 365 * DAY_MS;
+
+  /**
+   * The sun where and when the aircraft lands: set, whether the sunset is the
+   * nearer one, else the sunrise, at when that is, the sim's UTC in seconds of
+   * the day, null where neither is, as in the polar night, min how many minutes
+   * after it the landing is, below 0 before it, night, whether that is at night
+   * by the rules of the air, and late, whether that of a flight begun earlier,
+   * not at night.
+   * @typedef {{ set: boolean, at: number | null, min: number, night: boolean, late: boolean }} SunThen
+   */
+
+  /**
+   * Where the sun is at ms, a time in milliseconds since 1970: how far north it
+   * stands, and how far west of the meridian of Greenwich, in degrees.
+   * @param {number} ms
+   * @returns {[number, number]}
+   */
+  function sunAt(ms) {
+    const sin = (/** @type {number} */ deg) => Math.sin((deg * Math.PI) / 180);
+    const cos = (/** @type {number} */ deg) => Math.cos((deg * Math.PI) / 180);
+    const days = ms / DAY_MS;
+    const c = (days - EPOCH_DAYS) / DAYS_PER_CENTURY;
+    const mean = 280.46646 + c * (36000.76983 + c * 0.0003032);
+    const anomaly = 357.52911 + c * (35999.05029 - c * 0.0001537);
+    const ellipse = 0.016708634 - c * (0.000042037 + c * 0.0000001267);
+    const center =
+      sin(anomaly) * (1.914602 - c * (0.004817 + c * 0.000014)) +
+      sin(2 * anomaly) * (0.019993 - c * 0.000101) +
+      sin(3 * anomaly) * 0.000289;
+    const node = 125.04 - 1934.136 * c;
+    const long = mean + center - 0.00569 - 0.00478 * sin(node);
+    const tilt = 23.439291 - 0.0130042 * c + 0.00256 * cos(node);
+    const half = Math.pow(Math.tan((tilt * Math.PI) / 360), 2);
+    // ahead is by how much the sun's own time is ahead of the clock's.
+    const ahead =
+      half * sin(2 * mean) -
+      2 * ellipse * sin(anomaly) +
+      4 * ellipse * half * sin(anomaly) * cos(2 * mean) -
+      ((half * half) / 2) * sin(4 * mean) -
+      1.25 * ellipse * ellipse * sin(2 * anomaly);
+    return [
+      (Math.asin(sin(tilt) * sin(long)) * 180) / Math.PI,
+      (days - Math.floor(days) - 0.5) * 360 + (ahead * 180) / Math.PI,
+    ];
+  }
+
+  /**
+   * Whether the middle of the sun is deg degrees high at a place, or higher.
+   * @param {number} deg
+   * @param {{ lat: number, lon: number }} place
+   * @param {number} ms
+   */
+  function isSunAbove(deg, { lat, lon }, ms) {
+    const rad = Math.PI / 180;
+    const [north, west] = sunAt(ms);
+    const high =
+      Math.sin(lat * rad) * Math.sin(north * rad) +
+      Math.cos(lat * rad) *
+        Math.cos(north * rad) *
+        Math.cos((west + lon) * rad);
+    return high >= Math.sin(deg * rad);
+  }
+
+  /**
+   * When the sun sets or rises at place between light and dark, a time it is
+   * up and one it isn't, to the minute.
+   * @param {{ lat: number, lon: number }} place
+   * @param {number} light
+   * @param {number} dark
+   */
+  function sunTurns(place, light, dark) {
+    while (Math.abs(dark - light) > 1000) {
+      const middle = (light + dark) / 2;
+      if (isSunAbove(SUN_RIM, place, middle)) {
+        light = middle;
+      } else {
+        dark = middle;
+      }
+    }
+    return Math.round(light / MINUTE_MS) * MINUTE_MS;
+  }
+
+  /**
+   * The sun at place as the aircraft lands there at ms: null by day, unless it
+   * sets within SUN_SOON_MS.
+   * @param {{ lat: number, lon: number }} place
+   * @param {number} ms
+   * @returns {SunThen | null}
+   */
+  function sunThen(place, ms) {
+    const isLight = (/** @type {number} */ at) =>
+      isSunAbove(SUN_RIM, place, at);
+    /** @type {{ set: boolean, ms: number }[]} */
+    const turns = [];
+    if (isLight(ms)) {
+      if (isLight(ms + SUN_SOON_MS)) {
+        return null;
+      }
+      turns.push({ set: true, ms: sunTurns(place, ms, ms + SUN_SOON_MS) });
+    } else {
+      // The noon before, by the sun, and the one after.
+      const west = sunAt(ms)[1] + place.lon;
+      const noon = ms - ((((west % 360) + 360) % 360) / 360) * DAY_MS;
+      for (const set of [true, false]) {
+        const light = set ? noon : noon + DAY_MS;
+        if (isLight(light)) {
+          turns.push({ set, ms: sunTurns(place, light, ms) });
+        }
+      }
+    }
+    const off = (/** @type {{ ms: number }} */ turn) => Math.abs(turn.ms - ms);
+    const near = turns.sort((a, b) => off(a) - off(b))[0];
+    const night = !isSunAbove(SUN_DEEP, place, ms);
+    return near
+      ? {
+          set: near.set,
+          at: timeOfDay(near.ms / 1000),
+          // As the page shows both times, which is without their seconds.
+          min: Math.floor(ms / MINUTE_MS) - near.ms / MINUTE_MS,
+          night,
+          late: night,
+        }
+      : { set: true, at: null, min: 0, night, late: night };
+  }
+
+  /**
+   * The sim's clock in milliseconds since 1970: zulu, its UTC in seconds of the
+   * day, which the page shows all times by, on the day it has. Null where the
+   * sim tells no day.
+   * @param {number} zulu
+   * @returns {number | null}
+   */
+  function simClock(zulu) {
+    const told =
+      (Number(SimVar.GetSimVarValue("E:ABSOLUTE TIME", "seconds")) -
+        SIM_EPOCH_S) *
+      1000;
+    if (!(told > FIRST_DATE_MS && told < Infinity)) {
+      return null;
+    }
+    const days = Math.round((told - zulu * 1000) / DAY_MS);
+    return days * DAY_MS + zulu * 1000;
+  }
+
+  /**
+   * Tells of the sun where and when the aircraft lands, see SunThen, and the
+   * log on the PC once a flight by which date.
+   */
+  class SunWatch {
+    constructor() {
+      // noted is the flight the log was told of last, and dark whether that
+      // began at night, where a landing at night is no surprise.
+      this.noted = -1;
+      this.dark = false;
+    }
+
+    /**
+     * The sun at the end of d, by live, or at its alternate on a diversion, in
+     * the app's flight of number flight, zulu the sim's UTC: null where the time
+     * there or the date isn't known, after the landing, and by day.
+     * @param {RouteDetails | null} d
+     * @param {Live} live
+     * @param {number} zulu
+     * @param {number} flight
+     * @returns {SunThen | null}
+     */
+    look(d, live, zulu, flight) {
+      const { trip } = live;
+      if (!d || !logsLive(live, d.route) || !trip || trip.does === "landed") {
+        return null;
+      }
+      const { points } = d.route;
+      const last = points.length - 1;
+      const to = live.alternate ? live.alternate.to : undefined;
+      const place = to ? alternatePoint(d.route) : points[last];
+      const there = to || live.at[last];
+      if (!place || !there || there.ete === null) {
+        return null;
+      }
+      const now = simClock(zulu);
+      const lands = now === null ? NaN : now + there.ete * 1000;
+      const sun = now === null ? null : sunThen(place, lands);
+      if (this.noted !== flight) {
+        this.noted = flight;
+        this.dark = now !== null && !isSunAbove(SUN_DEEP, points[0], now);
+        const says = sun ? sunParts(sun).join(", ") : "by day";
+        const text =
+          now === null
+            ? "MSFS tells no date"
+            : new Date(lands).toISOString().slice(0, 16) + "Z: " + says;
+        keepNotes(["the sun at the landing: " + text], false);
+      }
+      return sun && Object.assign(sun, { late: sun.night && !this.dark });
+    }
+  }
+
+  /** What the page says of sun, in parts, below where the aircraft lands. */
+  function sunParts(/** @type {SunThen} */ { set, at, min, night }) {
+    if (at === null) {
+      return ["Polar night"];
+    }
+    const off = timeText(Math.abs(min) * 60);
+    return [
+      (set ? "Sunset " : "Sunrise ") + zuluText(at),
+      (min === 0
+        ? "lands right then"
+        : "lands " + off + (min < 0 ? " before" : " after")) +
+        (night ? ", at night" : ""),
+    ];
+  }
+
+  /**
+   * sun as the HTML of a line of the page, in amber where a VFR flight begun
+   * before the night lands in it.
+   * @param {SunThen | null | undefined} sun
+   * @param {ServerRoute} route
+   */
+  function sunHtml(sun, route) {
+    return sun
+      ? '<div class="sdc-alternate' +
+          (sun.late && route.vfr ? " sdc-warn" : "") +
+          '">' +
+          listHtml(sunParts(sun)) +
+          "</div>"
+      : "";
+  }
+
+  /**
+   * What looks at the flight each second, see Sender.tick: the FIS where the
+   * aircraft flies, when to change tanks, whether the fuel runs low, when to
+   * begin the descent, and the sun at the landing.
+   */
+  class FlightWatch {
+    /** @param {(text: string, style: string) => unknown} notify */
+    constructor(notify) {
+      this.fis = new FlightFis();
+      this.tanks = new TankWatch(notify);
+      this.fuel = new FuelAlerts(notify);
+      this.descent = new DescentCall(notify);
+      this.sun = new SunWatch();
     }
   }
 
@@ -32837,6 +33413,9 @@
       // balances asks for its balance as planned.
       this.balances = new BalanceAsker();
       this.balance = this.balances.balance;
+      // cruises asks for the cruise measured in flights before.
+      this.cruises = new CruiseBefore();
+      this.cruiseKept = this.cruises.cruise;
       // loader loads the fuel and payload, and says how it went in
       // loadStatus, its mark in loadMark, and what the aircraft weighs then
       // in mass. What the aircraft holds once a load ended is the cockpit
@@ -32886,13 +33465,9 @@
       // its answers say it wants them, see pollOnce, and keeps the
       // nearest for the Flight page, see tick.
       this.weather = new SimWeather(() => this.facLoader);
-      // flightFis is the FIS where the aircraft flies, for the page Flight.
-      this.flightFis = new FlightFis();
-      // tanks tells when to change tanks in flight.
-      this.tanks = new TankWatch((text, style) => this.notify(text, style));
-      // fuelAlerts tells once that the fuel runs low, see tick, and radios is
+      // watch looks at the flight for the page Flight, see tick, and radios is
       // what the aircraft's radios have, null without a flight.
-      this.fuelAlerts = new FuelAlerts((...said) => this.notify(...said));
+      this.watch = new FlightWatch((...said) => this.notify(...said));
       /** @type {Subject<Radios | null>} */
       this.radios = emptySubject();
       // connectVersion is SkyDemonConnect's version, as its answer read
@@ -33437,23 +34012,29 @@
             if (metar) {
               metar.warns = metarWarnings(this.fieldLooks, d, metar);
             }
-            t.live.fis = this.flightFis.here(
+            t.live.fis = this.watch.fis.here(
               planePosition(),
               SimVar.GetSimVarValue("PLANE ALTITUDE", "feet"),
               !onGround(),
               this.flight,
             );
-            t.live.tanks = this.tanks.look(
+            t.live.tanks = this.watch.tanks.look(
               this.tracker,
               this.flight,
               d ? shownUnit(d.route) : "L",
               t.live.lbsPerGallon,
             );
+            t.live.sun = this.watch.sun.look(
+              t.log || d,
+              t.live,
+              SimVar.GetSimVarValue("E:ZULU TIME", "seconds"),
+              this.flight,
+            );
           }
           this.log.set(t.log);
           this.live.set(t.live);
           if (t.times.landing === null) {
-            this.fuelAlerts.look(fuelAlert(t.log || d, t.live), this.flight);
+            this.watch.fuel.look(fuelAlert(t.log || d, t.live), this.flight);
           }
           const radios = radiosNow();
           if (JSON.stringify(radios) !== JSON.stringify(this.radios.get())) {
@@ -33488,6 +34069,12 @@
           this.taxiing.look();
           this.lookAtFields(d, t.live, heard.approach);
           this.lookAtApproach(heard.approach);
+          this.watch.descent.look(
+            t.log || d,
+            t.live,
+            this.approach.get(),
+            this.flight,
+          );
         }
       } catch (e) {
         console.error("[SkyDemonConnect] live log: " + errorText(e));
@@ -36681,7 +37268,7 @@
         if (route && onGround()) {
           this.refreshPlan(true);
         }
-        this.askBalance();
+        this.askBeside();
         return;
       }
       this.shown = key;
@@ -36712,7 +37299,7 @@
               legs: legsOf(route, facs, idents),
               plan: safeLoadPlan(route),
             });
-            this.askBalance();
+            this.askBeside();
             this.showCanLoad();
             this.refreshPage();
             if (failed) {
@@ -36729,9 +37316,17 @@
         });
     }
 
-    /** Asks for the balance of the route shown, see BalanceAsker.follow. */
-    askBalance() {
-      this.balances.follow(this.details.get(), this.connectVersion.get());
+    /**
+     * Asks for the balance of the route shown, see BalanceAsker.follow, and for
+     * the cruise measured of its aircraft, see CruiseBefore.follow.
+     */
+    askBeside() {
+      const d = this.details.get();
+      const version = this.connectVersion.get();
+      this.balances.follow(d, version);
+      if (d) {
+        this.cruises.follow(version, this.measured.keeper.kept);
+      }
     }
 
     /**
@@ -39900,10 +40495,13 @@
    * The aircraft's performance planned with, as lines of HTML, with what
    * SkyDemon lacks for a climb or a descent to count, see slopeLacks, and,
    * where the page has the trip drawn, what that leaves out: "" without.
+   * measured is the line of the cruise measured, below the one planned, see
+   * measuredHtml.
    * @param {ServerRoute} route
    * @param {boolean} [drawn]
+   * @param {string} [measured]
    */
-  function profileHtml(route, drawn = false) {
+  function profileHtml(route, drawn = false, measured = "") {
     const p = route.performance;
     if (!p) {
       return "";
@@ -39928,6 +40526,9 @@
             ? " at " + levelText(level.feet, level.flightLevel)
             : ""),
       );
+    }
+    if (measured) {
+      lines.push(measured);
     }
     if (p.climbFpm > 0) {
       lines.push(
@@ -42081,8 +42682,9 @@
   // A point's name longer than this isn't told, e.g. a position.
   const TRIP_NAME_MAX = 9;
   // An aircraft going down this close to where its descent is to begin has
-  // begun it.
+  // begun it, and one that is to begin within DUE_NM is due.
   const BEGUN_NM = 1;
+  const DUE_NM = 0.05;
   // A descent of less feet than this one is none, as on the planner's page.
   // No rate of it is told closer to its end than this, nor one above
   // MOST_FPM, or MOST_SHARE of the rate planned.
@@ -42394,6 +42996,7 @@
      * @param {Trip | null} was
      */
     constructor(d, steps, flying, room, was) {
+      this.route = d.route;
       this.legs = d.legs;
       this.flying = flying;
       this.room = room;
@@ -42431,13 +43034,8 @@
           to: start + step.to,
         }),
       );
-      const { performance: perf } = d.route;
-      const slopes = slopesOf(perf);
+      const slopes = slopesOf(d.route.performance);
       this.ceilingFt = slopes ? slopes.topFt : Infinity;
-      this.mostFpm = Math.max(
-        MOST_FPM,
-        MOST_SHARE * (perf ? perf.descentFpm : 0),
-      );
       if (flying && left !== null) {
         const { levelFt: ft, flightLevel } = flying;
         this.steps = steps
@@ -43167,7 +43765,7 @@
       // early, or flies steeper than counted.
       const isDue = (/** @type {Turning} */ turn) =>
         turn.from[0] - here <
-        (does === "down" && falls(turn) ? BEGUN_NM : 0.05);
+        (does === "down" && falls(turn) ? BEGUN_NM : DUE_NM);
       const change = turns.find(
         ({ to }) => Math.abs(to[1] - ft) > LEVEL_APART_FT,
       );
@@ -43247,13 +43845,13 @@
       if (
         nm - this.here < LAST_NM ||
         does === "climbs" ||
-        (known ? fpm > this.mostFpm : does === "down")
+        (known ? fpm > mostFpm(this.route) : does === "down")
       ) {
         return;
       }
-      const goal = levelText(Math.round((altFt - high) / 100) * 100, false);
+      const goal = goalText(altFt - high);
       const says = quiet(does === "down" ? "Needs " : "Descend now: ");
-      const rate = bright(thousands(Math.round(fpm / 10) * 10) + " ft/min");
+      const rate = bright(rateText(fpm));
       const ways = known
         ? [
             [says, rate, quiet(" to " + goal + " at " + to)],
@@ -43281,7 +43879,7 @@
       }
       const slope = Math.tan((Number(path) * Math.PI) / 180);
       const fpm = ((kt * FT_PER_NM) / 60) * slope;
-      const rate = thousands(Math.round(fpm / 10) * 10) + " ft/min";
+      const rate = rateText(fpm);
       const words = [quiet(path + "° takes "), bright(rate)];
       this.flag([this.here, ft, 0], [words], {
         size: this.size * 1.12,
@@ -43334,6 +43932,19 @@
    * altitude after it is another.
    * @typedef {{ nm: number, name: string, ft: number, change: boolean }} TripPoint
    */
+
+  /** The steepest descent the page tells a rate of for route, in ft/min. */
+  function mostFpm(/** @type {ServerRoute} */ { performance: perf }) {
+    return Math.max(MOST_FPM, MOST_SHARE * (perf ? perf.descentFpm : 0));
+  }
+
+  /** A rate of descent in words, and the altitude one ends at. */
+  function rateText(/** @type {number} */ fpm) {
+    return thousands(Math.round(fpm / 10) * 10) + " ft/min";
+  }
+  function goalText(/** @type {number} */ ft) {
+    return levelText(Math.round(ft / 100) * 100, false);
+  }
 
   /** Words that matter less, and those that matter. */
   function quiet(/** @type {string} */ text) {
@@ -44423,20 +45034,11 @@
    * answered is in balance.
    * Without an answer there is none, and it is asked again.
    */
-  class BalanceAsker {
+  class BalanceAsker extends Asker {
     constructor() {
+      super("balance");
       /** @type {Subject<RouteBalance | null>} */
       this.balance = emptySubject();
-      // asked: what it was asked for last, "" for nothing, retryAt from when
-      // on it is again, Infinity while it isn't, and waitMs how long it
-      // waited, longer each time, as for the facilities of a route.
-      this.asked = "";
-      this.retryAt = Infinity;
-      this.waitMs = 0;
-      // olderBy: the version of a SkyDemonConnect that doesn't know the
-      // request, null without: no more is asked of that.
-      /** @type {string | null} */
-      this.olderBy = null;
     }
 
     /**
@@ -44447,41 +45049,22 @@
      * @param {string} version
      */
     follow(d, version) {
-      if (
-        !d ||
-        (d.route.loads || []).length === 0 ||
-        this.olderBy === version
-      ) {
+      if (!d || (d.route.loads || []).length === 0) {
         return;
       }
       const { id, savedAt, aircraftKey } = d.route;
       const { fromFt, toFt } = d.legs;
       const asked = JSON.stringify([id, savedAt, aircraftKey, fromFt, toFt]);
-      const again = asked === this.asked;
-      if (again && Date.now() < this.retryAt) {
-        return;
-      }
-      this.asked = asked;
-      this.retryAt = Infinity;
-      this.waitMs = again ? this.waitMs : 0;
       const ends = { [FROM_PARAM]: fromFt, [TO_PARAM]: toFt };
       const query = Object.keys(ends).map(
         (name) => "&" + name + "=" + Math.round(ends[name]),
       );
       const url =
         BALANCE_URL + "?" + ROUTE_PARAM + "=" + queryValue(id) + query.join("");
-      askBalance(url).then(({ answer, why, older, lasts }) => {
-        if (older) {
-          this.olderBy = version;
-        }
-        // Not when another was asked for meanwhile.
-        if (this.asked !== asked) {
-          return;
-        }
-        if (why !== "") {
-          this.failed(why, lasts);
-        }
-        this.show(answer && { id, answer });
+      this.ask(asked, version, url, (said) => {
+        const { balance = null, missing } = said || {};
+        const answer = { balance, missing: textOf(missing) };
+        this.show(said && { id, answer });
       });
     }
 
@@ -44493,66 +45076,12 @@
     }
 
     /**
-     * Has it asked again later, but where that would tell the same, lasts.
-     * Logged as it first fails.
-     * @param {string} why
-     * @param {boolean} lasts
-     */
-    failed(why, lasts) {
-      if (this.waitMs === 0) {
-        console.log("[SkyDemonConnect] no balance: " + why);
-      }
-      if (!lasts) {
-        this.waitMs = Math.min(
-          this.waitMs * 2 || LOOKUP_RETRY_MS,
-          LOOKUP_RETRY_MAX_MS,
-        );
-        this.retryAt = Date.now() + this.waitMs;
-      }
-    }
-
-    /**
      * What there is to say of route's balance before the takeoff, see
      * balanceWarning.
      * @param {ServerRoute} route
      */
     warning(route) {
       return balanceWarning(balanceFor(this.balance.get(), route));
-    }
-  }
-
-  /**
-   * What SkyDemonConnect answers at url, see BALANCE_URL: answer, null
-   * without, and then why, whether it is an older one, which doesn't know the
-   * request, and whether to ask again would tell the same, lasts. Never fails.
-   * @param {string} url
-   * @returns {Promise<{ answer: BalanceAnswer | null, why: string, older: boolean, lasts: boolean }>}
-   */
-  async function askBalance(url) {
-    try {
-      const { resp, body, proven } = await fetchProven(url);
-      const known = proven && resp.status !== 404 && resp.status !== 405;
-      const said = known && resp.ok ? JSON.parse(body) || {} : {};
-      if ("balance" in said) {
-        const answer = {
-          balance: said.balance || null,
-          missing: textOf(said.missing),
-        };
-        return { answer, why: "", older: false, lasts: true };
-      }
-      const older = !known || resp.ok;
-      return {
-        answer: null,
-        why:
-          "HTTP " +
-          resp.status +
-          (older ? ", this SkyDemonConnect tells none" : ""),
-        older,
-        // Of a route that is gone, 409, or as SkyDemon routes are off, not.
-        lasts: older || resp.status === 400,
-      };
-    } catch (e) {
-      return { answer: null, why: errorText(e), older: false, lasts: false };
     }
   }
 
@@ -45014,6 +45543,194 @@
         named,
       );
     }
+  }
+
+  // ---- The cruise of the flights before ----------------------------------
+
+  // A cruise measured counts for a route planned at most CRUISE_NEAR_FT above
+  // or below it, and not where its speed or its fuel flow is more than
+  // CRUISE_LIKE times the one planned, or as much less: that is a route of
+  // another aircraft than the one in the sim.
+  const CRUISE_NEAR_FT = 2000;
+  const CRUISE_LIKE = 1.5;
+
+  /**
+   * What was measured of the aircraft in the sim in flights before: its
+   * levels, and the fuel's weight, by which its fuel flow is in kg.
+   * @typedef {{ levels: MeasuredLevel[], lbsPerGallon: number }} CruiseKept
+   */
+
+  /**
+   * The cruise measured near the one route is planned at: altFt where, its
+   * true airspeed, tas, and its fuel flow, burn, each beside what the profile
+   * has there, planTas and planBurn, the burns in the route's fuel unit an
+   * hour.
+   * @typedef {{ altFt: number, tas: number, burn: number, planTas: number, planBurn: number }} CruiseMeasured
+   */
+
+  /**
+   * Asks SkyDemonConnect for the cruise it kept of the aircraft in the sim,
+   * see LevelKeeper: once for each aircraft, and again once one of this flight
+   * is kept. What it answered is in cruise.
+   */
+  class CruiseBefore extends Asker {
+    constructor() {
+      super("cruise measured before", "levels");
+      /** @type {Subject<CruiseKept | null>} */
+      this.cruise = emptySubject();
+      // of is the title of the aircraft the cruise is of.
+      this.of = "";
+    }
+
+    /**
+     * Asks for the cruise of the aircraft in the sim where it wasn't yet, of
+     * the SkyDemonConnect of version, kept the number of those it took since
+     * the app started. Another aircraft's goes at once.
+     * @param {string} version
+     * @param {number} kept
+     */
+    follow(version, kept) {
+      const title = sentText("TITLE");
+      if (title !== this.of) {
+        this.of = title;
+        this.show(null);
+      }
+      if (title === "") {
+        return;
+      }
+      const url = MEASURED_URL + "?" + TITLE_PARAM + "=" + queryValue(title);
+      this.ask(title + " " + kept, version, url, (said) => {
+        // One that can't be told now leaves the one from before.
+        if (said) {
+          this.show(said.levels);
+        }
+      });
+    }
+
+    /** Has levels shown, null or empty for none, unless they are. */
+    show(/** @type {MeasuredLevel[] | null} */ levels) {
+      const lbsPerGallon = Number(
+        SimVar.GetSimVarValue("FUEL WEIGHT PER GALLON", "pounds"),
+      );
+      const kept =
+        levels && levels.length > 0 ? { levels, lbsPerGallon } : null;
+      if (JSON.stringify(kept) !== JSON.stringify(this.cruise.get())) {
+        this.cruise.set(kept);
+      }
+    }
+  }
+
+  /**
+   * The cruise of kept nearest to the one route is planned at, null without
+   * one near it, a cruise profile, or where it is another aircraft's.
+   * @param {ServerRoute} route
+   * @param {CruiseKept | null} kept
+   * @returns {CruiseMeasured | null}
+   */
+  function cruiseMeasured(route, kept) {
+    const perf = route.performance;
+    const { feet } = plannedLevel(route);
+    const off = (/** @type {MeasuredLevel} */ l) => Math.abs(l.altFt - feet);
+    const near = (kept ? kept.levels : [])
+      .slice()
+      .sort((a, b) => off(a) - off(b))[0];
+    if (!perf || !kept || !near || off(near) > CRUISE_NEAR_FT) {
+      return null;
+    }
+    const planned = cruiseAt(perf, near.altFt);
+    const planTas = trueAirspeed(perf, planned, near.altFt);
+    const planBurn = planned ? planned.burn : 0;
+    const unit = route.fuelUnit === "kg" ? "kg" : "L";
+    const burn = fuelIn(near.gph, unit, kept.lbsPerGallon);
+    const like = (/** @type {number} */ a, /** @type {number} */ b) =>
+      a > 0 && b > 0 && a / b <= CRUISE_LIKE && b / a <= CRUISE_LIKE;
+    return like(near.kt, planTas) && like(burn, planBurn)
+      ? { altFt: near.altFt, tas: near.kt, burn, planTas, planBurn }
+      : null;
+  }
+
+  /**
+   * d as it would go with the cruise measured: its profile is faster or slower,
+   * and burns more or less, as much as there, at every level, its climb and its
+   * descent as they are. Without the sim, which a window on the PC lacks.
+   * @param {RouteDetails} d
+   * @param {CruiseMeasured} measured
+   * @returns {RouteDetails}
+   */
+  function withMeasured(d, measured) {
+    const fast = measured.tas / measured.planTas;
+    const thirst = measured.burn / measured.planBurn;
+    const perf = /** @type {ServerPerformance} */ (d.route.performance);
+    const entries = (perf.entries || []).map((e) =>
+      Object.assign({}, e, { kt: e.kt * fast, burn: e.burn * thirst }),
+    );
+    const performance = Object.assign({}, perf, { entries });
+    const route = Object.assign({}, d.route, { performance });
+    const { ways, sec, fuel, path } = legWaysOf(
+      route,
+      d.legs.fromFt,
+      d.legs.toFt,
+    );
+    const legs = d.legs.legs.map((leg, i) =>
+      Object.assign({}, leg, ways[i].way),
+    );
+    return Object.assign({}, d, {
+      route,
+      legs: Object.assign({}, d.legs, { legs, sec, fuel, path }),
+    });
+  }
+
+  /**
+   * What the page says of too little fuel at the landing of d with the cruise
+   * measured, where the plan has enough or more: "" where not.
+   * @param {RouteDetails} d
+   * @param {CruiseMeasured | null} measured
+   */
+  function measuredLow(d, measured) {
+    const last = d.legs.legs.length;
+    /** @type {(d: RouteDetails) => LowFuel} */
+    const lowOf = (d) => {
+      const left = plannedLeft(d)[last];
+      return left !== null ? lowFuel(left, d.route, 0, true) : "";
+    };
+    if (!measured || last === 0) {
+      return "";
+    }
+    const low = lowOf(withMeasured(d, measured));
+    if (LOW_FUEL.indexOf(low) <= LOW_FUEL.indexOf(lowOf(d))) {
+      return "";
+    }
+    const text = lowFuelText(low, d.route, d.legs.legs[last - 1].to);
+    return "With the cruise measured: " + text[0].toLowerCase() + text.slice(1);
+  }
+
+  /**
+   * The cruise measured beside the one planned, as the HTML of a line below
+   * that on the page Plan, in amber where the fuel gets too low by it: "" for
+   * none.
+   * @param {CruiseMeasured | null} measured
+   * @param {ServerRoute} route
+   * @param {boolean} low
+   */
+  function measuredHtml(measured, route, low) {
+    if (!measured) {
+      return "";
+    }
+    const { altFt, tas, burn, planTas, planBurn } = measured;
+    const text =
+      "Measured " +
+      Math.round(tas) +
+      " kt TAS · " +
+      shownAmountText(burn, route) +
+      " " +
+      fuelUnitText(shownUnit(route)) +
+      "/h at " +
+      thousands(altFt) +
+      " ft; planned " +
+      Math.round(planTas) +
+      " · " +
+      shownAmountText(planBurn, route);
+    return low ? '<span class="sdc-warn">' + text + "</span>" : text;
   }
 
   // The page's style, made of src/efb/style.css.
@@ -46063,10 +46780,12 @@
    * The route's fuel, payload and takeoff weight, see takeoffMass, with how
    * far that is from its maximum, and the fuel left at landing, with how long
    * it lasts at the cruise burn, as HTML, those it has, and what is too much or
-   * too little of them: "" without any.
+   * too little of them, also with the cruise measured, see measuredLow: ""
+   * without any.
    * @param {RouteDetails | null} d
+   * @param {string} [measured]
    */
-  function fuelHeadHtml(d) {
+  function fuelHeadHtml(d, measured = "") {
     const r = d && d.route;
     const loads = (r && r.loads) || [];
     if (!d || !r || loads.length === 0) {
@@ -46124,7 +46843,9 @@
         ),
         note: lasts !== null ? timeText(lasts) + " in cruise" : "",
       });
-      alert = lowFuelHtml(low, r, legs[legs.length - 1].to);
+      alert =
+        lowFuelHtml(low, r, legs[legs.length - 1].to) +
+        (measured && alertHtml("sdc-warn", escapeHtml(measured)));
     }
     return figuresHtml(figures) + alert;
   }
@@ -46519,10 +47240,11 @@
    * before the takeoff, the leg's track, and end, the destination in the same
    * columns: how far, how long, when, and the fuel left there, with how much
    * more or less that is than SkyDemon planned, as the next point without its
-   * distance and time again; below it the alternate, see alternateHtml, until
-   * the landing. The status line says where that is too little, see fuelAlert. On
-   * a diversion end is the alternate first, and the destination, without its
-   * plan, the small line below it. Null while live follows no leg of d's.
+   * distance and time again; below it the sun there, see sunHtml, and the
+   * alternate, see alternateHtml, until the landing. The status line says where
+   * the fuel is too little, see fuelAlert. On a diversion end is the alternate
+   * first, and the destination, without its plan, the small line below it. Null
+   * while live follows no leg of d's.
    * @param {RouteDetails | null} d
    * @param {Live | null} live
    */
@@ -46610,6 +47332,7 @@
           diverted.eta !== null ? [zuluText(diverted.eta)] : [],
           there !== null ? leftText(there, d.route, low) : "",
         ) +
+        sunHtml(live.sun, d.route) +
         '<div class="sdc-alternate">' +
         listHtml(small) +
         "</div>";
@@ -46625,6 +47348,7 @@
                 (plan !== null ? moreHtml(fuel, plan, live.low) : "")
             : "",
         ) +
+        sunHtml(live.sun, d.route) +
         // On a last leg below 30 kt, the alternate alone.
         (alternate && live.alternate
           ? alternateHtml(alternate, there, d.route, live.alternate.low)
@@ -46800,7 +47524,10 @@
    * wind, the fuel on board and its flow, in unit, the one the route
    * shows fuel in, see shownUnit, with the gallons, see gallonsNote, and
    * that MSFS's unlimited fuel is on, see Tracker.unlimited: none before
-   * its engines run. low colours the fuel, as it is too little where it goes.
+   * its engines run. In cruise it has the true airspeed and the flow beside
+   * those planned, see Tracker.besidePlan, in the unit above them, the flow in
+   * amber where it is much more. low colours the fuel, as it is too little
+   * where it goes.
    * @param {Live | null} live
    * @param {string} unit
    * @param {LowFuel} [low]
@@ -46820,6 +47547,11 @@
     });
     /** @type {Figure[]} */
     const figures = [{ label: "GS", value: Math.round(live.gs) + " kt" }];
+    const { cruise } = live;
+    if (cruise && cruise.planTas > 0) {
+      const [tas, plan] = [cruise.tas, cruise.planTas].map(Math.round);
+      figures[0].note = listHtml(["TAS " + tas, "plan " + plan]);
+    }
     const wind = live.wind;
     if (wind && Number.isFinite(wind.kt) && Number.isFinite(wind.dir)) {
       const dir = Math.round((wind.dir + 360) % 360) || 360;
@@ -46838,7 +47570,16 @@
     }
     figures.push(Object.assign({ label: "Fuel" }, fob));
     if (live.flow > 0) {
-      figures.push(Object.assign({ label: "Flow" }, fuel(live.flow, "/h")));
+      const flow = fuel(live.flow, "/h");
+      if (cruise && cruise.planFlow > 0) {
+        const planned = fuelIn(cruise.planFlow, unit, live.lbsPerGallon);
+        const parts = ["plan " + tenthText(planned)];
+        flow.note = listHtml(parts.concat(flow.note || []));
+        if (cruise.over) {
+          flow.value = '<span class="sdc-warn">' + flow.value + "</span>";
+        }
+      }
+      figures.push(Object.assign({ label: "Flow" }, flow));
     }
     return figures;
   }
@@ -48554,7 +49295,6 @@
       const fuel = () => this.showFuel();
       const plan = () => this.showPlan();
       const tool = () => this.showTools();
-      const times = () => this.showTimes();
       const all = (subjects, show) =>
         this.subs.push(...subjects.map((s) => s.sub(show)));
       all([sender.page], () => this.showPage());
@@ -48588,6 +49328,7 @@
         setup,
       );
       all([sender.details, sender.noRoute, sender.procedures], route);
+      all([sender.cruiseKept], route);
       all([sender.fields, sender.details], () => this.showFields());
       all(
         [
@@ -48615,7 +49356,7 @@
         ],
         () => this.showLive(),
       );
-      all([sender.times, sender.flown], times);
+      all([sender.times, sender.flown], () => this.showTimes());
       all(
         [
           sender.canFile,
@@ -49435,6 +50176,16 @@
       return balanceFor(this.sender.balance.get(), d && d.route);
     }
 
+    /**
+     * The cruise measured near the one of the route the page shows, null
+     * without, and what its fuel is too low for by it, see measuredLow.
+     */
+    measuredShown() {
+      const d = this.routeShown();
+      const cruise = d && cruiseMeasured(d.route, this.sender.cruiseKept.get());
+      return { cruise, low: d ? measuredLow(d, cruise) : "" };
+    }
+
     /** The tone of the balance of the route the page shows, "" without. */
     balanceTone() {
       const answer = this.balanceShown();
@@ -49717,7 +50468,14 @@
             ? '<div class="sdc-title">' + escapeHtml(name) + "</div>"
             : "No route yet",
       );
-      const profile = d ? profileHtml(d.route, !!trip) : "";
+      const { cruise, low } = this.measuredShown();
+      const profile = d
+        ? profileHtml(
+            d.route,
+            !!trip,
+            measuredHtml(cruise, d.route, low !== ""),
+          )
+        : "";
       const about = d
         ? aboutHtml(
             d,
@@ -49771,7 +50529,10 @@
           ? ""
           : alertHtml("sdc-warn", escapeHtml(differ)),
       );
-      this.part("fuelHead", d ? fuelHeadHtml(d) : own);
+      this.part(
+        "fuelHead",
+        d ? fuelHeadHtml(d, this.measuredShown().low) : own,
+      );
       this.html("fuelLoads", more);
       this.fold(
         "fuel",

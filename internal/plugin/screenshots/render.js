@@ -404,6 +404,7 @@ async function checkValues(open) {
               fob: 288.8,
               flow: 88.8,
               lbsPerGallon: 6,
+              cruise: { tas: 288, planTas: 288, planFlow: 88.8, over: true },
             },
             unit,
           ),

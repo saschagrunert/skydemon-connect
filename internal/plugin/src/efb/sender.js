@@ -123,6 +123,9 @@
       // balances asks for its balance as planned.
       this.balances = new BalanceAsker();
       this.balance = this.balances.balance;
+      // cruises asks for the cruise measured in flights before.
+      this.cruises = new CruiseBefore();
+      this.cruiseKept = this.cruises.cruise;
       // loader loads the fuel and payload, and says how it went in
       // loadStatus, its mark in loadMark, and what the aircraft weighs then
       // in mass. What the aircraft holds once a load ended is the cockpit
@@ -172,13 +175,9 @@
       // its answers say it wants them, see pollOnce, and keeps the
       // nearest for the Flight page, see tick.
       this.weather = new SimWeather(() => this.facLoader);
-      // flightFis is the FIS where the aircraft flies, for the page Flight.
-      this.flightFis = new FlightFis();
-      // tanks tells when to change tanks in flight.
-      this.tanks = new TankWatch((text, style) => this.notify(text, style));
-      // fuelAlerts tells once that the fuel runs low, see tick, and radios is
+      // watch looks at the flight for the page Flight, see tick, and radios is
       // what the aircraft's radios have, null without a flight.
-      this.fuelAlerts = new FuelAlerts((...said) => this.notify(...said));
+      this.watch = new FlightWatch((...said) => this.notify(...said));
       /** @type {Subject<Radios | null>} */
       this.radios = emptySubject();
       // connectVersion is SkyDemonConnect's version, as its answer read
@@ -723,23 +722,29 @@
             if (metar) {
               metar.warns = metarWarnings(this.fieldLooks, d, metar);
             }
-            t.live.fis = this.flightFis.here(
+            t.live.fis = this.watch.fis.here(
               planePosition(),
               SimVar.GetSimVarValue("PLANE ALTITUDE", "feet"),
               !onGround(),
               this.flight,
             );
-            t.live.tanks = this.tanks.look(
+            t.live.tanks = this.watch.tanks.look(
               this.tracker,
               this.flight,
               d ? shownUnit(d.route) : "L",
               t.live.lbsPerGallon,
             );
+            t.live.sun = this.watch.sun.look(
+              t.log || d,
+              t.live,
+              SimVar.GetSimVarValue("E:ZULU TIME", "seconds"),
+              this.flight,
+            );
           }
           this.log.set(t.log);
           this.live.set(t.live);
           if (t.times.landing === null) {
-            this.fuelAlerts.look(fuelAlert(t.log || d, t.live), this.flight);
+            this.watch.fuel.look(fuelAlert(t.log || d, t.live), this.flight);
           }
           const radios = radiosNow();
           if (JSON.stringify(radios) !== JSON.stringify(this.radios.get())) {
@@ -774,6 +779,12 @@
           this.taxiing.look();
           this.lookAtFields(d, t.live, heard.approach);
           this.lookAtApproach(heard.approach);
+          this.watch.descent.look(
+            t.log || d,
+            t.live,
+            this.approach.get(),
+            this.flight,
+          );
         }
       } catch (e) {
         console.error("[SkyDemonConnect] live log: " + errorText(e));

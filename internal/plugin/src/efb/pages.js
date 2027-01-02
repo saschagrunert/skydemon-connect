@@ -649,10 +649,12 @@
    * The route's fuel, payload and takeoff weight, see takeoffMass, with how
    * far that is from its maximum, and the fuel left at landing, with how long
    * it lasts at the cruise burn, as HTML, those it has, and what is too much or
-   * too little of them: "" without any.
+   * too little of them, also with the cruise measured, see measuredLow: ""
+   * without any.
    * @param {RouteDetails | null} d
+   * @param {string} [measured]
    */
-  function fuelHeadHtml(d) {
+  function fuelHeadHtml(d, measured = "") {
     const r = d && d.route;
     const loads = (r && r.loads) || [];
     if (!d || !r || loads.length === 0) {
@@ -710,7 +712,9 @@
         ),
         note: lasts !== null ? timeText(lasts) + " in cruise" : "",
       });
-      alert = lowFuelHtml(low, r, legs[legs.length - 1].to);
+      alert =
+        lowFuelHtml(low, r, legs[legs.length - 1].to) +
+        (measured && alertHtml("sdc-warn", escapeHtml(measured)));
     }
     return figuresHtml(figures) + alert;
   }
@@ -1105,10 +1109,11 @@
    * before the takeoff, the leg's track, and end, the destination in the same
    * columns: how far, how long, when, and the fuel left there, with how much
    * more or less that is than SkyDemon planned, as the next point without its
-   * distance and time again; below it the alternate, see alternateHtml, until
-   * the landing. The status line says where that is too little, see fuelAlert. On
-   * a diversion end is the alternate first, and the destination, without its
-   * plan, the small line below it. Null while live follows no leg of d's.
+   * distance and time again; below it the sun there, see sunHtml, and the
+   * alternate, see alternateHtml, until the landing. The status line says where
+   * the fuel is too little, see fuelAlert. On a diversion end is the alternate
+   * first, and the destination, without its plan, the small line below it. Null
+   * while live follows no leg of d's.
    * @param {RouteDetails | null} d
    * @param {Live | null} live
    */
@@ -1196,6 +1201,7 @@
           diverted.eta !== null ? [zuluText(diverted.eta)] : [],
           there !== null ? leftText(there, d.route, low) : "",
         ) +
+        sunHtml(live.sun, d.route) +
         '<div class="sdc-alternate">' +
         listHtml(small) +
         "</div>";
@@ -1211,6 +1217,7 @@
                 (plan !== null ? moreHtml(fuel, plan, live.low) : "")
             : "",
         ) +
+        sunHtml(live.sun, d.route) +
         // On a last leg below 30 kt, the alternate alone.
         (alternate && live.alternate
           ? alternateHtml(alternate, there, d.route, live.alternate.low)
@@ -1386,7 +1393,10 @@
    * wind, the fuel on board and its flow, in unit, the one the route
    * shows fuel in, see shownUnit, with the gallons, see gallonsNote, and
    * that MSFS's unlimited fuel is on, see Tracker.unlimited: none before
-   * its engines run. low colours the fuel, as it is too little where it goes.
+   * its engines run. In cruise it has the true airspeed and the flow beside
+   * those planned, see Tracker.besidePlan, in the unit above them, the flow in
+   * amber where it is much more. low colours the fuel, as it is too little
+   * where it goes.
    * @param {Live | null} live
    * @param {string} unit
    * @param {LowFuel} [low]
@@ -1406,6 +1416,11 @@
     });
     /** @type {Figure[]} */
     const figures = [{ label: "GS", value: Math.round(live.gs) + " kt" }];
+    const { cruise } = live;
+    if (cruise && cruise.planTas > 0) {
+      const [tas, plan] = [cruise.tas, cruise.planTas].map(Math.round);
+      figures[0].note = listHtml(["TAS " + tas, "plan " + plan]);
+    }
     const wind = live.wind;
     if (wind && Number.isFinite(wind.kt) && Number.isFinite(wind.dir)) {
       const dir = Math.round((wind.dir + 360) % 360) || 360;
@@ -1424,7 +1439,16 @@
     }
     figures.push(Object.assign({ label: "Fuel" }, fob));
     if (live.flow > 0) {
-      figures.push(Object.assign({ label: "Flow" }, fuel(live.flow, "/h")));
+      const flow = fuel(live.flow, "/h");
+      if (cruise && cruise.planFlow > 0) {
+        const planned = fuelIn(cruise.planFlow, unit, live.lbsPerGallon);
+        const parts = ["plan " + tenthText(planned)];
+        flow.note = listHtml(parts.concat(flow.note || []));
+        if (cruise.over) {
+          flow.value = '<span class="sdc-warn">' + flow.value + "</span>";
+        }
+      }
+      figures.push(Object.assign({ label: "Flow" }, flow));
     }
     return figures;
   }

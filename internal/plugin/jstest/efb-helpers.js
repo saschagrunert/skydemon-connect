@@ -82,6 +82,15 @@ function app(values, globals, token) {
       "stationMetar",
       "windAlong",
       "FuelAlerts",
+      "descentAhead",
+      "DescentCall",
+      "sunThen",
+      "sunParts",
+      "sunHtml",
+      "SunWatch",
+      "cruiseMeasured",
+      "measuredLow",
+      "measuredHtml",
       "radiosNow",
       "radioWith",
       "radioTuned",
@@ -592,6 +601,9 @@ function routeSender(box) {
           return box.balance
             ? box.balance(url)
             : Promise.resolve(response(404));
+        }
+        if (new URL(url).pathname === "/measured" && !(init && init.method)) {
+          return box.kept ? box.kept(url) : Promise.resolve(response(404));
         }
         if (box.urls) {
           box.urls.push(url);
