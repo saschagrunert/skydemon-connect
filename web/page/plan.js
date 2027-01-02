@@ -37,8 +37,11 @@ import { isComing } from "./byitself.js";
 import { costCard, costLine } from "./cost.js";
 import { fill, find, h, refill } from "./dom.js";
 import { closeRoute, isAlone } from "./files.js";
+import { hasFolder } from "./folder.js";
 import { fitParts, fuelCard, minimumLine } from "./fuel.js";
 import {
+  IN_SIM,
+  firstToSim,
   forSimBrief,
   handover,
   isDone,
@@ -828,7 +831,13 @@ class PlanPage {
             .filter(Boolean)
             .join(" "),
         ),
-      big && h("div", { class: "sends" }, sendButton(app)),
+      big &&
+        h(
+          "div",
+          { class: "sends" },
+          firstToSim(app, flight, plan),
+          sendButton(app),
+        ),
       (plan.fuel || plan.weight || plan.flown.needed) &&
         h(
           "div",
@@ -981,6 +990,9 @@ const changeWords = (flight, plan) =>
  */
 function afterSaving(app, flight, plan) {
   const saved = savedAs(app, flight, plan);
+  if (saved?.inFolder) {
+    return hasFolder(app) ? `${IN_SIM} ` : null;
+  }
   return saved && !isOfSimBrief(flight, plan) && isNewFile(flight, plan)
     ? [openSaved(app, "it", saved.shared), ". "]
     : null;

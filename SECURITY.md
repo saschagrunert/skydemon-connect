@@ -37,7 +37,7 @@ release, so please check with the latest one.
   are and where you may fly from and to.
 - It serves the route last saved in SkyDemon on `http://127.0.0.1:49080`,
   on this PC only, for its route plugin and EFB app, and opens VATSIM's
-  flight plan form or SimBrief's dispatch page when asked, see
+  flight plan form, SimBrief's dispatch page or Navigraph Charts when asked, see
   [The route server](#the-route-server).
 - It serves the EFB app's page to a window of the browser on
   `http://localhost:49081/`, on this PC only, and hands the taps on the
@@ -239,15 +239,26 @@ journal there alone, also one that would end it for an install said to
 run, and says so; **Start with MSFS** and **Start with Windows** warn
 when ticked in such a folder.
 
+### A problem report
+
+**Save a problem report** in the tray menu saves a zip of the logs in
+`SkyDemonConnect\Problem reports` in Documents, and copies which version,
+Windows, MSFS, options and settings you have. It sends nothing: you attach it to
+a report yourself, where anyone can read it. Your openAIP key, your SimBrief
+user and the names of your user folders are taken out of all of it, as far as
+they stand there as set up now. Your routes, aircraft, SimBrief plans and
+tablets' addresses stay in: look through it first.
+
 ## The route server
 
 SkyDemonConnect serves the route last saved in SkyDemon, with the names
 of your user waypoints on it from SkyDemon's `Waypoints` folder, on
 `http://127.0.0.1:49080`, on this PC only. It opens VATSIM's flight plan
-form or SimBrief's dispatch page in the browser when asked, the only
-pages it opens for a request. SkyDemonConnect opens three more: the help
-on GitHub, by **Help…**, and an update's release there, by the balloon
-that tells of it, both only as you click at the tray icon; and
+form, SimBrief's dispatch page or Navigraph Charts in the browser when asked,
+the only pages it opens for a request. SkyDemonConnect opens four more: the
+help on GitHub, by **Help…**, an update's release there, by the balloon
+that tells of it, and [the planner](#the-planners-page) with your route, by
+**Open in the planner…**, all only as you click at the tray icon; and
 [the EFB page's window](#the-efb-pages-window), from this PC, as you click
 there or, with **Open the EFB page when MSFS starts** ticked, off at
 first, as MSFS starts. The plan is in the link of VATSIM's form or
@@ -260,7 +271,9 @@ passengers, fuel and baggage of the route's weight and balance.
 SimBrief's gets no registration that would select another airframe you
 saved with it, and, for your airframe saved in SimBrief, its Internal ID
 in its place, which holds your SimBrief pilot ID, see
-[Planning in SimBrief](docs/simbrief.md#planning-in-simbrief). Nothing
+[Planning in SimBrief](docs/simbrief.md#planning-in-simbrief). Navigraph
+Charts (`charts.navigraph.com`) gets the route, its altitude and its first
+alternate. Nothing
 is filed or planned until you do it there, logged in to VATSIM or signed
 in to your own SimBrief account. With SkyDemon routes off, it still
 listens there, with the same checks, but answers each request of the
@@ -283,6 +296,7 @@ but `/weather`, `/efb-page`, `/fis` and `/script-error` are refused.
 | ------------------ | --------------------------------------------------- | ------------------------------------------------- | --------------------------------------------------- |
 | `/vatsim`          | the route's number and the save it is of            | opens VATSIM's form                               | 20 an hour                                          |
 | `/simbrief`        | the same                                            | opens SimBrief's page                             | 20 an hour                                          |
+| `/charts`          | the same                                            | opens Navigraph Charts                            | 20 an hour                                          |
 | `/aircraft`        | a body: the sim's values of the aircraft            | writes a new file, and may ask SimBrief           | one at a time, every 2 s, 30 an hour, 6 to SimBrief |
 | `/measured`        | a body: the cruise at up to 8 altitudes             | writes `measured.json`, of 50 aircraft at most    | every 2 s, 30 an hour                               |
 | `/distances`       | a body: runways, their air, your figures            | tells what is needed; may write `distances.json`  | your figures every second, 120 an hour              |
@@ -521,7 +535,7 @@ it to the EFB app in MSFS, and a click on the window's pin.
   change a post on its way, nor send one seen before once more. What isn't
   proven is refused before its body is read, and a body that isn't the
   one proven after.
-- **What a tap may do** is a fixed list of 18 names, those of the page's
+- **What a tap may do** is a fixed list of 19 names, those of the page's
   buttons, e.g. to send the route, set up the cockpit, tune a frequency the
   page shows or import the SimBrief plan: never a value to set, a file, an
   address or a command. The app does each as a tap on its own page, with
@@ -583,6 +597,12 @@ it to the EFB app in MSFS, and a click on the window's pin.
   or that can't be told, it opens it itself: a browser that starts then
   has its rights, as with every page SkyDemonConnect opens. To avoid that,
   type the address into your own browser instead.
+- **The way to the planner**: an address of `/to/` there, with a random name,
+  new for each click on **Open in the planner…**, leads the browser on to
+  [the planner's page](#the-planners-page) with the route behind its `#`, for
+  two minutes or until the next click: Windows hands no browser an address as
+  long as that. It is refused to other sites' pages as the page is, and no
+  other program can guess it.
 - **The port in use** by another program: the tray says so and opens
   nothing, and the rest of SkyDemonConnect goes on.
 - **While SkyDemonConnect doesn't run**, another program on this PC, also
@@ -667,8 +687,11 @@ How to check that a download is the one this repository built is in
 
 [The planner in the browser](docs/web.md) is a static page on GitHub
 Pages, `https://saschagrunert.de/skydemon-connect/`, with no server of
-its own. It shares nothing with SkyDemonConnect on your PC, and doesn't
-ask it for anything.
+its own. It doesn't ask SkyDemonConnect on your PC for anything. The two meet
+in two places, each only as you click: **Open in the planner…** in the tray
+menu opens the page with your route in its address, and **To the sim** on the
+page writes a route into SkyDemon's Routes folder, where SkyDemonConnect finds
+it as any other.
 
 - **What it sends.** A file you open is read in the browser, by Go code
   built as WebAssembly, and not uploaded. As you tap **Import latest
@@ -758,6 +781,21 @@ ask it for anything.
   do in that tab stay in its sessionStorage: the page changes nothing it keeps
   for you, but for what you forget there. Before, it says which of your
   flights, aircraft and names of waypoints **Keep** replaces.
+- **What Open in the planner hands over.** The tray's item makes such a link
+  of the route in use, with its trip, its aircraft and the names of your user
+  waypoints on it, and opens it in your browser, which doesn't send that part
+  to GitHub. In that tab, too, nothing is kept until you tap **Keep**.
+- **SkyDemon's Routes folder.** Chrome, Edge and their like on a PC let the page
+  into one folder, which you pick in the browser's own dialog, as you click **To
+  the sim** or **List SkyDemon's Routes folder**. The browser asks you whether
+  the page may change files there, and asks again on another day, unless you
+  allowed it for good. The page reads the routes in it, for the start page, and
+  sends none of them. It writes only as you click **To the sim**, one
+  `.flightplan`, never over one of yours with another content: only over a file
+  it wrote there itself, which nobody saved since. It takes a folder only where
+  that is called `Routes` or has a `.flightplan` in it. Which folder it is, it
+  keeps in this browser until you click **Forget** there or **Forget
+  everything**, also from the tab of a link, which can't pick one itself.
 - **What a link you send holds.** **Send or file** makes such a link of a
   flight, or of all flights of its trip: each route whole, so with the names
   and weights of the people in it, and the aircraft with its registration, and

@@ -19,7 +19,8 @@
  *
  * File on VATSIM asks SkyDemonConnect to open VATSIM's flight plan form,
  * filled in with the route, in the browser on the PC, and Plan in SimBrief
- * SimBrief's dispatch page, for the pilot's own SimBrief account.
+ * SimBrief's dispatch page, for the pilot's own SimBrief account. Open in
+ * Navigraph Charts has Charts make a flight of the route there.
  *
  * Create SkyDemon aircraft asks SkyDemonConnect to make a starter SkyDemon
  * aircraft of the aircraft in the sim, of its SimVars, in SkyDemonConnect's
@@ -564,11 +565,12 @@
 
   const ROUTE_URL =
     "http://127.0.0.1:49080/route?client=efb&plugin=" + queryValue(PLUGIN_ID);
-  // A POST there, with the header, opens VATSIM's flight plan form, or
-  // SimBrief's dispatch page, filled in with the route, in the PC's
-  // browser. Web pages can't send it.
+  // A POST there, with the header, opens VATSIM's flight plan form,
+  // SimBrief's dispatch page or Navigraph Charts, filled in with the route,
+  // in the PC's browser. Web pages can't send it.
   const VATSIM_URL = "http://127.0.0.1:49080/vatsim";
   const SIMBRIEF_URL = "http://127.0.0.1:49080/simbrief";
+  const CHARTS_URL = "http://127.0.0.1:49080/charts";
   const FILE_HEADER = "Skydemonconnect-File";
   // ROUTE_PARAM, in such a POST, names the route of a file of several the
   // form is filled in with, by its number from 1, see FileOpener.pick:
@@ -22181,11 +22183,11 @@
   }
 
   /**
-   * Asks SkyDemonConnect to open VATSIM's flight plan form or SimBrief's
-   * dispatch page, filled in with the newest route, in the PC's browser,
-   * or to hand out another route of its file, and says what happened, for
-   * the app's page, in status, with mark, its dot, see markedHtml, set
-   * before it, as the page shows both on status.
+   * Asks SkyDemonConnect to open VATSIM's flight plan form, SimBrief's
+   * dispatch page or Navigraph Charts, filled in with the newest route, in the
+   * PC's browser, or to hand out another route of its file, and says what
+   * happened, for the app's page, in status, with mark, its dot, see
+   * markedHtml, set before it, as the page shows both on status.
    */
   class FileOpener {
     /** @param {() => void} handedOut called once another is, see use */
@@ -22272,9 +22274,10 @@
 
     /**
      * Picks the route numbered number of those the forms can be filled in
-     * with, see routes, for the next tap on File on VATSIM or Plan in
-     * SimBrief; one the file hasn't, nothing. The route handed out picks
-     * none: they follow it then, as it changes, e.g. after a landing.
+     * with, see routes, for the next tap on File on VATSIM, Plan in
+     * SimBrief or Open in Navigraph Charts; one the file hasn't, nothing. The
+     * route handed out picks none: they follow it then, as it changes, e.g.
+     * after a landing.
      */
     pick(number) {
       if (this.routes.get().some((r) => r.number === number)) {
@@ -22406,6 +22409,18 @@
         SIMBRIEF_URL,
         "SimBrief",
         "sign in there, check the plan and press Generate",
+      );
+    }
+
+    /**
+     * Asks SkyDemonConnect to open Navigraph Charts with the newest route, in
+     * the PC's browser: it makes a flight of it, in the pilot's own account.
+     */
+    openInCharts() {
+      return this.openOnPc(
+        CHARTS_URL,
+        "Navigraph Charts",
+        "sign in there to see the route",
       );
     }
 
@@ -39192,9 +39207,14 @@
       return this.files.planInSimBrief();
     }
 
+    /** Opens the newest route in Navigraph Charts: see FileOpener. */
+    openInCharts() {
+      return this.files.openInCharts();
+    }
+
     /**
      * Picks the route of the file numbered number for VATSIM's form,
-     * SimBrief's page and useFileRoute: see FileOpener.pick.
+     * SimBrief's page, Navigraph Charts and useFileRoute: see FileOpener.pick.
      */
     pickFileRoute(number) {
       this.files.pick(number);
@@ -39435,6 +39455,7 @@
         seen: (s) => [s.canLoad.get(), s.page.get().load !== null],
       },
     ],
+    ["openInCharts", { tap: (s) => s.openInCharts(), seen: seenPicked }],
     [
       "openInSkyDemon",
       { tap: (s) => s.openInSkyDemon(), seen: (s) => s.canOpen.get() },
@@ -49005,6 +49026,7 @@
                 "sdc-buttons",
                 div("file", "sdc-button", "File on VATSIM"),
                 div("plan", "sdc-button", "Plan in SimBrief"),
+                div("charts", "sdc-button", "Open in Navigraph Charts"),
               ),
               div("fileLine", ""),
               div(
@@ -49233,12 +49255,10 @@
       tap("loadHere", () => sender.loadNewest());
       tap("file", () => sender.fileOnVatsim());
       tap("plan", () => sender.planInSimBrief());
-      r.fileRoutes.instance.addEventListener("click", (e) => {
-        const number = tappedNumber(e && e.target, ROUTE_ATTR, 1);
-        if (number !== null) {
-          sender.pickFileRoute(number);
-        }
-      });
+      tap("charts", () => sender.openInCharts());
+      r.fileRoutes.instance.addEventListener("click", (e) =>
+        this.tapFileRoutes(e),
+      );
       tap("use", () => sender.useFileRoute());
       r.flights.instance.addEventListener("click", (e) => this.tapFlights(e));
       tap("create", () => sender.createAircraft());
@@ -50629,15 +50649,15 @@
     }
 
     /**
-     * The Plan page's buttons: File on VATSIM and Plan in SimBrief only when a
-     * route can open them, of a file of several with a row of its routes, to
-     * pick the one they open with, and Use this route once that isn't the one
-     * handed out, to have it be, each naming it then, with what they said, also
-     * once the route went; Import latest SimBrief plan with what it said, and
-     * the buttons that answer its question while it asks one, or Open in
-     * SkyDemon where offered, with what it said. Not that while SkyDemon routes
-     * are off, as SkyDemonConnect refuses it then: the status line says what to
-     * do, and changes with the reason.
+     * The Plan page's buttons: File on VATSIM, Plan in SimBrief and Open in
+     * Navigraph Charts only when a route can open them, of a file of several
+     * with a row of its routes, to pick the one they open with, and Use this
+     * route once that isn't the one handed out, to have it be, each naming it
+     * then, with what they said, also once the route went; Import latest
+     * SimBrief plan with what it said, and the buttons that answer its question
+     * while it asks one, or Open in SkyDemon where offered, with what it said.
+     * Not that while SkyDemon routes are off, as SkyDemonConnect refuses it
+     * then: the status line says what to do, and changes with the reason.
      */
     showPlan() {
       const s = this.sender;
@@ -50668,6 +50688,8 @@
         "File " + (of && of + " ") + "on VATSIM";
       this.refs.plan.instance.textContent =
         "Plan " + (of && of + " ") + "in SimBrief";
+      this.refs.charts.instance.textContent =
+        "Open " + (of && of + " ") + "in Navigraph Charts";
       this.refs.use.instance.textContent = "Use " + (of || "this route");
       this.shown("importCard", imports || can || filed !== "");
       this.part("fileLine", filed && markedHtml(s.fileMark.get(), filed));
@@ -50890,6 +50912,18 @@
       const shown = repeats ? null : log;
       this.shown("logBox", !!shown);
       this.html("log", shown ? routeHtml(shown.d, shown.live) : "");
+    }
+
+    /**
+     * Picks the route of the file tapped, for the forms: see FileOpener.pick.
+     *
+     * @param {any} e
+     */
+    tapFileRoutes(e) {
+      const number = tappedNumber(e && e.target, ROUTE_ATTR, 1);
+      if (number !== null) {
+        this.sender.pickFileRoute(number);
+      }
     }
 
     /**

@@ -304,7 +304,8 @@ func define(fs *flag.FlagSet, c *config, opts *given) map[string]bool {
 			"that read it, e.g. SkyDemon's GDL90 Compatible device")
 	fs.BoolVar(&c.noRoute, optNoRoute, false,
 		"turn routes off: avionics, EFB app, File on VATSIM, "+
-			"Copy ICAO flight plan, Plan in SimBrief, Save route for MSFS; "+
+			"Copy ICAO flight plan, Plan in SimBrief, Navigraph Charts, the planner, "+
+			"Save route for MSFS; "+
 			"the plugin isn't installed or updated")
 	fs.StringVar(&c.routes, optRoutes, "",
 		`full path of the folder SkyDemon saves its routes to, if not its own "SkyDemon\Routes" `+

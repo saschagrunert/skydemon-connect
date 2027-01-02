@@ -477,6 +477,10 @@ func TestCommandVATSIM(t *testing.T) {
 
 				reportSaved("saved for MSFS", `C:\Plans`)
 			},
+			Planner: func(report func(string, bool)) { report("no route", true) },
+			Report: func(_ func(string, bool), reportSaved func(string, string)) {
+				reportSaved("saved the report", `C:\Reports`)
+			},
 			Help: func(func(string, bool)) { helped++ },
 			Window: func(report func(string, bool)) {
 				looked++
@@ -484,7 +488,7 @@ func TestCommandVATSIM(t *testing.T) {
 				report("port in use", true)
 			},
 		},
-		notes: make(chan note, 8),
+		notes: make(chan note, 9),
 		ui: &fakeUI{
 			onBox: func(text string, _ bool) { shown = append(shown, text) },
 			onOpen: func(u string) error {
@@ -501,6 +505,8 @@ func TestCommandVATSIM(t *testing.T) {
 	clicked.command(idSimBrief)
 	clicked.command(idImport)
 	clicked.command(idMSFSPlan)
+	clicked.command(idPlanner)
+	clicked.command(idReport)
 	clicked.command(idLog)
 	clicked.command(idHelp)
 	clicked.command(idWindow)
@@ -510,11 +516,13 @@ func TestCommandVATSIM(t *testing.T) {
 	clicked.command(idWindow)
 
 	clicked.opts.VATSIM, clicked.opts.SimBrief, clicked.opts.Import = nil, nil, nil
-	clicked.opts.MSFSPlan = nil
+	clicked.opts.MSFSPlan, clicked.opts.Planner, clicked.opts.Report = nil, nil, nil
 	clicked.command(idVATSIM)
 	clicked.command(idSimBrief)
 	clicked.command(idImport)
 	clicked.command(idMSFSPlan)
+	clicked.command(idPlanner)
+	clicked.command(idReport)
 
 	if filed != 1 || planned != 2 || imported != 1 || saved != 1 || helped != 1 ||
 		looked != 1 ||
@@ -531,6 +539,8 @@ func TestCommandVATSIM(t *testing.T) {
 		{text: "saved"},
 		{text: "Check it is the plan you want", warns: true},
 		{text: "saved for MSFS", folder: `C:\Plans`},
+		{text: "no route", isErr: true},
+		{text: "saved the report", folder: `C:\Reports`},
 		{text: "port in use", isErr: true},
 	} {
 		select {

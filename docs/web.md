@@ -42,7 +42,8 @@ the hills, a row for each altitude, and the weight and balance">
   [weather minima](#weather-minima),
   [crosswind limit](#crosswind-limit)
 - [NOTAMs](#notams)
-- [Take it along](#take-it-along): [open in SkyDemon](#open-in-skydemon),
+- [Take it along](#take-it-along): [to the sim](#to-the-sim),
+  [open in SkyDemon](#open-in-skydemon),
   [send it as a link](#send-it-as-a-link), [file it](#file-it)
 - [Aircraft](#aircraft)
 - [What stays on your device](#what-stays-on-your-device)
@@ -684,11 +685,38 @@ again** before you go, and ask the flight information service on the way.
   your own stays as it is. On a PC or an Android tablet or phone, open it from
   Downloads in SkyDemon. On an iPhone or iPad, the share sheet opens: choose
   [your shortcut to SkyDemon](#open-in-skydemon) there.
+- **To the sim**, on a PC in Chrome or Edge, puts the route
+  [into SkyDemon's own folder](#to-the-sim), where SkyDemonConnect finds it.
 - **Send or file** has the [link](#send-it-as-a-link), the
   [flight plan](#file-it) and the
   [route for Navigraph Charts](#in-navigraph-charts).
 
 On a phone the first two are called **To SimBrief** and **Save file**.
+
+### To the sim
+
+With [SkyDemonConnect](../README.md) running on the same PC, **To the sim** has
+the flight as you picked it in the EFB app and the avionics, as
+[any route saved in SkyDemon](routes.md): it is the newest one then.
+
+1. Click **To the sim**, and pick SkyDemon's folder `Routes`, in `Documents`,
+   `SkyDemon`. This is asked once.
+2. Allow the browser to save there. It may ask again on another day: **Allow on
+   every visit** ends that.
+
+Your own routes stay as they are: a changed one gets a name of its own, as with
+**Save for SkyDemon**, whose place it takes. SkyDemon itself shows it once you
+open it there.
+
+From then on the start page lists the five newest routes of that folder: click
+one to open it. **List SkyDemon's Routes folder** on the start page does the
+same without a flight, and **Forget** ends it.
+
+Firefox and Safari have no such way into a folder: there, and on a tablet or
+phone, **Save for SkyDemon** it is.
+
+The other way round, **Open in the planner…** in SkyDemonConnect's
+[tray menu](reference.md#tray-menu) opens the route in use here.
 
 ### Open in SkyDemon
 
@@ -780,6 +808,8 @@ its own, no cookies and no statistics. It keeps in this browser:
 - whether each flight gets its forecast by itself,
 - your sign-in with EasyVFR, not its password, until you tap **Sign out of
   EasyVFR**; the NOTAMs themselves are never kept,
+- which folder [SkyDemon's routes](#to-the-sim) are in, and which files the page
+  wrote there,
 - what is open, and the forecasts, METARs and TAFs you got for it, until you
   close the tab.
 

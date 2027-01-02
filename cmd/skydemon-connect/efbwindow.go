@@ -195,11 +195,17 @@ func (p *pageWindow) open(report func(text string, isErr bool)) {
 	p.openAt(efbwindow.URL, report)
 }
 
+// unserved is why the page isn't served, "" while it is, see problem.
+func (p *pageWindow) unserved() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	return p.problem
+}
+
 // openAt is open of the page at that address.
 func (p *pageWindow) openAt(page string, report func(text string, isErr bool)) {
-	p.mu.Lock()
-	problem := p.problem
-	p.mu.Unlock()
+	problem := p.unserved()
 
 	if problem != "" {
 		report(problem, problem != windowNotYetText)

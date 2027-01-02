@@ -106,6 +106,12 @@ func udpProcesses() ([]win.UDPProcess, error) { return nil, nil }
 // msfsStarted: none did, see msfsRunning.
 func msfsStarted() (int64, error) { return 0, nil }
 
+// windowsVersion is none outside Windows.
+func windowsVersion() string { return "" }
+
+// runsElevated: nothing does outside Windows.
+func runsElevated() (bool, error) { return false, nil }
+
 var errNoBrowser = errors.New("no browser to open outside Windows")
 
 var errNoClipboard = errors.New("no clipboard outside Windows")

@@ -368,6 +368,7 @@ const TAPS = {
       (s) => s.files.takeIn(Object.assign({}, s.route, { formRevision: "f2" })),
     ],
   },
+  openInCharts: { clicks: [["charts"]], changes: [(s) => s.files.pick(2)] },
   planInSimBrief: { clicks: [["plan"]], changes: [(s) => s.files.pick(2)] },
   sendNewest: {
     clicks: [["send"], ["sendHere"], ["sendAgain"]],

@@ -86,8 +86,8 @@ const G1000Header = "Skydemonconnect-G1000"
 // What the plugins ask by: GET RoutePath with the query parameter
 // PluginParam, their ID, the EFB app's also with ClientParam ClientEFB,
 // the route plugin's in the G3000 and the G3X Touch with ClientG3000 and
-// ClientG3X, and the EFB app's POST to VATSIMPath and SimBriefPath. The
-// route plugin's carry FailedParam, the ID of a route it failed to load
+// ClientG3X, and the EFB app's POST to VATSIMPath, SimBriefPath and
+// ChartsPath. The route plugin's carry FailedParam, the ID of a route it failed to load
 // for good, which the EFB app may then send, with why, FailedWhyParam,
 // TooManyParam, the ID of a route of too many points for the avionics,
 // which the EFB app doesn't send, SetupDoneParam, SetupStateParam,
@@ -101,6 +101,7 @@ const (
 	RoutePath      = "/route"
 	VATSIMPath     = "/vatsim"
 	SimBriefPath   = "/simbrief"
+	ChartsPath     = "/charts"
 	PluginParam    = "plugin"
 	ClientParam    = "client"
 	FailedParam    = "failed"
@@ -650,8 +651,9 @@ func shutdown(ctx context.Context, srv *http.Server) {
 // see notFound, GET /fis with a FIS, see FISPath, GET /balance with a
 // route's balance, see BalancePath, GET /measured with the cruise measured,
 // see MeasuredPath, GET /script-error, see ScriptErrorPath, and POST
-// /vatsim, /simbrief, /aircraft, /measured, /distances, /simbrief-import,
-// /simbrief-answer, /simbrief-open, /cockpit-setup, /pick-route, /ask-plugin, /weather and /efb-page, see
+// /vatsim, /simbrief, /charts, /aircraft, /measured, /distances,
+// /simbrief-import, /simbrief-answer, /simbrief-open, /cockpit-setup,
+// /pick-route, /ask-plugin, /weather and /efb-page, see
 // FileHeader; 403 to a web page: see accept. A request with a body, which
 // none has but the POSTs to /aircraft, /measured, /distances, /weather and
 // /efb-page, gets 400. While SkyDemon routes are off, each but /weather, /efb-page,

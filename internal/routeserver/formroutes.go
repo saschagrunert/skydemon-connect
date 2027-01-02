@@ -45,6 +45,12 @@ func (s *Server) OpenSimBriefRoute(client string, number int, revision string) e
 	return s.forms.Open(formopen.SimBrief, client, number, revision)
 }
 
+// OpenChartsRoute opens Navigraph Charts with the route as OpenVATSIMRoute
+// opens VATSIM's form, with formopen.OpenEvery of its own.
+func (s *Server) OpenChartsRoute(client string, number int, revision string) error {
+	return s.forms.Open(formopen.Charts, client, number, revision)
+}
+
 // formStatus is the status and the text a form's POST is answered with
 // for err, why there is no route for it, or why no form opens now, see
 // formopen.Config.Status: no route saved, 404; the app stopping, 503;

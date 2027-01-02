@@ -565,6 +565,25 @@ noscript p {
   text-decoration: line-through;
 }
 
+/* SkyDemon's Routes folder, below the ways in. */
+.folder {
+  margin-top: 12px;
+}
+
+.folder .over {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.folder h2 {
+  margin: 0;
+  color: var(--pale);
+  font-size: var(--t5);
+}
+
 /* The import's form, in the place of its button or in a sheet. */
 .ask {
   --page: var(--card);
@@ -643,6 +662,13 @@ noscript p {
     align-self: center;
     width: 100%;
     max-width: 30rem;
+  }
+
+  /* The way to the folder, which only some browsers have and the scripts put
+     there, takes the gap below, so that nothing moves for it. */
+  :root:not(.again) .todo > div.folder {
+    margin: 4px 0 -48px;
+    text-align: center;
   }
 
   .fine-print {

@@ -42,8 +42,9 @@ The [EFB app](efb.md) shows the route as a pilot log, and sends it to
 [other avionics](avionics.md#other-avionics) by itself at the route's
 start, otherwise when you tap **Send to avionics**. The
 [TDS GTNXi](avionics.md#the-tds-gtnxi) gets it as a flight plan file to
-import. **File on VATSIM**, **Copy ICAO flight plan**, **Plan in SimBrief**
-and **Save route for MSFS** take it too, see
+import. **File on VATSIM**, **Copy ICAO flight plan**, **Plan in SimBrief**,
+**Open in Navigraph Charts**, **Open in the planner** and **Save route for
+MSFS** take it too, see
 [Flight plans for VATSIM and MSFS](flight-plans.md) and
 [Planning in SimBrief](simbrief.md#planning-in-simbrief).
 

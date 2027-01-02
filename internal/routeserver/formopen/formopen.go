@@ -1,5 +1,5 @@
-// Package formopen opens VATSIM's flight plan form and SimBrief's
-// dispatch page in the PC's browser, filled in with a route, for the
+// Package formopen opens VATSIM's flight plan form, SimBrief's dispatch
+// page and Navigraph Charts in the PC's browser, filled in with a route, for the
 // tray and for the EFB app's POSTs, which the route server hands it: how
 // often each form opens, and why one didn't.
 package formopen
@@ -66,6 +66,8 @@ const (
 	// own SimBrief account: the same plan, without the need for a
 	// callsign.
 	SimBrief
+	// Charts is Navigraph Charts' page, which makes a flight of the route.
+	Charts
 )
 
 // String is the form's name, for the log.
@@ -73,6 +75,8 @@ func (f Form) String() string {
 	switch f {
 	case SimBrief:
 		return "SimBrief's dispatch page"
+	case Charts:
+		return "Navigraph Charts"
 	case VATSIM:
 	}
 
@@ -190,13 +194,19 @@ func (f Form) URL(route *Route, airports []position.Airport, now time.Time) (str
 // departure time, within a day of now, see forms.New, and the plan it is
 // filled in with; SimBrief's with extra, and what it left out, as the log
 // says it: for the URL's length the route's alternate, and what
-// forms.Plan.SimBriefLink does.
+// forms.Plan.SimBriefLink does. Charts' has no plan.
 func (f Form) filled(
 	route *Route,
 	airports []position.Airport,
 	now time.Time,
 	extra simbriefFill,
 ) (string, *forms.Plan, []string, error) {
+	if f == Charts {
+		u, leftOut, err := chartsURL(route, airports)
+
+		return u, nil, leftOut, err
+	}
+
 	fill, codes := forms.New, route.Codes
 	if f == SimBrief {
 		fill, codes = forms.Draft, route.simbriefCodes()
@@ -230,6 +240,22 @@ func (f Form) filled(
 	}
 
 	return u, &p, leftOutTexts(&p, left), nil
+}
+
+// chartsURL is the address Navigraph Charts' page makes a flight of route by,
+// with its aerodromes among airports, and what the log says of an end without a
+// code: see forms.Charts.
+func chartsURL(route *Route, airports []position.Airport) (string, []string, error) {
+	made, err := forms.Charts(route.Plan, forms.ChartsCodes(route.Plan, route.Codes, airports))
+	if err != nil {
+		return "", nil, fmt.Errorf("%s: %w", route.Title, err)
+	}
+
+	if !made.Coded {
+		return made.URL, []string{chartsNoCode}, nil
+	}
+
+	return made.URL, nil, nil
 }
 
 // withoutAlternate is filled, of route without its alternate, left out.
@@ -485,6 +511,8 @@ const (
 		"points for them as well"
 	alternateLeftOut = "the alternate is left out, as the route has too many points for it " +
 		"as well"
+	// chartsNoCode is said of a route of Charts' that Charts may not take.
+	chartsNoCode = "an end without an ICAO code is its position, which Charts may not take"
 )
 
 // simbriefFillOf is what f is filled in with for route besides it, see

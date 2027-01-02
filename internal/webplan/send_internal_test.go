@@ -52,13 +52,23 @@ func sendBy(t *testing.T, p *Planner, arg SendArg) (SentFlight, *Planner, string
 		t.Fatal(err)
 	}
 
+	there, comment := openZip(t, data, p.places)
+
+	return said, there, comment
+}
+
+// openZip is another planner, which has places, with the files of the zip data
+// open, and the zip's comment.
+func openZip(t *testing.T, data []byte, known *places) (*Planner, string) {
+	t.Helper()
+
 	files, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	there := New("test")
-	there.places = p.places
+	there.places = known
 
 	for _, f := range files.File {
 		in, err := f.Open()
@@ -78,7 +88,7 @@ func sendBy(t *testing.T, p *Planner, arg SendArg) (SentFlight, *Planner, string
 		}
 	}
 
-	return said, there, files.Comment
+	return there, files.Comment
 }
 
 // flownText is what the page shows of p's flight at index as picked, for one

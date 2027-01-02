@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -246,7 +247,7 @@ func TestPostsNeedHeader(t *testing.T) {
 
 		for _, path := range []string{
 			routeserver.VATSIMPath, routeserver.SimBriefPath, routeserver.AircraftPath,
-			routeserver.MeasuredPath, routeserver.DistancesPath,
+			routeserver.ChartsPath, routeserver.MeasuredPath, routeserver.DistancesPath,
 			routeserver.ImportPath, routeserver.AnswerPath + "?ask=Q&replace=1",
 			routeserver.OpenPath, routeserver.SetupPath + "?" + routeserver.SetupParam + "=0",
 			routeserver.WeatherPath, routeserver.PickPath + "?route=1&revision=R",
@@ -264,6 +265,52 @@ func TestPostsNeedHeader(t *testing.T) {
 			len(sim.taken()) != 0 || len(ans.answers) != 0 || len(measured.got) != 0 ||
 			len(own.got) != 0 {
 			t.Errorf("off %v: did something", off)
+		}
+	}
+}
+
+// Navigraph Charts opens from the sim with the newest route, its aerodromes by
+// the sim's codes where it has them, else by their positions, which the log
+// tells, as VATSIM's form does, whose few seconds aren't its own.
+func TestChartsOpens(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		why      string
+		airports []position.Airport
+		told     bool
+	}{
+		{"both known", append(airports(), position.Airport{Ident: "LKKV", Lat: 50.203, Lon: 12.915}), false},
+		{"its departure known", airports(), true},
+	} {
+		browser := &opener{}
+		out := testutil.Buffer{}
+		dir := t.TempDir()
+		copyRoute(t, dir, "LeipzigHalle - Karlovy Vary.flightplan", time.Now())
+
+		s := routeserver.New(&routeserver.Config{
+			Dir: dir, Plugin: plugin, Log: log.New(&out, "", 0), Open: browser.open,
+			Airports: func() []position.Airport { return tc.airports },
+		})
+
+		for _, path := range []string{routeserver.VATSIMPath, routeserver.ChartsPath} {
+			rec := requestTo(t, s, path, http.MethodPost, coui, file())
+			if rec.Code != http.StatusNoContent && path == routeserver.ChartsPath {
+				t.Fatalf("%s: %s: %d %s", tc.why, path, rec.Code, rec.Body)
+			}
+		}
+
+		opened := browser.opened[len(browser.opened)-1]
+
+		u, err := url.Parse(opened)
+		if err != nil || u.Host != "charts.navigraph.com" || u.Path != "/flights/import" ||
+			!strings.HasPrefix(u.Query().Get("route"), "EDDP DCT ") {
+			t.Errorf("%s: opened %s, %v", tc.why, opened, err)
+		}
+
+		if !strings.Contains(out.String(), "route: Navigraph Charts opened for the EFB\n") ||
+			strings.Contains(out.String(), "Charts may not take") != tc.told {
+			t.Errorf("%s: log:\n%s", tc.why, out.String())
 		}
 	}
 }

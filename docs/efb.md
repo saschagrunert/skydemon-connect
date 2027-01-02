@@ -126,7 +126,8 @@ An altimeter still to set, low clouds and too much crosswind.
 - **Takeoff and landing:** how much of each runway you need, see
   [Takeoff and landing](#takeoff-and-landing).
 - **File on VATSIM** and **Plan in SimBrief** open their form in the PC's
-  browser, for the route picked above. Below them is
+  browser, and **Open in Navigraph Charts** the route
+  [in Charts](web.md#in-navigraph-charts), for the route picked above. Below them is
   [Import latest SimBrief plan](#import-latest-simbrief-plan).
 
 <img src="images/efb/plan-expanded-936.png" width="420"

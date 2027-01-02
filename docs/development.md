@@ -174,7 +174,8 @@ wiring of the packages below into the tray's run and the console's.
   of its points, and the cap on the countries the namers fetch for one.
 - `internal/routeserver`: serves the newest route to the plugins and
   the EFB app, on this PC only. Below it, `formopen` opens VATSIM's
-  form and SimBrief's page filled in with a route the server hands it,
+  form, SimBrief's page and Navigraph Charts filled in with a route the
+  server hands it,
   `weatherpost` takes the sim's METARs the EFB app posts, and `pace`
   spaces what the requests ask for.
 - `internal/semver`: the one order of versions that `internal/update`
@@ -226,8 +227,9 @@ wiring of the packages below into the tray's run and the console's.
   opens SkyDemon's files and SimBrief's plans, compares altitudes,
   powers, routes and aircraft, and makes the files and links the page
   hands over, without a network, files or a clock of its own. The exe has
-  the flight's time on VATSIM's form, `EET`, and its balance for the EFB
-  app, `BalanceOf`, from it.
+  the flight's time on VATSIM's form, `EET`, its balance for the EFB
+  app, `BalanceOf`, and the link of **Open in the planner**, `LinkTo`, from
+  it.
   `web/planner.d.ts` is its contract with the page, which a test compares
   with its types. `genairports` in it makes the page's airports, and
   `gensite` the folder that is published, see

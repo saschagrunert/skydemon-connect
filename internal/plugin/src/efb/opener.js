@@ -1,9 +1,9 @@
   /**
-   * Asks SkyDemonConnect to open VATSIM's flight plan form or SimBrief's
-   * dispatch page, filled in with the newest route, in the PC's browser,
-   * or to hand out another route of its file, and says what happened, for
-   * the app's page, in status, with mark, its dot, see markedHtml, set
-   * before it, as the page shows both on status.
+   * Asks SkyDemonConnect to open VATSIM's flight plan form, SimBrief's
+   * dispatch page or Navigraph Charts, filled in with the newest route, in the
+   * PC's browser, or to hand out another route of its file, and says what
+   * happened, for the app's page, in status, with mark, its dot, see
+   * markedHtml, set before it, as the page shows both on status.
    */
   class FileOpener {
     /** @param {() => void} handedOut called once another is, see use */
@@ -90,9 +90,10 @@
 
     /**
      * Picks the route numbered number of those the forms can be filled in
-     * with, see routes, for the next tap on File on VATSIM or Plan in
-     * SimBrief; one the file hasn't, nothing. The route handed out picks
-     * none: they follow it then, as it changes, e.g. after a landing.
+     * with, see routes, for the next tap on File on VATSIM, Plan in
+     * SimBrief or Open in Navigraph Charts; one the file hasn't, nothing. The
+     * route handed out picks none: they follow it then, as it changes, e.g.
+     * after a landing.
      */
     pick(number) {
       if (this.routes.get().some((r) => r.number === number)) {
@@ -224,6 +225,18 @@
         SIMBRIEF_URL,
         "SimBrief",
         "sign in there, check the plan and press Generate",
+      );
+    }
+
+    /**
+     * Asks SkyDemonConnect to open Navigraph Charts with the newest route, in
+     * the PC's browser: it makes a flight of it, in the pilot's own account.
+     */
+    openInCharts() {
+      return this.openOnPc(
+        CHARTS_URL,
+        "Navigraph Charts",
+        "sign in there to see the route",
       );
     }
 

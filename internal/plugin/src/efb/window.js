@@ -102,6 +102,7 @@
         seen: (s) => [s.canLoad.get(), s.page.get().load !== null],
       },
     ],
+    ["openInCharts", { tap: (s) => s.openInCharts(), seen: seenPicked }],
     [
       "openInSkyDemon",
       { tap: (s) => s.openInSkyDemon(), seen: (s) => s.canOpen.get() },

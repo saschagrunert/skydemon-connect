@@ -1692,9 +1692,14 @@
       return this.files.planInSimBrief();
     }
 
+    /** Opens the newest route in Navigraph Charts: see FileOpener. */
+    openInCharts() {
+      return this.files.openInCharts();
+    }
+
     /**
      * Picks the route of the file numbered number for VATSIM's form,
-     * SimBrief's page and useFileRoute: see FileOpener.pick.
+     * SimBrief's page, Navigraph Charts and useFileRoute: see FileOpener.pick.
      */
     pickFileRoute(number) {
       this.files.pick(number);

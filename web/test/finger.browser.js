@@ -98,9 +98,10 @@ for (const device of [PHONE, PC]) {
     device,
     async ({ page, url }) => {
       const release = await early(page, url);
-      // But for the field for a route, which the scripts put into its place.
+      // But for the field for a route, which the scripts put into its place,
+      // and the way to SkyDemon's folder, which only some browsers have.
       const waiting = page
-        .locator("button:not([data-do=paste])")
+        .locator("button:not([data-do=paste], [data-do=pick-folder])")
         .locator("visible=true");
       const below = page.locator(".steps");
       /** Each button that is shown, how it looks and where it is. */

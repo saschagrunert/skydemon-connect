@@ -114,6 +114,22 @@ func find(localAppData, appData string) Installs {
 	return out
 }
 
+// Sources are where the installations are from, e.g. "Steam", as the files'
+// folders tell.
+func (in Installs) Sources() []string {
+	out := make([]string, 0, len(in))
+
+	for _, path := range in {
+		if strings.Contains(path, storePackage) {
+			out = append(out, "Microsoft Store / Xbox app")
+		} else {
+			out = append(out, "Steam")
+		}
+	}
+
+	return out
+}
+
 // State is what the exe.xml files say about SkyDemonConnect.
 type State int
 

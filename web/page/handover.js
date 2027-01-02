@@ -16,6 +16,7 @@
 /** @import { Child } from "./dom.js" */
 
 import { h } from "./dom.js";
+import { hasFolder, takesFolder, writeRoute } from "./folder.js";
 import { settleTaps } from "./frame.js";
 import {
   across,
@@ -149,8 +150,12 @@ export function isDone(app, flight, plan) {
  */
 function toSimBrief(app, flight, plan, missing) {
   const { big } = app.room;
-  const quiet = isCounted(plan) && isNewFile(flight, plan);
-  const more = quiet ? newFile(app, flight, plan) : null;
+  const quiet = isCounted(plan) && (hasFolder(app) || isNewFile(flight, plan));
+  const more = quiet
+    ? hasFolder(app)
+      ? toSim(app, flight, plan)
+      : newFile(app, flight, plan)
+    : null;
   const { simbrief } = app.flightState(flight.id);
   const to = simbriefLink(app, flight, plan);
   if (to === null) {
@@ -399,7 +404,10 @@ function toSkyDemon(app, flight, plan, missing) {
   const { big } = app.room;
   const save = () => saveFile(app, flight, plan);
   const { skydemon } = app.flightState(flight.id);
-  if (skydemon && isDone(app, flight, plan)) {
+  if (hasFolder(app)) {
+    return [missing, toSim(app, flight, plan, isCounted(plan))];
+  }
+  if (skydemon && !skydemon.inFolder && isDone(app, flight, plan)) {
     const how = skydemon.shared ? "Shared" : "Saved";
     return [
       big && fileSaid(app, skydemon),
@@ -439,6 +447,79 @@ function toSkyDemon(app, flight, plan, missing) {
   return [missing, button("save-file", saveFor(), save, options)];
 }
 
+/**
+ * The button that puts the flight as picked into SkyDemon's Routes folder, from
+ * which SkyDemonConnect hands it to the sim.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
+ * @param {boolean} [main]
+ */
+function toSim(app, flight, plan, main = false) {
+  const saved = savedAs(app, flight, plan);
+  const done = saved?.inFolder ? saved : null;
+  const time = done && zulu(done.at);
+  return button(
+    "to-sim",
+    done ? [tick(), "To the sim ", h("b", null, time)] : "To the sim",
+    () => void putInFolder(app, flight, plan),
+    {
+      main: main && !done,
+      class: main && !done ? "" : "quiet",
+      small: done
+        ? app.room.big && bare(done.name)
+        : hasFolder(app)
+          ? "by SkyDemon's Routes folder"
+          : "pick SkyDemon's Routes folder once",
+      label: done ? `To the sim ${time}: ${done.name}. Once more` : "",
+    },
+  );
+}
+
+/**
+ * The same button for a pilot who hasn't picked the folder yet, null for the
+ * others, where it stands beside what the flight is for: see handover.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
+ */
+export const firstToSim = (app, flight, plan) =>
+  takesFolder(app) && !hasFolder(app) && isCounted(plan)
+    ? toSim(app, flight, plan)
+    : null;
+
+/**
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
+ */
+async function putInFolder(app, flight, plan) {
+  const made = fileOf(app, flight, plan);
+  if (!made) {
+    return;
+  }
+  const { answer, bytes } = made;
+  const name = await writeRoute(answer.name, bytes);
+  if (typeof name !== "string") {
+    app.tell(name);
+    return;
+  }
+  if (name === "") {
+    return;
+  }
+  app.flightState(flight.id).skydemon = {
+    at: Date.now(),
+    picks: picksOf(plan),
+    name,
+    whole: answer.wholeAircraft,
+    inFolder: true,
+  };
+  savedPower(app, flight.id);
+  showDone(app, "to-sim");
+}
+
 const saveFor = () =>
   forms("Save for SkyDemon", heard("Save file", "Save file for SkyDemon"));
 
@@ -452,7 +533,8 @@ const saveFor = () =>
  */
 function newFile(app, flight, plan) {
   const save = () => saveFile(app, flight, plan);
-  const saved = savedAs(app, flight, plan);
+  const was = savedAs(app, flight, plan);
+  const saved = was?.inFolder ? null : was;
   const names = newInFile(plan).map((question) =>
     cut(pickedName(app, flight, plan, question)),
   );
@@ -511,6 +593,32 @@ export function savedAs(app, flight, plan) {
 }
 
 /**
+ * Makes the file for SkyDemon, null where that fails, which it says.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
+ * @returns {{ answer: SkyDemonFile, bytes: Uint8Array } | null}
+ */
+function fileOf(app, flight, plan) {
+  try {
+    return (
+      app.planner?.make("skydemon", {
+        flight: flight.id,
+        picks: picksOf(plan),
+        fields: null,
+        goingOnKg: null,
+        air: null,
+        now: Date.now(),
+      }) ?? null
+    );
+  } catch (error) {
+    app.tell(notMade(error));
+    return null;
+  }
+}
+
+/**
  * Makes the file for SkyDemon and saves it.
  *
  * @param {App} app
@@ -519,21 +627,7 @@ export function savedAs(app, flight, plan) {
  */
 function saveFile(app, flight, plan) {
   const picks = picksOf(plan);
-  /** @type {{ answer: SkyDemonFile, bytes: Uint8Array } | undefined} */
-  let made;
-  try {
-    made = app.planner?.make("skydemon", {
-      flight: flight.id,
-      picks,
-      fields: null,
-      goingOnKg: null,
-      air: null,
-      now: Date.now(),
-    });
-  } catch (error) {
-    app.tell(notMade(error));
-    return;
-  }
+  const made = fileOf(app, flight, plan);
   if (!made) {
     return;
   }
@@ -557,6 +651,9 @@ function saveFile(app, flight, plan) {
     showDone(app, "save-file");
   });
 }
+
+/** What is left to do for a route that went into SkyDemon's folder. */
+export const IN_SIM = "SkyDemon shows it once you open it there.";
 
 /**
  * How a file that was just saved gets into SkyDemon, on a small screen.
