@@ -136,9 +136,60 @@ test("window: the page goes to SkyDemonConnect, proven, while one is open", asyn
     assert.ok(!("sender" in page.values) && !("window" in page.values));
   });
   assert.notEqual(new URL(asked[0].url).searchParams.get("id"), "");
+  // The second time without the earlier flights, see below.
   assert.equal(
-    scope.windowJson(scope.windowState(s)),
+    scope.windowJson(Object.assign(scope.windowState(s), { earlier: null })),
     asked[1].init.body.toString(),
+  );
+});
+
+test("window: the earlier flights go once, and again as they change, for another window and after one not taken", async () => {
+  let taken = true;
+  const { s, scope, asked, rested } = feeding(TOKEN, (url, init) =>
+    provenBy(TOKEN, taken ? response(204, "") : response(422, "not known"))(
+      url,
+      init,
+    ),
+  );
+  const earlier = async (challenge) => {
+    s.window.told(challenge);
+    await s.window.tick();
+    rested();
+    const body = asked.at(-1).init.body.toString();
+    const page = JSON.parse(body);
+    assert.deepEqual(page.values.flightsShown.earlier, []);
+    // efbwindow puts them in by this end, see its sameEarlier.
+    assert.equal(body.endsWith(',"earlier":null}'), page.earlier === null);
+    return page.earlier && page.earlier.map((f) => f.name);
+  };
+  const flew = (...names) =>
+    s.flightsShown.set(
+      Object.assign({}, s.flightsShown.get(), {
+        earlier: names.map((name) => ({ name })),
+      }),
+    );
+  assert.deepEqual(await earlier("c1"), []);
+  assert.equal(await earlier("c1"), null);
+  flew("A-B");
+  assert.deepEqual(await earlier("c1"), ["A-B"]);
+  // What else is shown of the flights doesn't send them.
+  s.flightsShown.set(
+    Object.assign({}, s.flightsShown.get(), { name: 'Köln "B-C"' }),
+  );
+  assert.equal(await earlier("c1"), null);
+  assert.equal(await earlier("c1"), null);
+  assert.deepEqual(await earlier("c2"), ["A-B"]);
+  taken = false;
+  assert.equal(await earlier("c2"), null);
+  taken = true;
+  assert.deepEqual(await earlier("c2"), ["A-B"]);
+  assert.equal(await earlier("c2"), null);
+
+  // There they are the page's flights again.
+  const there = new scope.WindowSender(scope.windowJson(scope.windowState(s)));
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(there.flightsShown.get())),
+    JSON.parse(JSON.stringify(s.flightsShown.get())),
   );
 });
 

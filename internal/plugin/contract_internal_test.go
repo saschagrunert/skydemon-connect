@@ -930,6 +930,7 @@ func TestServerTypes(t *testing.T) {
 		"ServerCruiseProfile": reflect.TypeFor[route.CruiseProfile](),
 		"ServerPerformance":   reflect.TypeFor[route.Performance](),
 		"ServerProfile":       reflect.TypeFor[route.Profile](),
+		"ServerTakeoff":       reflect.TypeFor[route.Takeoff](),
 		"ServerWanted":        reflect.TypeFor[route.Wanted](),
 		"ServerNotice":        reflect.TypeFor[route.Notice](),
 		"ServerAlternate":     reflect.TypeFor[route.Alternate](),

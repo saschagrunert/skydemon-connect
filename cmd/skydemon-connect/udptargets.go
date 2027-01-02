@@ -26,6 +26,8 @@ type udpTargets struct {
 	// gen counts the uses: a refresh of an earlier one sets nothing.
 	gen  uint64
 	stop context.CancelFunc
+	// closed is set as the app stops, see close.
+	closed bool
 	// resolver is the one in use, whose addresses the next change
 	// carries over, see targets.Resolver.Carry.
 	resolver *targets.Resolver
@@ -52,11 +54,27 @@ func newUDPTargets(
 	}
 }
 
+// close has no later use start a refresh: the app calls it before it waits
+// for the refreshes to end. The settings may still change then, as Windows
+// ends the session on a thread of its own, and a refresh that starts on a
+// WaitGroup just waited for would panic.
+func (u *udpTargets) close() {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+
+	u.closed = true
+}
+
 // use sends to known, spec's destinations that need no lookup, from now
-// on, and refreshes them by r if spec changes with the network.
+// on, and refreshes them by r if spec changes with the network. Once closed,
+// it does nothing.
 func (u *udpTargets) use(spec *targets.Spec, r *targets.Resolver, known targets.List) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
+
+	if u.closed {
+		return
+	}
 
 	if u.stop != nil {
 		u.stop()

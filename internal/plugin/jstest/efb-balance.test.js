@@ -230,7 +230,10 @@ test("view: without SVG the balance's words and its table remain", () => {
   const { html, there, r } = shown("leaves", false);
   assert.ok(there("balanceCard"));
   assert.ok(!there("balanceDrawn"));
-  assert.equal(textOf(html("balanceSaid")), "After 2:25 h 9 mm too far aft");
+  assert.equal(
+    textOf(html("balanceSaid")),
+    "After 2 h 25 min 9 mm too far aft",
+  );
   r.balanceFold.instance.listeners.click();
   assert.ok(there("balanceMore"));
   assert.doesNotMatch(html("balanceMore"), /svg/);
@@ -420,7 +423,7 @@ test("Sender: without an answer there is no balance, and it is asked for again, 
 });
 
 test("Sender: taxiing out, a balance outside is told where the fuel and payload are as planned, else those alone", async () => {
-  const warn = "Balance 9 mm too far aft after 2:25 h";
+  const warn = "Balance 9 mm too far aft after 2 h 25 min";
   const taxi = async (route, name) => {
     const box = { route, balance: answers(name) };
     const t = cockpitSender(box);
@@ -456,7 +459,7 @@ test("Sender: taxiing out, a balance outside is told where the fuel and payload 
 });
 
 test("Sender: taxiing out, the balance isn't told where the aircraft can't hold all that is planned, or holds more", async () => {
-  const warn = "Balance 9 mm too far aft after 2:25 h";
+  const warn = "Balance 9 mm too far aft after 2 h 25 min";
   const planning = (more, fuel) =>
     Object.assign({}, NAV_ROUTE, {
       loads: [{ name: "Fuel", fuel: true, amount: (fuel || 20) * 3.785411784 }]

@@ -199,6 +199,7 @@
    *   | Exclude<WindowTapName, "tune">
    *   | "shows"
    *   | "setupComing"
+   *   | "pollNow"
    * > & {
    *   tuner: Pick<Tuner, "tune">,
    *   files: Pick<FileOpener, "served">,
@@ -226,7 +227,8 @@
    * will set, see Sender.setupComing, what each tap of WINDOW_TAPS is
    * drawn for, see WindowFeed.seen, and how the last ones went, see
    * WindowFeed.doTaps. The newest route itself is its ID and loads alone, as
-   * the page asks no more of it.
+   * the page asks no more of it. The earlier flights, large with their pilot
+   * logs, are earlier, not in flightsShown, and last: see WindowFeed.body.
    * @param {Sender} s
    */
   function windowState(s) {
@@ -240,6 +242,10 @@
         values[name] = v.get();
       }
     }
+    const { earlier } = s.flightsShown.get();
+    values.flightsShown = Object.assign({}, values.flightsShown, {
+      earlier: [],
+    });
     /** @type {Record<string, any>} */
     const fields = {
       files: { served: s.files.served },
@@ -282,6 +288,7 @@
       coming,
       seen: s.window.seen(),
       tapped: s.window.tapped,
+      earlier: /** @type {EarlierFlight[] | null} */ (earlier),
     };
   }
 
@@ -329,6 +336,29 @@
       this.routes = 0;
       /** @type {{ id: string, done: boolean }[]} */
       this.tapped = [];
+      // kept is what SkyDemonConnect has of the earlier flights, for the
+      // window of its challenge, null for nothing: see body.
+      /** @type {{ challenge: string, earlier: EarlierFlight[] | null } | null} */
+      this.kept = null;
+    }
+
+    /**
+     * The page as it is handed over for the window of challenge: with null for
+     * the earlier flights where SkyDemonConnect has them from a hand-over
+     * before, as they change only with the next flight, and it is work for the
+     * sim to write and sum them up each second. efbwindow puts them back.
+     * @param {ReturnType<typeof windowState>} state
+     * @param {string} challenge
+     */
+    body(state, challenge) {
+      const { kept } = this;
+      const has =
+        kept !== null &&
+        kept.challenge === challenge &&
+        kept.earlier === state.earlier;
+      return wellFormed(
+        windowJson(has ? Object.assign({}, state, { earlier: null }) : state),
+      );
     }
 
     /**
@@ -471,16 +501,23 @@
       let why = "";
       try {
         // As it is sent, see wellFormed.
-        const body = wellFormed(windowJson(windowState(this.sender)));
+        const state = windowState(this.sender);
+        const body = this.body(state, challenge);
         const url = this.url(body);
         const answer = await postProven(url, "window", FETCH_MS, body);
         if (!answer.ok) {
           why = answer.said || "HTTP " + answer.status;
-        } else if (answer.body) {
-          this.doTaps(answer.body, at);
+        } else {
+          this.kept = { challenge, earlier: state.earlier };
+          if (answer.body) {
+            this.doTaps(answer.body, at);
+          }
         }
       } catch (e) {
         why = errorText(e);
+      }
+      if (why !== "") {
+        this.kept = null;
       }
       this.posting = false;
       this.rest();
@@ -557,6 +594,9 @@
       for (const [name, v] of Object.entries(now.values)) {
         to[name] = windowSubject(v);
       }
+      to.flightsShown = windowSubject(
+        Object.assign({}, now.values.flightsShown, { earlier: now.earlier }),
+      );
       for (const [name, v] of Object.entries(now.switches)) {
         to[name] = {
           on: windowSubject(v.on),
@@ -572,6 +612,9 @@
       this.seen = now.seen;
       this.tapped = now.tapped;
     }
+
+    /** The app in the sim asks by itself: without it, no window has a page. */
+    pollNow() {}
 
     counts(route) {
       return this.ofRoute(route).counts;

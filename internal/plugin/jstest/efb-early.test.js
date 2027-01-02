@@ -276,7 +276,7 @@ test("Sender: checked as the engine runs, the fuel and payload warn again as the
 });
 
 test("Sender: a balance outside is told as the engine runs, once, or as the aircraft rolls where it was known only after", async () => {
-  const warn = "Balance 9 mm too far aft after 2:25 h";
+  const warn = "Balance 9 mm too far aft after 2 h 25 min";
   for (const [known, notified] of [
     [warn, 1],
     ["", 0],

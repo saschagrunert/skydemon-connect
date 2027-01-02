@@ -45,6 +45,7 @@ interface ServerRoute {
   routeChosen?: boolean;
   notices?: ServerNotice[];
   simFlight?: number;
+  takeoff?: ServerTakeoff;
   gdl90Weather?: number;
   wanted?: ServerWanted;
   alternate?: ServerAlternate;
@@ -314,6 +315,14 @@ interface BalancePicture {
 interface BalanceAnswer {
   balance: BalancePicture | null;
   missing: string;
+}
+
+// route.Takeoff: the takeoff of the flight in the air.
+interface ServerTakeoff {
+  agoSec: number;
+  lat: number;
+  lon: number;
+  landings: number;
 }
 
 // weatherpost.Post: the sim's METARs as the EFB app sends them to

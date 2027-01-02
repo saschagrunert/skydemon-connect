@@ -170,6 +170,7 @@ class Remote {
     this.ask("aircraft", {
       lat: v["PLANE LATITUDE"],
       lon: v["PLANE LONGITUDE"],
+      altFt: v["PLANE ALTITUDE"],
       knots: v["GROUND VELOCITY"],
       track: v["GPS GROUND TRUE TRACK"],
       onGround: sim.onGround(),

@@ -1843,7 +1843,7 @@ test("loadsHtml: fuel, endurance, payloads, the aircraft's own, escaped", () => 
   for (const text of [
     "<td>Fuel</td><td>95.0 L (25.1 gal)</td>",
     "into 2 of 2 tanks",
-    "<td>Endurance</td><td>3:00 h</td>",
+    "<td>Endurance</td><td>3 h 00 min</td>",
     "after 5.0 L taxi fuel",
     '<td>Pilot</td><td>80 kg</td><td class="sdc-dim">→ Pilot</td>',
     "&lt;b&gt;Dog&lt;/b&gt;",
@@ -1860,7 +1860,7 @@ test("loadsHtml: fuel, endurance, payloads, the aircraft's own, escaped", () => 
     plan: loadPlan(route),
   });
   for (const text of [
-    "<td>Endurance</td><td>2:30 h</td>",
+    "<td>Endurance</td><td>2 h 30 min</td>",
     "after 5.0 L taxi fuel, without 15.0 L unusable",
   ]) {
     assert.ok(usable.includes(text), text + " in " + usable);

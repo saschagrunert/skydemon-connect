@@ -49,6 +49,41 @@ function flightMinutes(page) {
 }
 
 for (const [aircraft, avionics] of AIRCRAFT) {
+  test(
+    aircraft +
+      ", a takeoff rejected after a hop: the page waits for the next, the flight's own",
+    () =>
+      session({ avionics }, async (world) => {
+        const { pilot, skyDemon, sim, clock, efb } = world;
+        const page = efb.open();
+        skyDemon.save(route(EDAA, EDBB, { performance }), { ago: 3600 });
+        await pilot.prepare();
+        pilot.startEngine();
+        await pilot.stand(20);
+        await pilot.taxi(60, 90);
+        await pilot.roll(8, 55, 90);
+        pilot.set({ "SIM ON GROUND": 0, "PLANE ALT ABOVE GROUND": 20 });
+        await world.run(3);
+        pilot.set({ "SIM ON GROUND": 1, "PLANE ALT ABOVE GROUND": 0 });
+        await pilot.roll(5, 45, 90);
+        await pilot.taxi(5, 270);
+        assert.equal(efb.times().takeoff, null);
+        assert.ok(!page.shown("landedCard"));
+        assert.match(page.said("nextCard"), /^Next \| VRP01 /);
+        await pilot.taxi(120, 270);
+
+        const from = clock.zulu();
+        await pilot.depart(EDBB);
+        assert.ok(efb.times().takeoff > from, "the takeoff's time");
+        assert.equal(efb.passed()[0], efb.times().takeoff);
+        await pilot.arrive(EDBB);
+        assert.match(page.said("landed"), PLANNED);
+        // Of the second takeoff alone.
+        assert.ok(flightMinutes(page) < 9);
+        assert.equal(sim.onGround(), true);
+      }),
+  );
+
   for (const [what, second] of [
     ["the same round trip again", null],
     ["the next route", route(EDBB, EDCC, { performance })],

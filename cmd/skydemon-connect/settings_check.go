@@ -23,7 +23,7 @@ var (
 		"twice; give the tablet alone, or leave the field empty for auto")
 	errNoTarget  = errors.New("give the tablet's IP address or host name")
 	errNotFull   = errors.New(`give the folder's full path, e.g. D:\SkyDemon\Routes`)
-	errNotAnAddr = errors.New("isn't an IP address or host name, e.g. 192.168.1.23")
+	errNotAnAddr = errors.New("isn't a device's IP address or host name, e.g. 192.168.1.23")
 	errAutoPort  = errors.New(`"auto" takes no port; leave the field empty for auto`)
 )
 

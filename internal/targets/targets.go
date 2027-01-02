@@ -33,6 +33,7 @@ var (
 	errNoPort   = errors.New("port must be 1-65535")
 	errNotIPv4  = errors.New("not an IPv4 address")
 	errNoIPv4   = errors.New("has no IPv4 address")
+	errNobodys  = errors.New(`no device's address: for this PC and its networks, give "auto"`)
 )
 
 // lookupTimeout bounds one host name lookup, so that a slow DNS server
@@ -663,20 +664,9 @@ func (s *Spec) Describe() string {
 // add adds one host:port target, or a host without a port, which gets
 // the spec's.
 func (s *Spec) add(target string) error {
-	host, port := target, uint64(s.port)
-
-	if strings.Contains(target, ":") {
-		h, portText, err := net.SplitHostPort(target)
-		if err != nil {
-			return errSyntax
-		}
-
-		host = h
-
-		port, err = strconv.ParseUint(portText, 10, 16)
-		if err != nil || port == 0 {
-			return errNoPort
-		}
+	host, port, err := s.split(target)
+	if err != nil {
+		return err
 	}
 
 	if host == "" {
@@ -689,18 +679,40 @@ func (s *Spec) add(target string) error {
 	}
 
 	if !isIP {
-		s.addHost(hostPort{name: host, port: uint16(port)})
+		s.addHost(hostPort{name: host, port: port})
 
 		return nil
 	}
 
-	if ip = ip.Unmap(); !ip.Is4() {
+	switch ip = ip.Unmap(); {
+	case !ip.Is4():
 		return errNotIPv4
+	case ip.IsUnspecified():
+		return errNobodys
 	}
 
-	s.fixed = append(s.fixed, netip.AddrPortFrom(ip, uint16(port)))
+	s.fixed = append(s.fixed, netip.AddrPortFrom(ip, port))
 
 	return nil
+}
+
+// split is target's host and port, the spec's for one without.
+func (s *Spec) split(target string) (string, uint16, error) {
+	if !strings.Contains(target, ":") {
+		return target, s.port, nil
+	}
+
+	host, portText, err := net.SplitHostPort(target)
+	if err != nil {
+		return "", 0, errSyntax
+	}
+
+	port, err := strconv.ParseUint(portText, 10, 16)
+	if err != nil || port == 0 {
+		return "", 0, errNoPort
+	}
+
+	return host, uint16(port), nil
 }
 
 // addHost adds hp to the names to look up, unless it is there already, in
@@ -716,8 +728,8 @@ func (s *Spec) addHost(hp hostPort) {
 
 // isHostName reports whether host is a syntactically valid DNS name that
 // can't be taken for a mistyped IPv4 address, such as 192.168.1.300: its
-// labels are letters, digits and inner hyphens, and the last one is not all
-// digits.
+// labels are letters, digits, underscores, as Windows takes in a PC's name,
+// and inner hyphens, and the last one is not all digits.
 func isHostName(host string) bool {
 	const maxLen = 253
 
@@ -741,7 +753,8 @@ func isLabel(l string) bool {
 }
 
 func isLabelRune(r rune) bool {
-	return r == '-' || '0' <= r && r <= '9' || 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z'
+	return r == '-' || r == '_' || '0' <= r && r <= '9' ||
+		'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z'
 }
 
 func allDigits(s string) bool {

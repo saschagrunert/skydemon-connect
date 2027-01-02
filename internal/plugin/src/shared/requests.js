@@ -185,7 +185,7 @@
    * The route of an answer of SkyDemonConnect's, ok or 404, as fetchWithin
    * gives it, with its body, as text: { route, reason, setup, loads, next,
    * bug, bugDone, setupDone, setupRun, setupPlan, setupState, routeState,
-   * routeText, routeChosen, notices, simFlight, weather, wanted, version,
+   * routeText, routeChosen, notices, simFlight, takeoff, weather, wanted, version,
    * window, notConnected },
    * route null for a 404, reason then why, "" for none saved yet, also
    * from an older SkyDemonConnect, which says none; setup whether the
@@ -207,7 +207,8 @@
    * it load the route, see SkyDemonConnectRoutePlugin.chose; notices, for
    * the EFB app, what SkyDemonConnect tells the pilot, see noticesOf, none
    * for none; simFlight, the flight the sim runs, see simFlightOf, null
-   * for none, also from an older SkyDemonConnect; weather, for the EFB
+   * for none, also from an older SkyDemonConnect; takeoff, for the EFB app,
+   * that of the flight in the air, see takeoffTold; weather, for the EFB
    * app, the set of the sim's METARs SkyDemonConnect wants, see countOf
    * and SimWeather, 0 while it wants none; wanted, for the route plugin,
    * what the pilot tapped for it on the EFB app's page, see wantedOf, null
@@ -274,6 +275,7 @@
       procedures: textOf(from.avionicsProcedures),
       notices: noticesOf(from.notices),
       simFlight: simFlightOf(from.simFlight),
+      takeoff: takeoffTold(from.takeoff),
       weather: countOf(from.gdl90Weather),
       wanted: wantedOf(from.wanted),
       version: textOf(from.version),
@@ -305,6 +307,23 @@
   function simFlightOf(v) {
     return Number.isInteger(v) && /** @type {number} */ (v) > 0
       ? /** @type {number} */ (v)
+      : null;
+  }
+
+  /**
+   * v, an answer's takeoff, that of the flight in the air as SkyDemonConnect
+   * saw it: null for none, also from an older one, or one that can't be.
+   * @param {any} v
+   * @returns {ServerTakeoff | null}
+   */
+  function takeoffTold(v) {
+    return v && v.agoSec >= 0 && v.agoSec < SECONDS_PER_DAY / 2 && onGlobe(v)
+      ? {
+          agoSec: v.agoSec,
+          lat: v.lat,
+          lon: v.lon,
+          landings: countOf(v.landings),
+        }
       : null;
   }
 

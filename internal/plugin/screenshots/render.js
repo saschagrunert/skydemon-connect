@@ -480,7 +480,7 @@ async function checkSaid(open, size) {
     return [
       ["From takeoff on", "188 mm too far forward"],
       ["At worst, by tank", "88 mm too far forward"],
-      ["Forward limit, after 2:28 h", "188 mm inside"],
+      ["Forward limit, after 2 h 28 min", "188 mm inside"],
       ["With less than 88 imp gal usable left", "Too far forward"],
       ["With the last of the usable fuel", "Too far forward"],
     ].filter((words) => high(...words) > least);

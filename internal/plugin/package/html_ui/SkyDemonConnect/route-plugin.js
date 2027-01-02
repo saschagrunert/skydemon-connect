@@ -534,6 +534,9 @@
   // helicopters climb before speeding up.
   const TAKEOFF_KT = TAXI_KT;
   const TAKEOFF_AGL_FT = 50;
+  // A takeoff this short, in seconds, that never got TAKEOFF_AGL_FT up was
+  // none, see Blocks.takeBack; a longer flight that low is one.
+  const HOP_S = 60;
   const SECONDS_PER_DAY = 86400;
   // The sim's UTC that went on by this much more or less than the sim's
   // time, in seconds, since the look before, was set: see
@@ -1588,7 +1591,7 @@
    * The route of an answer of SkyDemonConnect's, ok or 404, as fetchWithin
    * gives it, with its body, as text: { route, reason, setup, loads, next,
    * bug, bugDone, setupDone, setupRun, setupPlan, setupState, routeState,
-   * routeText, routeChosen, notices, simFlight, weather, wanted, version,
+   * routeText, routeChosen, notices, simFlight, takeoff, weather, wanted, version,
    * window, notConnected },
    * route null for a 404, reason then why, "" for none saved yet, also
    * from an older SkyDemonConnect, which says none; setup whether the
@@ -1610,7 +1613,8 @@
    * it load the route, see SkyDemonConnectRoutePlugin.chose; notices, for
    * the EFB app, what SkyDemonConnect tells the pilot, see noticesOf, none
    * for none; simFlight, the flight the sim runs, see simFlightOf, null
-   * for none, also from an older SkyDemonConnect; weather, for the EFB
+   * for none, also from an older SkyDemonConnect; takeoff, for the EFB app,
+   * that of the flight in the air, see takeoffTold; weather, for the EFB
    * app, the set of the sim's METARs SkyDemonConnect wants, see countOf
    * and SimWeather, 0 while it wants none; wanted, for the route plugin,
    * what the pilot tapped for it on the EFB app's page, see wantedOf, null
@@ -1677,6 +1681,7 @@
       procedures: textOf(from.avionicsProcedures),
       notices: noticesOf(from.notices),
       simFlight: simFlightOf(from.simFlight),
+      takeoff: takeoffTold(from.takeoff),
       weather: countOf(from.gdl90Weather),
       wanted: wantedOf(from.wanted),
       version: textOf(from.version),
@@ -1708,6 +1713,23 @@
   function simFlightOf(v) {
     return Number.isInteger(v) && /** @type {number} */ (v) > 0
       ? /** @type {number} */ (v)
+      : null;
+  }
+
+  /**
+   * v, an answer's takeoff, that of the flight in the air as SkyDemonConnect
+   * saw it: null for none, also from an older one, or one that can't be.
+   * @param {any} v
+   * @returns {ServerTakeoff | null}
+   */
+  function takeoffTold(v) {
+    return v && v.agoSec >= 0 && v.agoSec < SECONDS_PER_DAY / 2 && onGlobe(v)
+      ? {
+          agoSec: v.agoSec,
+          lat: v.lat,
+          lon: v.lon,
+          landings: countOf(v.landings),
+        }
       : null;
   }
 
@@ -17952,13 +17974,19 @@
       // that it stayed up long enough to have moved off, see stayedUp;
       // flown, whether it flew since, as fast or high as for a takeoff.
       // airStart: the flight started in the air, flown without a lift-off
-      // seen, so that none after it is its takeoff. lastLook is where the
+      // seen, so that none after it is its takeoff. rose: it was
+      // TAKEOFF_AGL_FT up since its takeoff, see takeBack. told: where its
+      // takeoff was and how often it landed since, null for one seen, or
+      // none, see tookOff. lastLook is where the
       // aircraft was at the last look, and whether off the ground as fast
       // or high as for a takeoff, { at, up }, null before: see flies.
       this.airborneSince = null;
       this.lifted = false;
       this.flown = false;
       this.airStart = false;
+      this.rose = false;
+      /** @type {{ lat: number, lon: number, landings: number } | null} */
+      this.told = null;
       /** @type {{ at: { lat: number, lon: number }, up: boolean } | null} */
       this.lastLook = null;
       /** @type {BlockTimes} */
@@ -18128,6 +18156,7 @@
         if (flies) {
           this.flewOn();
         }
+        this.rose = this.rose || agl >= TAKEOFF_AGL_FT;
       }
 
       // Also without a takeoff, for a flight started in the air.
@@ -18141,6 +18170,7 @@
       this.ran = this.ran || running;
       if (onGround) {
         this.flown = false;
+        this.takeBack(gs);
         this.standsOrTaxies(zulu, gs, running);
         this.turnsAround(zulu, gs, running);
       }
@@ -18232,11 +18262,61 @@
       // bounce or a touch and go: its takeoff came before it.
       if (t.takeoff === null && !this.airStart) {
         t.takeoff = since;
+        this.rose = false;
       }
       // A touch and go, a bounce: the landing is the next one.
       t.landing = null;
       t.onBlocks = null;
       t.engineStop = null;
+    }
+
+    /**
+     * Takes in the takeoff of the flight in the air, as SkyDemonConnect saw
+     * it, null for none: where this began to look only in the air, as the EFB
+     * app that starts as the pilot opens the tablet. It is this flight's
+     * takeoff then, as one seen, but that nothing is known of the way since.
+     * @param {ServerTakeoff | null} takeoff
+     */
+    tookOff(takeoff) {
+      const { times, prev, clock } = this;
+      if (
+        !takeoff ||
+        !this.airStart ||
+        !clock ||
+        !prev ||
+        prev.onGround ||
+        times.takeoff !== null
+      ) {
+        return;
+      }
+      const { lat, lon, landings } = takeoff;
+      times.takeoff = timeOfDay(clock.zulu - takeoff.agoSec);
+      this.airStart = false;
+      this.rose = true;
+      this.told = { lat, lon, landings };
+      this.takeoffs.unshift({ lat, lon });
+    }
+
+    /**
+     * Takes back the takeoff and its landing as the aircraft slows to taxi
+     * after a hop, e.g. a takeoff rejected right after the lift-off: one of
+     * HOP_S at most that never got TAKEOFF_AGL_FT up. The flight's takeoff is
+     * the next one then. Only its times: ground, landings and takeoffs keep
+     * it, as the aircraft did fly.
+     * @param {number} gs
+     */
+    takeBack(gs) {
+      const t = this.times;
+      if (
+        gs < TAXI_KT &&
+        !this.rose &&
+        t.takeoff !== null &&
+        t.landing !== null &&
+        secondsBetween(t.takeoff, t.landing) <= HOP_S
+      ) {
+        t.takeoff = null;
+        t.landing = null;
+      }
     }
 
     /**

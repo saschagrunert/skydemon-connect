@@ -119,6 +119,11 @@ type Window struct {
 	page         []byte
 	number       int
 	taken, other time.Time
+	// earlier are the earlier flights of a page, as the EFB app earlierOf
+	// handed them over last for the window open, nil for none: see
+	// wholeLocked.
+	earlier   []byte
+	earlierOf string
 	// started is when the last hand-over began, see handEvery, and asks how
 	// often the page asked since second, see askedTooOften.
 	started time.Time
@@ -181,6 +186,7 @@ func (w *Window) ask() (news, []byte, int) {
 		w.challenge = rand.Text()
 		w.opened = now
 		w.from, w.counts = "", map[string]uint64{}
+		w.earlier, w.earlierOf = nil, ""
 	}
 
 	w.asked = now

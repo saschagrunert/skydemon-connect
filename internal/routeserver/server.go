@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -210,6 +211,10 @@ type Config struct {
 	// which each answer tells, also while SkyDemon routes are off.
 	// Without, none.
 	SimFlight func() int
+	// Takeoff is the takeoff of the flight in the air, and whether it is
+	// known, see feed.Feed.Takeoff and route.Told.Takeoff, which each answer
+	// to the EFB app tells. Without, none.
+	Takeoff func() (position.Takeoff, bool)
 	// Version is SkyDemonConnect's, which each answer tells, see
 	// route.Route.Version, also while SkyDemon routes are off: "" for
 	// none.
@@ -717,6 +722,7 @@ func (s *Server) told(query url.Values, plugin bool) route.Told {
 
 	if plugin {
 		told.Notices, told.Window = s.noticesFor(query), s.windowFor(query)
+		told.Takeoff = s.takeoffFor(query)
 
 		if s.cfg.NotConnected != nil {
 			told.NotConnected = s.cfg.NotConnected()
@@ -724,6 +730,23 @@ func (s *Server) told(query url.Values, plugin bool) route.Told {
 	}
 
 	return told
+}
+
+// takeoffFor is Config's Takeoff for the EFB app's request of query, nil
+// without one, or for another client's.
+func (s *Server) takeoffFor(query url.Values) *route.Takeoff {
+	if s.cfg.Takeoff == nil || clientOf(query.Get(ClientParam)) != clientEFB {
+		return nil
+	}
+
+	t, ok := s.cfg.Takeoff()
+	if !ok {
+		return nil
+	}
+
+	return &route.Takeoff{
+		AgoSec: math.Round(t.Ago.Seconds()), Lat: t.Lat, Lon: t.Lon, Landings: t.Landings,
+	}
 }
 
 // simFlight is the flight the sim runs, by Config's SimFlight, see

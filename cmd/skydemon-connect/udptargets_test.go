@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/netip"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -290,5 +291,43 @@ func TestUDPTargetsChangeKeepsHostNames(t *testing.T) {
 
 	if len(sets) != 2 || !slices.Equal(sets[1], looked) {
 		t.Errorf("applied again: sets %v, want %v kept", sets, looked)
+	}
+}
+
+// Once closed, a change starts no refresh, so that the app's work can be
+// waited for meanwhile: Windows ends the session on another thread than the
+// settings'. Without it, this panics now and then, and is a data race.
+func TestUDPTargetsClosed(t *testing.T) {
+	t.Parallel()
+
+	spec, err := targets.Parse("tablet.invalid", foreflight.Port)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for range 50 {
+		var work sync.WaitGroup
+
+		ctx, cancel := context.WithCancel(t.Context())
+		u := newUDPTargets(ctx, &work, feed.New(feed.Outputs{}, testutil.Log(t)), testutil.Log(t))
+		changed := make(chan struct{})
+
+		go func() {
+			defer close(changed)
+
+			u.change(spec)
+		}()
+
+		u.close()
+		cancel()
+		work.Wait()
+		<-changed
+
+		gen := u.gen
+		u.change(spec)
+
+		if u.gen != gen {
+			t.Fatal("targets used after the end")
+		}
 	}
 }

@@ -475,11 +475,17 @@
 
   /**
    * A time planned, or to go to a point after the next, in seconds, as
-   * whole minutes, "16 min", from an hour on "1:05 h".
+   * whole minutes, "16 min", from an hour on "1 h 05 min", as the web planner
+   * has it.
    */
   function timeText(sec) {
     const min = Math.round(sec / 60);
-    return min < 60 ? min + " min" : duration(sec) + " h";
+    return min < 60
+      ? min + " min"
+      : Math.floor(min / 60) +
+          " h " +
+          String(min % 60).padStart(2, "0") +
+          " min";
   }
 
   /** The time to go to the next point, as timeText, but "9:24 min". */
@@ -1141,7 +1147,14 @@
         const ata = this.passedAt(i);
         return logCell(ata !== null ? zuluText(ata) : "", "");
       }
-      return logCell(after !== null ? "+" + timeText(after) : "", "");
+      // From an hour on "+1 h 05", as the web planner on a phone: the column
+      // has no room for more.
+      return logCell(
+        after !== null
+          ? "+" + timeText(after).replace(/( h \d+) min$/, "$1")
+          : "",
+        "",
+      );
     }
 
     /**

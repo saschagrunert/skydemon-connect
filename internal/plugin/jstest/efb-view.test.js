@@ -80,9 +80,9 @@ test("routeHtml: the pilot log as planned, and in flight with the times and fuel
   for (const text of [
     "<td></td><td></td><td></td><td></td><td>60.0</td></tr>",
     "<td>FL55</td><td>090</td><td>60</td><td>+30 min</td><td>45.0</td></tr>",
-    "<td>4,500</td><td>090</td><td>60</td><td>+1:00 h</td><td>30.0</td></tr>",
+    "<td>4,500</td><td>090</td><td>60</td><td>+1 h 00</td><td>30.0</td></tr>",
     '<tr class="sdc-total"><td colspan="6">' +
-      sdcList("Total 120 NM", "1:00 h", "30.0 L") +
+      sdcList("Total 120 NM", "1 h 00 min", "30.0 L") +
       "</td></tr>",
   ]) {
     assert.ok(before.includes(text), text + " in " + before);
@@ -1149,7 +1149,7 @@ test("routeHtml: every row has a cell for each column, every value its place", (
         "3,000",
         "090",
         "60",
-        live ? "01:00Z" + sub("10:00 min") : "+1:00 h",
+        live ? "01:00Z" + sub("10:00 min") : "+1 h 00",
         live ? "27.2" + sub(planned("10.0")) : "10.0",
       ),
     ];
@@ -1570,10 +1570,10 @@ test("the times planned and to go in minutes, as hours from an hour on, each wit
     [564, "9 min", "9:24 min", "0:09"],
     [2520, "42 min", "42:00 min", "0:42"],
     [3569, "59 min", "59:29 min", "0:59"],
-    [3599.4, "1:00 h", "59:59 min", "1:00"],
-    [3599.6, "1:00 h", "1:00 h", "1:00"],
-    [3900, "1:05 h", "1:05 h", "1:05"],
-    [36060, "10:01 h", "10:01 h", "10:01"],
+    [3599.4, "1 h 00 min", "59:59 min", "1:00"],
+    [3599.6, "1 h 00 min", "1 h 00 min", "1:00"],
+    [3900, "1 h 05 min", "1 h 05 min", "1:05"],
+    [36060, "10 h 01 min", "10 h 01 min", "10:01"],
   ]) {
     assert.deepEqual(
       [timeText(sec), toGoText(sec), duration(sec)],
@@ -1606,17 +1606,31 @@ test("nextHtml and routeHtml: the next point's time to go is the same in both, t
       (m) => m[1],
     );
   const card = (l) =>
-    /<div class="sdc-huge">([^<]*)<span> (min|h) to go</
-      .exec(nextHtml(scope, d, l))
-      .slice(1)
-      .join(" ");
+    /NM<[^]*?<div class="sdc-huge">(.*?) to go</
+      .exec(nextHtml(scope, d, l))[1]
+      .replace(/<[^>]*>/g, "");
   const short = live(564, 960, 3900);
-  assert.deepEqual(toGo(short), ["9:24 min", "16 min", "1:05 h"]);
+  assert.deepEqual(toGo(short), ["9:24 min", "16 min", "1 h 05 min"]);
   assert.equal(card(short), "9:24 min");
   assert.equal(card(live(40, 960, 3900)), "0:40 min");
   const long = live(3900, 4000, 7200);
-  assert.deepEqual(toGo(long), ["1:05 h", "1:07 h", "2:00 h"]);
-  assert.equal(card(long), "1:05 h");
+  assert.deepEqual(toGo(long), ["1 h 05 min", "1 h 07 min", "2 h 00 min"]);
+  assert.equal(card(long), "1 h 05 min");
+});
+
+test("view: a tap on the status line asks SkyDemonConnect at once while it isn't answering", () => {
+  const { sender, r } = viewed();
+  let polled = 0;
+  sender.pollNow = () => polled++;
+  const tap = () => r.statusBar.instance.listeners.click();
+  tap();
+  assert.equal(polled, 0);
+  sender.failing = "x";
+  tap();
+  assert.equal(polled, 1);
+  sender.failing = null;
+  tap();
+  assert.equal(polled, 1);
 });
 
 test("nextHtml: the next point, how far, how long and the heading, and the destination", () => {
@@ -6188,7 +6202,10 @@ test("keepTogether: no break between a number and its unit or name", () => {
   const N = "\u00a0";
   for (const [html, kept] of [
     ["fuel 140 L (37.0 gal)", "fuel 140" + N + "L (37.0" + N + "gal)"],
-    ["4:26 h at 8.2 gal/h", "4:26" + N + "h at 8.2" + N + "gal/h"],
+    [
+      "4 h 26 min at 8.2 gal/h",
+      "4" + N + "h 26" + N + "min at 8.2" + N + "gal/h",
+    ],
     ["130° true, HDG 128°M", "130°" + N + "true, HDG" + N + "128°M"],
     ["start (6 NM away)", "start (6" + N + "NM away)"],
     ["wind 250°T 14 kt", "wind 250°T 14" + N + "kt"],

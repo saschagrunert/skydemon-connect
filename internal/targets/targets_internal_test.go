@@ -148,6 +148,8 @@ func TestParseErrors(t *testing.T) {
 		{"192.168.1:49002", errBadHost},
 		{"ipad .local:49002", errBadHost},
 		{"-ipad.local:49002", errBadHost},
+		{"0.0.0.0", errNobodys},
+		{"[::ffff:0.0.0.0]:49002", errNobodys},
 		{"auto:4000", errAutoPort},
 		{"AUTO:4000", errAutoPort},
 	} {

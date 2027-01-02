@@ -30,7 +30,7 @@
    */
 
   // How many earlier flights are kept: the page goes to its window on the PC
-  // each second with all of them, see windowState.
+  // with all of them, see WindowFeed.body.
   const MAX_EARLIER = 5;
 
   /**

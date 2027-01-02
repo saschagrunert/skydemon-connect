@@ -294,6 +294,11 @@ type Told struct {
 	// started anew. The route server sets it with each answer, as
 	// Follows.
 	SimFlight int `json:"simFlight,omitempty"`
+	// Takeoff is, for the EFB app, the takeoff of the flight in the air, nil,
+	// left out, for none seen, see feed.Feed.Takeoff: an app that started only
+	// in the air, as the pilot opened the tablet, hasn't seen it. The route
+	// server sets it with each answer, as Follows.
+	Takeoff *Takeoff `json:"takeoff,omitempty"`
 	// GDL90Weather is, for the EFB app, whether SkyDemonConnect sends
 	// the sim's METARs with GDL90, which it then hands over: 0, left
 	// out, while it doesn't, e.g. with GDL90 off, else the set of those
@@ -321,6 +326,15 @@ type Told struct {
 	// connected: "", left out, for nothing, also where that isn't known.
 	// The route server sets it with each answer, as Follows.
 	NotConnected string `json:"notConnected,omitempty"`
+}
+
+// Takeoff is a takeoff, see Told.Takeoff: how many seconds of the sim's time
+// ago it was, where, and how often the aircraft landed and flew on since.
+type Takeoff struct {
+	AgoSec   float64 `json:"agoSec"`
+	Lat      float64 `json:"lat"`
+	Lon      float64 `json:"lon"`
+	Landings int     `json:"landings"`
 }
 
 // Route is a route as the plugin takes it.

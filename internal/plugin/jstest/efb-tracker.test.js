@@ -593,7 +593,7 @@ test("blockTimes: started at parking ready to taxi, off blocks as it moves", () 
   tick({});
   tick({ gs: 10, runway: true }); // onto the runway later: no matter
   tick({ gs: 60 });
-  tick({ ground: false, agl: 20 });
+  tick({ ground: false, agl: 60 });
   tick({ ground: true, agl: 0, gs: 50, runway: false });
   tick({ gs: 10 });
   stand(tick, 6);
@@ -1640,6 +1640,50 @@ test("blockTimes: started in the air, a bounce or a touch and go is no takeoff",
   ({ times } = tick({ ground: true, agl: 0, gs: 55 }));
   assert.equal(times.takeoff, null);
   assert.equal(times.landing, 1015);
+});
+
+test("blockTimes: a takeoff rejected after a hop is taken back, not one of a minute, nor once 50 ft up", () => {
+  const hop = (agl, looks) => {
+    const { t, tick } = tracker({
+      zulu: 1000,
+      gs: 10,
+      ground: true,
+      running: true,
+    });
+    const both = ({ times }) => [times.takeoff, times.landing];
+    for (const gs of [10, 20, 55]) {
+      tick({ gs });
+    }
+    for (let i = 0; i < looks; i++) {
+      tick({ ground: false, agl });
+    }
+    tick({ ground: true, agl: 0, gs: 50 });
+    // Still as fast as a takeoff run, a bounce maybe, then slow to taxi.
+    const fast = both(tick({ gs: 30 }));
+    return { t, tick, fast, slow: both(tick({ gs: 29 })) };
+  };
+  const { t, tick, fast, slow } = hop(20, 4);
+  assert.deepEqual(fast, [1004, 1008]);
+  assert.deepEqual(slow, [null, null]);
+  // It did fly, off the blocks it left, and did land.
+  assert.equal(t.blocks.times.offBlocks, 1001);
+  assert.equal(t.blocks.landings, 1);
+  // The next takeoff, at 1013, is the flight's, and is taken back no more.
+  tick({ gs: 55 });
+  tick({ gs: 60 });
+  tick({ ground: false, agl: 20 });
+  tick({ agl: 60 });
+  tick({ ground: true, agl: 0 });
+  assert.equal(tick({ gs: 5 }).times.takeoff, 1013);
+
+  for (const [agl, looks] of [
+    [50, 4],
+    [20, 61],
+  ]) {
+    const kept = hop(agl, looks);
+    assert.deepEqual(kept.slow, kept.fast);
+    assert.equal(kept.fast[0], 1004);
+  }
 });
 
 test("blockTimes: the ground flag dropping for a moment at the stand isn't off blocks", () => {

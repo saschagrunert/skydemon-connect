@@ -23,7 +23,8 @@
    * and air the way through the air, climbSec and climbAir the time and the
    * way through the air of what it climbed, pausedSec the time in an
    * active pause, and gaps how often it wasn't looked at for longer than
-   * CRUISE_GAP_S, or the sim had no speed.
+   * CRUISE_GAP_S, or the sim had no speed, -1 at a takeoff it didn't see,
+   * see Measured.unseen.
    * @typedef {{ zulu: number, fob: number, sec: number, nm: number, air: number, climbSec: number, climbAir: number, pausedSec: number, gaps: number }} Look
    */
 
@@ -313,6 +314,9 @@
           this.fuel = held;
         }
       }
+      if (this.off && t.takeoff === null) {
+        this.forgetHop(blocks);
+      }
       const before = this.looks[this.looks.length - 1];
       const sec = before ? secondsBetween(before.zulu, zulu) : 0;
       if (this.fuel && t.engineStop === null) {
@@ -340,7 +344,9 @@
         }
       }
       if (this.off === null && t.takeoff !== null) {
-        this.off = this.lookAt(t.takeoff);
+        this.off = blocks.told
+          ? this.unseen(t.takeoff, now)
+          : this.lookAt(t.takeoff);
       }
       this.notePoints(tracker);
       this.wayIn.look(now.sec, onGround, tracker.gps.next);
@@ -348,11 +354,29 @@
       this.touchDown(blocks, now, onGround);
       if (!flying || !running || !before || sec > CRUISE_GAP_S) {
         this.endStretch();
+      } else if (now.pausedSec > before.pausedSec) {
+        // Whatever the speeds say in an active pause, it is no cruise: the
+        // minute begun doesn't count, what came before it does.
+        this.minute = null;
       } else if (sec > 0) {
         this.gather(before.fob, fob, tracker.flowNow, sec);
       }
       this.sumUp(tracker, zulu);
       this.keeper.tick();
+    }
+
+    /**
+     * Forgets the takeoff and the landing of a hop, which were none, see
+     * Blocks.takeBack: the flight starts with the next takeoff. The fuel used
+     * counts on.
+     * @param {Blocks} blocks
+     */
+    forgetHop(blocks) {
+      const { fuel } = this;
+      this.startOver();
+      this.fuel = fuel;
+      this.firstTakeoff = blocks.takeoffs.length;
+      this.touchdowns = blocks.landings;
     }
 
     /**
@@ -466,6 +490,19 @@
         this.looks[this.looks.length - 1],
       );
       return off(near) <= CRUISE_GAP_S ? near : null;
+    }
+
+    /**
+     * The look there would have been at the takeoff at zulu that only
+     * SkyDemonConnect saw, see Blocks.tookOff, as of now: its time alone, and
+     * gaps as no other look has, so that no way or wind since is told.
+     * @param {number} zulu
+     * @param {Look} now
+     * @returns {Look}
+     */
+    unseen(zulu, now) {
+      const sec = now.sec - secondsBetween(zulu, now.zulu);
+      return Object.assign({}, now, { zulu, sec, fob: NaN, gaps: -1 });
     }
 
     /**
@@ -695,13 +732,15 @@
     }
 
     /**
-     * The fuel used so far, see Flown, of the flight of block times t.
+     * The fuel used so far, see Flown, of the flight of block times t: not
+     * known of one whose takeoff wasn't seen.
      * @param {BlockTimes} t
      * @returns {Pick<Flown, "fuelGal" | "flowGal">}
      */
     fuelUsed(t) {
       const fuel = this.fuel;
-      return t.takeoff !== null && fuel && !fuel.changed && fuel.used > 0
+      const seen = t.takeoff !== null && !(this.off && this.off.gaps < 0);
+      return seen && fuel && !fuel.changed && fuel.used > 0
         ? { fuelGal: fuel.used, flowGal: fuel.flowed }
         : { fuelGal: null, flowGal: 0 };
     }
@@ -761,13 +800,18 @@
      * TURNAROUND_S, the flight is longer than it. The leg flown tells that
      * it was flown to its end; once another came in the air, only where
      * that isn't its start too. One straight from an airport back to it,
-     * without a point between, plans no way to compare a circuit with.
+     * without a point between, plans no way to compare a circuit with. Nor
+     * does a takeoff only told, see Blocks.tookOff, with landings since.
      * @param {Tracker} tracker
      * @returns {RouteDetails | null}
      */
     arrived(tracker) {
       const d = this.taken;
+      const { told } = tracker.blocks;
       if (!d || !d.legs || !(d.legs.nm > 0) || this.landings.length > 1) {
+        return null;
+      }
+      if (told && told.landings > 0) {
         return null;
       }
       const pts = d.route.points;

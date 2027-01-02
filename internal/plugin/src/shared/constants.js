@@ -505,6 +505,9 @@
   // helicopters climb before speeding up.
   const TAKEOFF_KT = TAXI_KT;
   const TAKEOFF_AGL_FT = 50;
+  // A takeoff this short, in seconds, that never got TAKEOFF_AGL_FT up was
+  // none, see Blocks.takeBack; a longer flight that low is one.
+  const HOP_S = 60;
   const SECONDS_PER_DAY = 86400;
   // The sim's UTC that went on by this much more or less than the sim's
   // time, in seconds, since the look before, was set: see

@@ -19,6 +19,12 @@
     }
   ],
   "simFlight": 2,
+  "takeoff": {
+    "agoSec": 754,
+    "lat": 50.866,
+    "lon": 7.1427,
+    "landings": 1
+  },
   "gdl90Weather": 3,
   "wanted": {
     "do": "load",

@@ -299,7 +299,8 @@ With the EFB app's words in brackets, where they differ.
 
 - `SkyDemonConnect isn't answering: start it, and tick Start with MSFS`
 
-  Do so, the tick in its **Settings…**. If you can't find the exe, see
+  Do so, the tick in its **Settings…**. A tap on the line asks it at once,
+  else it may take half a minute. If you can't find the exe, see
   [Where to put it](install.md#where-to-put-it).
 
 - `SkyDemonConnect answers with an error: see SkyDemonConnect.log`,
@@ -677,7 +678,7 @@ shows too are under [balloons](#in-balloons-and-the-trays-boxes).
   reserve, or too heavy: tap **Load fuel and payload**, or refuel or drain by hand.
   [Why](rules.md#before-takeoff)
 
-- `Balance 9 mm too far aft after 2:25 h`,
+- `Balance 9 mm too far aft after 2 h 25 min`,
   `Balance 40 kg too heavy from takeoff on` (notification:
   `Before takeoff: …`)
 
@@ -748,7 +749,8 @@ shows too are under [balloons](#in-balloons-and-the-trays-boxes).
 - `Landed at EDFE` without **Fuel used**
 
   Fuel was added or taken out between engine start and stop, MSFS's
-  unlimited fuel was on, or the flight began in the air.
+  unlimited fuel was on, or the flight began, or you first opened the tablet,
+  in the air.
   [Why](rules.md#the-flight-summed-up)
 
 - No `Approach` and its stars above the landing's

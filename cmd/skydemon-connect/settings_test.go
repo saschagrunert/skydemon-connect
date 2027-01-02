@@ -245,6 +245,8 @@ func TestTablet(t *testing.T) {
 			errTabletAuto,
 		},
 		{"bad host!", "127.0.0.1,bad host!", "bad host!", errNotAnAddr},
+		{"0.0.0.0", "127.0.0.1,0.0.0.0", "0.0.0.0", errNotAnAddr},
+		{"My_iPad", "127.0.0.1,My_iPad", "My_iPad", nil},
 		{" , ", ",", ",", errNoTarget},
 	} {
 		udp := udpFor(tc.typed)
@@ -262,7 +264,7 @@ func TestTablet(t *testing.T) {
 		t.Errorf("with the port: %q", got)
 	}
 
-	want := `"192.168.1" isn't an IP address or host name, e.g. 192.168.1.23`
+	want := `"192.168.1" isn't a device's IP address or host name, e.g. 192.168.1.23`
 
 	err := checkTablet(" 192.168.1 ")
 	if err == nil || err.Error() != want {

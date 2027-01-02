@@ -556,6 +556,9 @@
   // helicopters climb before speeding up.
   const TAKEOFF_KT = TAXI_KT;
   const TAKEOFF_AGL_FT = 50;
+  // A takeoff this short, in seconds, that never got TAKEOFF_AGL_FT up was
+  // none, see Blocks.takeBack; a longer flight that low is one.
+  const HOP_S = 60;
   const SECONDS_PER_DAY = 86400;
   // The sim's UTC that went on by this much more or less than the sim's
   // time, in seconds, since the look before, was set: see
@@ -1331,7 +1334,7 @@
    * The route of an answer of SkyDemonConnect's, ok or 404, as fetchWithin
    * gives it, with its body, as text: { route, reason, setup, loads, next,
    * bug, bugDone, setupDone, setupRun, setupPlan, setupState, routeState,
-   * routeText, routeChosen, notices, simFlight, weather, wanted, version,
+   * routeText, routeChosen, notices, simFlight, takeoff, weather, wanted, version,
    * window, notConnected },
    * route null for a 404, reason then why, "" for none saved yet, also
    * from an older SkyDemonConnect, which says none; setup whether the
@@ -1353,7 +1356,8 @@
    * it load the route, see SkyDemonConnectRoutePlugin.chose; notices, for
    * the EFB app, what SkyDemonConnect tells the pilot, see noticesOf, none
    * for none; simFlight, the flight the sim runs, see simFlightOf, null
-   * for none, also from an older SkyDemonConnect; weather, for the EFB
+   * for none, also from an older SkyDemonConnect; takeoff, for the EFB app,
+   * that of the flight in the air, see takeoffTold; weather, for the EFB
    * app, the set of the sim's METARs SkyDemonConnect wants, see countOf
    * and SimWeather, 0 while it wants none; wanted, for the route plugin,
    * what the pilot tapped for it on the EFB app's page, see wantedOf, null
@@ -1420,6 +1424,7 @@
       procedures: textOf(from.avionicsProcedures),
       notices: noticesOf(from.notices),
       simFlight: simFlightOf(from.simFlight),
+      takeoff: takeoffTold(from.takeoff),
       weather: countOf(from.gdl90Weather),
       wanted: wantedOf(from.wanted),
       version: textOf(from.version),
@@ -1451,6 +1456,23 @@
   function simFlightOf(v) {
     return Number.isInteger(v) && /** @type {number} */ (v) > 0
       ? /** @type {number} */ (v)
+      : null;
+  }
+
+  /**
+   * v, an answer's takeoff, that of the flight in the air as SkyDemonConnect
+   * saw it: null for none, also from an older one, or one that can't be.
+   * @param {any} v
+   * @returns {ServerTakeoff | null}
+   */
+  function takeoffTold(v) {
+    return v && v.agoSec >= 0 && v.agoSec < SECONDS_PER_DAY / 2 && onGlobe(v)
+      ? {
+          agoSec: v.agoSec,
+          lat: v.lat,
+          lon: v.lon,
+          landings: countOf(v.landings),
+        }
       : null;
   }
 
@@ -3621,6 +3643,7 @@
     "routeChosen",
     "notices",
     "simFlight",
+    "takeoff",
     "gdl90Weather",
     "wanted",
     "alternates",
@@ -16746,13 +16769,19 @@
       // that it stayed up long enough to have moved off, see stayedUp;
       // flown, whether it flew since, as fast or high as for a takeoff.
       // airStart: the flight started in the air, flown without a lift-off
-      // seen, so that none after it is its takeoff. lastLook is where the
+      // seen, so that none after it is its takeoff. rose: it was
+      // TAKEOFF_AGL_FT up since its takeoff, see takeBack. told: where its
+      // takeoff was and how often it landed since, null for one seen, or
+      // none, see tookOff. lastLook is where the
       // aircraft was at the last look, and whether off the ground as fast
       // or high as for a takeoff, { at, up }, null before: see flies.
       this.airborneSince = null;
       this.lifted = false;
       this.flown = false;
       this.airStart = false;
+      this.rose = false;
+      /** @type {{ lat: number, lon: number, landings: number } | null} */
+      this.told = null;
       /** @type {{ at: { lat: number, lon: number }, up: boolean } | null} */
       this.lastLook = null;
       /** @type {BlockTimes} */
@@ -16922,6 +16951,7 @@
         if (flies) {
           this.flewOn();
         }
+        this.rose = this.rose || agl >= TAKEOFF_AGL_FT;
       }
 
       // Also without a takeoff, for a flight started in the air.
@@ -16935,6 +16965,7 @@
       this.ran = this.ran || running;
       if (onGround) {
         this.flown = false;
+        this.takeBack(gs);
         this.standsOrTaxies(zulu, gs, running);
         this.turnsAround(zulu, gs, running);
       }
@@ -17026,11 +17057,61 @@
       // bounce or a touch and go: its takeoff came before it.
       if (t.takeoff === null && !this.airStart) {
         t.takeoff = since;
+        this.rose = false;
       }
       // A touch and go, a bounce: the landing is the next one.
       t.landing = null;
       t.onBlocks = null;
       t.engineStop = null;
+    }
+
+    /**
+     * Takes in the takeoff of the flight in the air, as SkyDemonConnect saw
+     * it, null for none: where this began to look only in the air, as the EFB
+     * app that starts as the pilot opens the tablet. It is this flight's
+     * takeoff then, as one seen, but that nothing is known of the way since.
+     * @param {ServerTakeoff | null} takeoff
+     */
+    tookOff(takeoff) {
+      const { times, prev, clock } = this;
+      if (
+        !takeoff ||
+        !this.airStart ||
+        !clock ||
+        !prev ||
+        prev.onGround ||
+        times.takeoff !== null
+      ) {
+        return;
+      }
+      const { lat, lon, landings } = takeoff;
+      times.takeoff = timeOfDay(clock.zulu - takeoff.agoSec);
+      this.airStart = false;
+      this.rose = true;
+      this.told = { lat, lon, landings };
+      this.takeoffs.unshift({ lat, lon });
+    }
+
+    /**
+     * Takes back the takeoff and its landing as the aircraft slows to taxi
+     * after a hop, e.g. a takeoff rejected right after the lift-off: one of
+     * HOP_S at most that never got TAKEOFF_AGL_FT up. The flight's takeoff is
+     * the next one then. Only its times: ground, landings and takeoffs keep
+     * it, as the aircraft did fly.
+     * @param {number} gs
+     */
+    takeBack(gs) {
+      const t = this.times;
+      if (
+        gs < TAXI_KT &&
+        !this.rose &&
+        t.takeoff !== null &&
+        t.landing !== null &&
+        secondsBetween(t.takeoff, t.landing) <= HOP_S
+      ) {
+        t.takeoff = null;
+        t.landing = null;
+      }
     }
 
     /**
@@ -19476,8 +19557,13 @@
       this.climb += FLOW_SMOOTHING * (fpm - this.climb);
 
       const agl = onGround ? 0 : read("PLANE ALT ABOVE GROUND", "feet");
+      const took = this.times.takeoff !== null && this.times;
       if (this.blocks.look(zulu, gs, agl, onGround, running)) {
         this.landedOn = this.routeId;
+      }
+      if (took === this.times && took.takeoff === null) {
+        // A hop, see Blocks.takeBack: back at the route's start.
+        this.restartRoute();
       }
       // Follow and predict from the same fix. Without one keep the leg
       // and the times passed, but show no estimates from 0°/0°.
@@ -19505,6 +19591,7 @@
       const following = !!route && route.points.length >= 2;
       if (following && located) {
         this.follow(route, zulu, onGround, ac);
+        this.startTold(route);
       }
       const flown =
         following && look
@@ -19547,6 +19634,26 @@
         this.liveWay(live, route, this.legIndex, flown, fields, here);
       }
       return { live, times: t, log };
+    }
+
+    /**
+     * Times route's start, as follow does for a takeoff near it, where
+     * SkyDemonConnect told of the takeoff, see Blocks.tookOff.
+     * @param {ServerRoute} route
+     */
+    startTold(route) {
+      const { told, times } = this.blocks;
+      const start = route.points[0];
+      if (
+        told &&
+        this.routeId === route.id &&
+        this.passed[0] === null &&
+        distanceM(told.lat, told.lon, start.lat, start.lon) <= NEAR_START_M
+      ) {
+        this.passed[0] = times.takeoff;
+        // As one timed when the leg was picked, see follow.
+        this.timed = (this.timed || 0) + 1;
+      }
     }
 
     /**
@@ -25177,7 +25284,8 @@
    * and air the way through the air, climbSec and climbAir the time and the
    * way through the air of what it climbed, pausedSec the time in an
    * active pause, and gaps how often it wasn't looked at for longer than
-   * CRUISE_GAP_S, or the sim had no speed.
+   * CRUISE_GAP_S, or the sim had no speed, -1 at a takeoff it didn't see,
+   * see Measured.unseen.
    * @typedef {{ zulu: number, fob: number, sec: number, nm: number, air: number, climbSec: number, climbAir: number, pausedSec: number, gaps: number }} Look
    */
 
@@ -25467,6 +25575,9 @@
           this.fuel = held;
         }
       }
+      if (this.off && t.takeoff === null) {
+        this.forgetHop(blocks);
+      }
       const before = this.looks[this.looks.length - 1];
       const sec = before ? secondsBetween(before.zulu, zulu) : 0;
       if (this.fuel && t.engineStop === null) {
@@ -25494,7 +25605,9 @@
         }
       }
       if (this.off === null && t.takeoff !== null) {
-        this.off = this.lookAt(t.takeoff);
+        this.off = blocks.told
+          ? this.unseen(t.takeoff, now)
+          : this.lookAt(t.takeoff);
       }
       this.notePoints(tracker);
       this.wayIn.look(now.sec, onGround, tracker.gps.next);
@@ -25502,11 +25615,29 @@
       this.touchDown(blocks, now, onGround);
       if (!flying || !running || !before || sec > CRUISE_GAP_S) {
         this.endStretch();
+      } else if (now.pausedSec > before.pausedSec) {
+        // Whatever the speeds say in an active pause, it is no cruise: the
+        // minute begun doesn't count, what came before it does.
+        this.minute = null;
       } else if (sec > 0) {
         this.gather(before.fob, fob, tracker.flowNow, sec);
       }
       this.sumUp(tracker, zulu);
       this.keeper.tick();
+    }
+
+    /**
+     * Forgets the takeoff and the landing of a hop, which were none, see
+     * Blocks.takeBack: the flight starts with the next takeoff. The fuel used
+     * counts on.
+     * @param {Blocks} blocks
+     */
+    forgetHop(blocks) {
+      const { fuel } = this;
+      this.startOver();
+      this.fuel = fuel;
+      this.firstTakeoff = blocks.takeoffs.length;
+      this.touchdowns = blocks.landings;
     }
 
     /**
@@ -25620,6 +25751,19 @@
         this.looks[this.looks.length - 1],
       );
       return off(near) <= CRUISE_GAP_S ? near : null;
+    }
+
+    /**
+     * The look there would have been at the takeoff at zulu that only
+     * SkyDemonConnect saw, see Blocks.tookOff, as of now: its time alone, and
+     * gaps as no other look has, so that no way or wind since is told.
+     * @param {number} zulu
+     * @param {Look} now
+     * @returns {Look}
+     */
+    unseen(zulu, now) {
+      const sec = now.sec - secondsBetween(zulu, now.zulu);
+      return Object.assign({}, now, { zulu, sec, fob: NaN, gaps: -1 });
     }
 
     /**
@@ -25849,13 +25993,15 @@
     }
 
     /**
-     * The fuel used so far, see Flown, of the flight of block times t.
+     * The fuel used so far, see Flown, of the flight of block times t: not
+     * known of one whose takeoff wasn't seen.
      * @param {BlockTimes} t
      * @returns {Pick<Flown, "fuelGal" | "flowGal">}
      */
     fuelUsed(t) {
       const fuel = this.fuel;
-      return t.takeoff !== null && fuel && !fuel.changed && fuel.used > 0
+      const seen = t.takeoff !== null && !(this.off && this.off.gaps < 0);
+      return seen && fuel && !fuel.changed && fuel.used > 0
         ? { fuelGal: fuel.used, flowGal: fuel.flowed }
         : { fuelGal: null, flowGal: 0 };
     }
@@ -25915,13 +26061,18 @@
      * TURNAROUND_S, the flight is longer than it. The leg flown tells that
      * it was flown to its end; once another came in the air, only where
      * that isn't its start too. One straight from an airport back to it,
-     * without a point between, plans no way to compare a circuit with.
+     * without a point between, plans no way to compare a circuit with. Nor
+     * does a takeoff only told, see Blocks.tookOff, with landings since.
      * @param {Tracker} tracker
      * @returns {RouteDetails | null}
      */
     arrived(tracker) {
       const d = this.taken;
+      const { told } = tracker.blocks;
       if (!d || !d.legs || !(d.legs.nm > 0) || this.landings.length > 1) {
+        return null;
+      }
+      if (told && told.landings > 0) {
         return null;
       }
       const pts = d.route.points;
@@ -32966,7 +33117,7 @@
    */
 
   // How many earlier flights are kept: the page goes to its window on the PC
-  // each second with all of them, see windowState.
+  // with all of them, see WindowFeed.body.
   const MAX_EARLIER = 5;
 
   /**
@@ -36082,6 +36233,7 @@
       if (this.restarted(answer.simFlight)) {
         return 0;
       }
+      this.tracker.blocks.tookOff(answer.takeoff);
       // Told back at once, by a poll right after this one: shown only to
       // be told again, e.g. as the flight is left, it would show twice.
       if (this.notices.takeIn(answer.notices)) {
@@ -39552,6 +39704,7 @@
    *   | Exclude<WindowTapName, "tune">
    *   | "shows"
    *   | "setupComing"
+   *   | "pollNow"
    * > & {
    *   tuner: Pick<Tuner, "tune">,
    *   files: Pick<FileOpener, "served">,
@@ -39579,7 +39732,8 @@
    * will set, see Sender.setupComing, what each tap of WINDOW_TAPS is
    * drawn for, see WindowFeed.seen, and how the last ones went, see
    * WindowFeed.doTaps. The newest route itself is its ID and loads alone, as
-   * the page asks no more of it.
+   * the page asks no more of it. The earlier flights, large with their pilot
+   * logs, are earlier, not in flightsShown, and last: see WindowFeed.body.
    * @param {Sender} s
    */
   function windowState(s) {
@@ -39593,6 +39747,10 @@
         values[name] = v.get();
       }
     }
+    const { earlier } = s.flightsShown.get();
+    values.flightsShown = Object.assign({}, values.flightsShown, {
+      earlier: [],
+    });
     /** @type {Record<string, any>} */
     const fields = {
       files: { served: s.files.served },
@@ -39635,6 +39793,7 @@
       coming,
       seen: s.window.seen(),
       tapped: s.window.tapped,
+      earlier: /** @type {EarlierFlight[] | null} */ (earlier),
     };
   }
 
@@ -39682,6 +39841,29 @@
       this.routes = 0;
       /** @type {{ id: string, done: boolean }[]} */
       this.tapped = [];
+      // kept is what SkyDemonConnect has of the earlier flights, for the
+      // window of its challenge, null for nothing: see body.
+      /** @type {{ challenge: string, earlier: EarlierFlight[] | null } | null} */
+      this.kept = null;
+    }
+
+    /**
+     * The page as it is handed over for the window of challenge: with null for
+     * the earlier flights where SkyDemonConnect has them from a hand-over
+     * before, as they change only with the next flight, and it is work for the
+     * sim to write and sum them up each second. efbwindow puts them back.
+     * @param {ReturnType<typeof windowState>} state
+     * @param {string} challenge
+     */
+    body(state, challenge) {
+      const { kept } = this;
+      const has =
+        kept !== null &&
+        kept.challenge === challenge &&
+        kept.earlier === state.earlier;
+      return wellFormed(
+        windowJson(has ? Object.assign({}, state, { earlier: null }) : state),
+      );
     }
 
     /**
@@ -39824,16 +40006,23 @@
       let why = "";
       try {
         // As it is sent, see wellFormed.
-        const body = wellFormed(windowJson(windowState(this.sender)));
+        const state = windowState(this.sender);
+        const body = this.body(state, challenge);
         const url = this.url(body);
         const answer = await postProven(url, "window", FETCH_MS, body);
         if (!answer.ok) {
           why = answer.said || "HTTP " + answer.status;
-        } else if (answer.body) {
-          this.doTaps(answer.body, at);
+        } else {
+          this.kept = { challenge, earlier: state.earlier };
+          if (answer.body) {
+            this.doTaps(answer.body, at);
+          }
         }
       } catch (e) {
         why = errorText(e);
+      }
+      if (why !== "") {
+        this.kept = null;
       }
       this.posting = false;
       this.rest();
@@ -39910,6 +40099,9 @@
       for (const [name, v] of Object.entries(now.values)) {
         to[name] = windowSubject(v);
       }
+      to.flightsShown = windowSubject(
+        Object.assign({}, now.values.flightsShown, { earlier: now.earlier }),
+      );
       for (const [name, v] of Object.entries(now.switches)) {
         to[name] = {
           on: windowSubject(v.on),
@@ -39925,6 +40117,9 @@
       this.seen = now.seen;
       this.tapped = now.tapped;
     }
+
+    /** The app in the sim asks by itself: without it, no window has a page. */
+    pollNow() {}
 
     counts(route) {
       return this.ofRoute(route).counts;
@@ -40431,11 +40626,17 @@
 
   /**
    * A time planned, or to go to a point after the next, in seconds, as
-   * whole minutes, "16 min", from an hour on "1:05 h".
+   * whole minutes, "16 min", from an hour on "1 h 05 min", as the web planner
+   * has it.
    */
   function timeText(sec) {
     const min = Math.round(sec / 60);
-    return min < 60 ? min + " min" : duration(sec) + " h";
+    return min < 60
+      ? min + " min"
+      : Math.floor(min / 60) +
+          " h " +
+          String(min % 60).padStart(2, "0") +
+          " min";
   }
 
   /** The time to go to the next point, as timeText, but "9:24 min". */
@@ -41097,7 +41298,14 @@
         const ata = this.passedAt(i);
         return logCell(ata !== null ? zuluText(ata) : "", "");
       }
-      return logCell(after !== null ? "+" + timeText(after) : "", "");
+      // From an hour on "+1 h 05", as the web planner on a phone: the column
+      // has no room for more.
+      return logCell(
+        after !== null
+          ? "+" + timeText(after).replace(/( h \d+) min$/, "$1")
+          : "",
+        "",
+      );
     }
 
     /**
@@ -47296,8 +47504,13 @@
       '<div class="sdc-huge">' + value + "<span> " + unit + "</span></div>";
     const figures = [big(aheadText(next.nm), "NM")];
     if (next.ete !== null) {
-      const [value, unit] = toGoText(next.ete).split(" ");
-      figures.push(big(value, unit + " to go"));
+      const [value, hours] = toGoText(next.ete)
+        .replace(/ min$/, "")
+        .split(" h ")
+        .reverse();
+      figures.push(
+        big((hours ? hours + "<span> h </span>" : "") + value, "min to go"),
+      );
     }
     // Neither to a point ATC vectors the aircraft to.
     if (next.heading || diverted || (d.marks || [])[i] !== VECTORS_MARK) {
@@ -50232,9 +50445,14 @@
 
     /**
      * A tap on the status line: opens its page, and there the card of what it
-     * warns of, that of the balance unfolded, as that says what to do.
+     * warns of, that of the balance unfolded, as that says what to do. Where it
+     * says that SkyDemonConnect doesn't answer, it asks that at once, as the
+     * pilot may have started it just now: by itself it asks every RETRY_MS.
      */
     openStatus() {
+      if (this.sender.failing !== null) {
+        this.sender.pollNow();
+      }
       const page = this.statusPage();
       const part = this.alert
         ? this.alert.part

@@ -150,6 +150,7 @@
       if (this.restarted(answer.simFlight)) {
         return 0;
       }
+      this.tracker.blocks.tookOff(answer.takeoff);
       // Told back at once, by a poll right after this one: shown only to
       // be told again, e.g. as the flight is left, it would show twice.
       if (this.notices.takeIn(answer.notices)) {
