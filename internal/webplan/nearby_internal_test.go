@@ -53,13 +53,16 @@ func codesOf(nearby []Nearby) string {
 	return strings.Join(out, " ")
 }
 
-// withoutFields is text without the lines that have any of these in them.
-func withoutFields(text string, parts ...string) string {
-	return strings.Join(slices.DeleteFunc(strings.SplitAfter(text, "\n"), func(line string) bool {
-		return slices.ContainsFunc(parts, func(part string) bool {
-			return strings.Contains(line, "\t"+part+"\t")
-		})
-	}), "")
+// withoutFields is aroundEDFE without the lines that have any of these in them.
+func withoutFields(parts ...string) string {
+	return strings.Join(
+		slices.DeleteFunc(strings.SplitAfter(aroundEDFE, "\n"), func(line string) bool {
+			return slices.ContainsFunc(parts, func(part string) bool {
+				return strings.Contains(line, "\t"+part+"\t")
+			})
+		}),
+		"",
+	)
 }
 
 // The three nearest airfields that the aircraft can land on are told, a tight one
@@ -79,8 +82,8 @@ func TestNearby(t *testing.T) {
 		want   string
 	}{
 		"the nearest":      {aroundEDFE, nil, "FIRST SECOND THIRD"},
-		"with a tight one": {withoutFields(aroundEDFE, "THIRD", "FOURTH"), nil, "TIGHT FIRST SECOND"},
-		"none":             {withoutFields(aroundEDFE, "TIGHT", "FIRST", "SECOND", "THIRD", "FOURTH"), nil, ""},
+		"with a tight one": {withoutFields("THIRD", "FOURTH"), nil, "TIGHT FIRST SECOND"},
+		"none":             {withoutFields("TIGHT", "FIRST", "SECOND", "THIRD", "FOURTH"), nil, ""},
 		"by IFR":           {aroundEDFE, []string{vfr, ifr}, "SECOND"},
 		"with an alternate": {
 			aroundEDFE,
@@ -146,7 +149,7 @@ func TestNearbyFields(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			places := withoutFields(aroundEDFE, "TIGHT", "FIRST", "SECOND", "THIRD", "FOURTH")
+			places := withoutFields("TIGHT", "FIRST", "SECOND", "THIRD", "FOURTH")
 			places = strings.Replace(places, "A\tEDKB",
 				strings.Replace(tc.field, "%s", "50.572\t8.630", 1)+"\nA\tEDKB", 1)
 
@@ -357,9 +360,14 @@ func TestNearbyWeather(t *testing.T) {
 		return got
 	}
 
-	step("metar EDXB, taf EDXB", "EDXA unknown, EDXB unknown, EDXC unknown")
+	// EDFE may come to take EDXB's: that changes its figures, as its own do.
+	step("metar EDXB way", "EDXA unknown, EDXB unknown, EDXC unknown")
+	takeReport(t, p, KindMETAR, "EDFE", "METAR EDFE"+fairMETAR, now)
+	step("metar EDXB way", "EDXA unknown, EDXB unknown, EDXC unknown")
+	takeReport(t, p, KindTAF, "EDFE", "TAF EDFE"+fairTAF, now)
+	step("metar EDXB way, taf EDXB nearby", "EDXA unknown, EDXB unknown, EDXC unknown")
 	takeReport(t, p, KindMETAR, "EDXB", "EDXB 201350Z 29006KT 9999 BKN009 15/12 Q1018", now)
-	step("taf EDXB", "EDXA look METAR EDXB, EDXB look METAR EDXB, EDXC look METAR EDXB")
+	step("taf EDXB nearby", "EDXA look METAR EDXB, EDXB look METAR EDXB, EDXC look METAR EDXB")
 	takeReport(t, p, KindTAF, "EDXB", "TAF EDXB"+fairTAF, now)
 
 	got := step("", "EDXA look METAR EDXB TAF EDXB, EDXB look METAR EDXB TAF EDXB, "+
@@ -376,8 +384,9 @@ func TestNearbyWeather(t *testing.T) {
 	}
 
 	// None of it counts in a figure.
-	if got.Fields[1].METAR != nil || got.Fields[1].Sky.State != SkyUnknown {
-		t.Errorf("%+v", got.Fields[1].METAR)
+	if field := &got.Fields[1]; field.METAR.Station != "EDFE" || field.TAF.Station != "EDFE" ||
+		field.Sky.State != SkyFine {
+		t.Errorf("%+v", field)
 	}
 
 	// Without a wind nobody knows when that is, nor is there a report long before
@@ -394,4 +403,37 @@ func TestNearbyWeather(t *testing.T) {
 	now = off.Add(3 * time.Hour)
 
 	step("", "EDXA none, EDXB none, EDXC none")
+}
+
+// The station of an alternate nearby is the nearest at about its height, however
+// many others are nearer.
+func TestNearbyStation(t *testing.T) {
+	t.Parallel()
+
+	p := New("test")
+
+	_, err := p.airports(None{}, []byte(strings.Replace(
+		withoutFields("SECOND", "THIRD", "FOURTH", "TIGHT"), "A\tEDKB",
+		"M\tEDXH\tHill\t50.282\t8.630\t1900\t\n"+
+			"M\tEDXI\tHill\t50.292\t8.630\t1900\t\n"+
+			"M\tEDXJ\tHill\t50.302\t8.630\t1900\t\n"+
+			"M\tEDXL\tValley\t50.312\t8.630\t400\t\n"+
+			"M\tEDXM\tValley\t50.322\t8.630\t400\t\nA\tEDKB", 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	exampleOpen(t, p, exampleFile)
+
+	now, off := exampleAt(13, 52), exampleAt(14, 0)
+	airIn(t, p, off, now, turning)
+
+	got := planAt(t, p, off, now)
+	if s := askedBeside(&got); s != "metar EDXH way, metar EDXL nearby, taf EDXL nearby" {
+		t.Errorf("asks %q", s)
+	}
+
+	if s := nearbyText(&got); s != "FIRST unknown" {
+		t.Error(s)
+	}
 }

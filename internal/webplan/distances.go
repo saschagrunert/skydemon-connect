@@ -202,7 +202,7 @@ func (p *Planner) fieldsOf(
 
 	way, times := picked.Route, s.fieldTimes()
 	minima := p.minimaOf(way.Head.Rules)
-	reporter := &reporter{p: p, now: now, off: times.From, Asks: []ReportAsk{}}
+	reporter := &reporter{p: p, now: now, off: times.From, Asks: []ReportAsk{}, Open: nil}
 	// Those of each field, in the order of out.
 	var seen []*fieldReports
 
@@ -324,7 +324,7 @@ func (p *Planner) fieldOf(
 	out.Dry = slices.Contains(out.Sums.Assumed, distances.WetNotCounted)
 	out.Course, out.Best = courseOf(out.Sums.Ends), bestOf(ask, &out.Sums)
 	worst.told(&out, ask, figures)
-	out.Spread = worst.spread(air, &out, ask, figures.CrossLimitKt)
+	out.Spread = worst.spread(air, &out, ask, figures)
 	reports.told(&out)
 
 	return out

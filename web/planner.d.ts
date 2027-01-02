@@ -2177,11 +2177,14 @@ export interface ReportAsk {
   station: string;
   /** Where to GET it. */
   url: string;
-  /**
-   * Whether only Plan.onWay or Plan.nearby is to have it, and so no figure.
-   */
-  way: boolean;
+  for: AskedFor;
 }
+
+/**
+ * What a report is asked for: a flight's airfield, or Plan.onWay or Plan.nearby
+ * alone, and so no figure. One that an airfield may come to take is a "field".
+ */
+export type AskedFor = "field" | "way" | "nearby";
 
 /**
  * The METARs of airports within 20 NM of the way, but not within 15 NM of the

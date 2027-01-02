@@ -558,8 +558,8 @@ strip is never compared with your minima.
 The figures go by one model, the finest there is. Where the others have a
 crosswind that differs by 5 kt or more, the range of all stands beside it, e.g.
 `8 to 17 across by model`. A ring tells of a model whose crosswind is over your
-limit, or that favours another runway. Once a METAR counts at the airfield
-there is neither.
+limit, or that favours another runway that is long enough. Once a METAR counts
+at the airfield there is neither.
 
 ### Weather minima
 

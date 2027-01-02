@@ -753,6 +753,39 @@ windTest(
 );
 
 windTest(
+  "nor do they by those of an alternate nearby, which an airfield takes, too",
+  PHONE,
+  async ({ page, sky }) => {
+    const { promise: isIn, resolve: answerOwn } = Promise.withResolvers();
+    const some = reportsOf(REPORTS);
+    sky.report = async (request) => {
+      if (/EDFE|EDKB/.test(request.url())) {
+        await isIn;
+      }
+      return some(request);
+    };
+    const came = Promise.all(
+      ["metars", "tafs"].map((kind) =>
+        page.waitForResponse((one) => one.url().endsWith(`${kind}/EDDF`)),
+      ),
+    );
+    await addWind(page);
+    await page.evaluate(() =>
+      document.querySelector(".lane").scrollIntoView({ block: "center" }),
+    );
+    await came;
+    const before = await places(page);
+    answerOwn();
+    await page.locator('[data-do="reports"]').waitFor();
+    assert.deepEqual(await places(page), before);
+    assert.equal(await page.locator(".lane .reports").count(), 0);
+    await tap(page, "reports");
+    await reports(page, 1).waitFor();
+    assert.match(await says(page, 1), /Frankfurt Main \(EDDF\)/);
+  },
+);
+
+windTest(
   "a newer one takes the old one's place only out of sight",
   {
     ...PHONE,

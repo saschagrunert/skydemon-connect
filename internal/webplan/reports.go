@@ -252,6 +252,8 @@ type reporter struct {
 	now  time.Time
 	off  *time.Time
 	Asks []ReportAsk
+	// Open are the reports that the airfields of the flight without one may take.
+	Open []reportKey
 }
 
 // at are the reports of an airfield at a position, at a time.
@@ -260,7 +262,20 @@ func (r *reporter) at(field *Airfield, lat, lon float64, when *time.Time) fieldR
 		return fieldReports{METAR: nil, TAF: nil, At: when}
 	}
 
-	return r.of(field, r.p.stationsOf(field, lat, lon), *when)
+	all := r.p.stationsOf(field, lat, lon)
+	out := r.of(field, all, *when)
+
+	for _, one := range all {
+		if out.METAR == nil {
+			r.Open = append(r.Open, reportKey{KindMETAR, one.Code})
+		}
+
+		if out.TAF == nil {
+			r.Open = append(r.Open, reportKey{KindTAF, one.Code})
+		}
+	}
+
+	return out
 }
 
 // of are the reports of an airfield at a time that isn't over, by the first of
@@ -354,15 +369,22 @@ func (r *reporter) ask(kind ReportKind, code string) {
 		host = tafsHost
 	}
 
-	one := ReportAsk{Kind: kind, Station: code, URL: host + code, Way: false}
+	one := ReportAsk{Kind: kind, Station: code, URL: host + code, For: ForField}
 	if !slices.ContainsFunc(r.Asks, func(other ReportAsk) bool { return other.URL == one.URL }) {
 		r.Asks = append(r.Asks, one)
 	}
 }
 
-// stationsOf are those to try for an airfield, its own code first, then the
-// nearest that are likely to have reports.
+// stationsOf are those to try for an airfield, the first of stationsAround.
 func (p *Planner) stationsOf(field *Airfield, lat, lon float64) []station {
+	all := p.stationsAround(field, lat, lon)
+
+	return all[:min(len(all), mostStations)]
+}
+
+// stationsAround are those around an airfield, its own code first, then the
+// nearest that are likely to have reports.
+func (p *Planner) stationsAround(field *Airfield, lat, lon float64) []station {
 	near := p.places.reporting(lat, lon, stationWithinM)
 
 	out := make([]station, 0, len(near)+1)
@@ -382,9 +404,7 @@ func (p *Planner) stationsOf(field *Airfield, lat, lon float64) []station {
 		out = append(out, own)
 	}
 
-	out = append(out, near...)
-
-	return out[:min(len(out), mostStations)]
+	return append(out, near...)
 }
 
 // told fills in the reports of a field whose sums are known: the one whose wind

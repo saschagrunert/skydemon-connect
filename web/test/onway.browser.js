@@ -174,6 +174,30 @@ wayTest(
 );
 
 wayTest(
+  "what is asked for the alternates nearby is none of the way's",
+  PC,
+  async ({ page, sky }) => {
+    const { promise: isOver, resolve: answerNearby } = Promise.withResolvers();
+    let hasEnded = false;
+    page.on("requestfailed", () => {
+      hasEnded = true;
+    });
+    sky.report = async (request) => {
+      if (/taf.*(EDXW|EDRK)/.test(request.url())) {
+        await isOver;
+      }
+      return reportsOf(REPORTS)(request);
+    };
+    await addWind(page);
+    await says(page, "No METAR on the way came");
+    // Not only once it gave those up.
+    assert.ok(sky.reports.includes("taf EDXW") && !hasEnded);
+    answerNearby();
+    await settled(page);
+  },
+);
+
+wayTest(
   "nothing is said of what wasn't asked for",
   PC,
   async ({ page, sky }) => {
