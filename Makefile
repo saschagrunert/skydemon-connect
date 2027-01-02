@@ -519,7 +519,7 @@ SLOW_PACKAGES = ./internal/update ./internal/plugin/simtest ./internal/routeserv
 # six times as long, near the -timeout. Their profile goes behind the
 # others', without its first line, the mode: a block that is in it twice
 # counts once, as those of two packages' tests do already.
-UNRACED_PACKAGES = ./internal/webplan
+UNRACED_PACKAGES = ./internal/webplan ./internal/terrain ./internal/geoid
 test-go: ## Run the Go tests with the race detector and coverage
 	@mkdir -p $(BUILD_DIR)
 	$(GO) test $(GO_COVER) -count=1 -shuffle=on -timeout 5m \
@@ -528,6 +528,13 @@ test-go: ## Run the Go tests with the race detector and coverage
 		-coverprofile=$(BUILD_DIR)/coverage.out $(SLOW_PACKAGES) \
 		$$($(GO) list ./... | grep -vxF "$$($(GO) list $(UNRACED_PACKAGES))")
 	tail -n +2 $(BUILD_DIR)/coverage-unraced.out >> $(BUILD_DIR)/coverage.out
+
+# The fuzz tests, which test-go runs on their seeds only, each for FUZZTIME,
+# on inputs made up by Go, see docs/development.md.
+FUZZTIME ?= 30s
+.PHONY: fuzz
+fuzz: ## Fuzz what parses what comes from outside, half a minute for each of the fuzz tests
+	GO='$(GO)' FUZZTIME='$(FUZZTIME)' tools/ci/fuzz.sh
 
 # The plugin's JavaScript runs in the sim only. node checks the syntax of
 # every script of the package and runs the unit tests in
@@ -666,8 +673,8 @@ WEB_COVERAGE_FLAGS = -e WEB_COVERAGE=/cov -v "$(CURDIR)/$(WEB_COVERAGE_DIR):/cov
 WEB_COVERAGE_MOUNT = $(if $(WEB_COVERAGE),$(WEB_COVERAGE_FLAGS))
 # What is kept of the first ten tests in a browser that failed, each in a
 # folder of its own there: a picture and the HTML of its pages, and with
-# WEB_TRACE=1, given to make, as CI does, Playwright's trace, which takes the
-# tests about a fifth longer, see web/test/failed.js.
+# WEB_TRACE=1, given to make, as CI does of a part run again, Playwright's
+# trace, which takes the tests about a fifth longer, see web/test/failed.js.
 WEB_TRACE ?=
 WEB_FAILED_DIR := $(BUILD_DIR)/web-failed
 WEB_FAILED_MOUNT = -e WEB_FAILED=/failed -v "$(CURDIR)/$(WEB_FAILED_DIR):/failed:rw,z" \

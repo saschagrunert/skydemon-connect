@@ -3,17 +3,21 @@
  * browsers.js: Chromium counts them while WEB_COVERAGE names a folder, each
  * test file leaves its counts there, and
  *
- *   node web/test/coverage.js <folder> <lcov file>
+ *   node web/test/coverage.js <folder> <lcov file> [<least share in %>]
  *
  * adds them up, writes them as lcov and says how much of each folder of web
- * was run. The page is published without its comments, on the lines of web,
- * see internal/barejs, so a line of it is one of code, and of the same
- * number there.
+ * was run, and which files have the most lines that weren't. With a least
+ * share, as CI gives it, it fails where less of all was run. The page is
+ * published without its comments, on the lines of web, see internal/barejs, so
+ * a line of it is one of code, and of the same number there.
  */
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { argv, env, pid } from "node:process";
 import { fileURLToPath } from "node:url";
+
+/** How many files are named of those with lines that weren't run. */
+const NAMED = 10;
 
 /** How often each line was run, by the script's path in web. */
 const counts = /** @type {Map<string, Map<number, number>>} */ (new Map());
@@ -90,10 +94,12 @@ export async function keep() {
 
 /**
  * Adds up what the test files left in folder, writes it as lcov, and
- * returns a table of it, by the folders of web.
+ * returns two tables of it, by the folders of web and of the files that lack
+ * most, and the share of all lines that were run, in %.
  *
  * @param {string} folder
  * @param {string} lcov
+ * @returns {Promise<{ tables: string, share: number }>}
  */
 export async function sum(folder, lcov) {
   const all = /** @type {Map<string, Map<number, number>>} */ (new Map());
@@ -137,31 +143,79 @@ export async function sum(folder, lcov) {
       ]);
     }
   }
-  return [
+  const share = ([run, of] = [0, 0]) => (100 * run) / (of || 1);
+  const lacking = names
+    .map((name) => ({
+      name,
+      lines: [...(all.get(name) ?? [])]
+        .filter(([, times]) => times === 0)
+        .map(([line]) => line)
+        .sort((a, b) => a - b),
+    }))
+    .filter(({ lines }) => lines.length > 0)
+    .sort((a, b) => b.lines.length - a.lines.length)
+    .slice(0, NAMED);
+  const tables = [
     "| Scripts | Lines run | Lines | |",
     "| --- | ---: | ---: | ---: |",
     ...[...parts]
       .sort(([a], [b]) => Number(a === "all") - Number(b === "all"))
       .map(
         ([part, [run, of]]) =>
-          `| ${part} | ${run} | ${of} | ${((100 * run) / (of || 1)).toFixed(1)} % |`,
+          `| ${part} | ${run} | ${of} | ${share([run, of]).toFixed(1)} % |`,
       ),
+    "",
+    "| Most lines not run | | Which |",
+    "| --- | ---: | --- |",
+    ...lacking.map(
+      ({ name, lines }) =>
+        `| web/${name} | ${lines.length} | ${inRanges(lines)} |`,
+    ),
   ].join("\n");
+  return { tables, share: share(parts.get("all")) };
+}
+
+/**
+ * Lines as 3, 7-9. A line without code, e.g. a comment, ends a stretch, too.
+ *
+ * @param {number[]} lines sorted
+ */
+function inRanges(lines) {
+  const ranges = /** @type {[from: number, to: number][]} */ ([]);
+  for (const line of lines) {
+    const last = ranges.at(-1);
+    if (last && line === last[1] + 1) {
+      last[1] = line;
+    } else {
+      ranges.push([line, line]);
+    }
+  }
+  return ranges
+    .map(([from, to]) => (from === to ? from : `${from}-${to}`))
+    .join(", ");
 }
 
 if (argv[1] === fileURLToPath(import.meta.url)) {
-  const [folder, lcov] = argv.slice(2);
-  if (!folder || !lcov) {
-    throw new Error("usage: node web/test/coverage.js <folder> <lcov file>");
+  const [folder, lcov, least = "0"] = argv.slice(2);
+  if (!folder || !lcov || !(Number(least) >= 0)) {
+    throw new Error(
+      "usage: node web/test/coverage.js <folder> <lcov file> [<least share in %>]",
+    );
   }
-  const table = await sum(folder, lcov);
-  console.log(table);
+  const { tables, share } = await sum(folder, lcov);
+  console.log(tables);
   // A job of GitHub's shows it on the run's page.
   if (env.GITHUB_STEP_SUMMARY) {
     await writeFile(
       env.GITHUB_STEP_SUMMARY,
-      `### Lines of the planner's page run by its tests in Chromium\n\n${table}\n`,
+      `### Lines of the planner's page run by its tests in Chromium\n\n${tables}\n`,
       { flag: "a" },
     );
+  }
+  if (share < Number(least)) {
+    console.error(
+      `ERROR: the tests run ${share.toFixed(2)} % of the lines, less than ${least} %`,
+    );
+    process.exitCode = 1;
   }
 }

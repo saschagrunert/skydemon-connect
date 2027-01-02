@@ -252,7 +252,8 @@ such as `make version` and `make last-release`.
 | ------------------------ | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | `make build`             | builds `build/SkyDemonConnect.exe`, cross-compiled                                                 | Go                                                                               |
 | `make test`              | runs `make test-js`, `make test-wasm` (not on Windows), then `make test-go`                        | what those need                                                                  |
-| `make test-go`           | runs the Go tests with coverage and, but for `internal/webplan`, the race detector                 | a C compiler for the race detector (`make test-go RACE=` without)                |
+| `make test-go`           | runs the Go tests with coverage and, but for three packages without goroutines, the race detector  | a C compiler for the race detector (`make test-go RACE=` without)                |
+| `make fuzz`              | fuzzes with each of [the fuzz tests](#the-fuzz-tests) for half a minute                            | Go                                                                               |
 | `make test-js`           | checks the plugin's scripts are up to date (with Go), runs their tests and the simulated flights   | node 20.11 or newer, or podman alone with `make test-js NODE='$(NODE_IN_IMAGE)'` |
 | `make test-wasm`         | runs the tests of the planner's Go part as WebAssembly, and asks it what the page asks             | Go and node 20.11 or newer, or podman as for `make test-js`; not on Windows      |
 | `make test-sim`          | flies the simulated flights against the real route server, and fails unless they flew              | node 16.9 or newer and what `make test-go` needs; not on Windows                 |
@@ -571,9 +572,10 @@ sign-in and made-up NOTAMs, see `notams.js`. EasyVFR knows the page by the
 only to the address registered for it, `https://saschagrunert.de/skydemon-connect/`:
 signing in doesn't work from `localhost`.
 With `WEB_COVERAGE=1` Chromium counts the lines of the scripts that the
-tests run, into `build/web-coverage`, with a table by folder and
-`lcov.info` there, see `web/test/coverage.js`. CI shows that table on a
-run's page, job `web-coverage`; it is no check, and Codecov doesn't get it.
+tests run, into `build/web-coverage`, with a table by folder, the lines
+not run in the ten files that have the most, and `lcov.info` there, see
+`web/test/coverage.js`. CI shows them on a run's page, job `web-coverage`,
+which fails below 96.5 %; Codecov doesn't get it.
 In its container the example's airfields lie over the day's, which anybody
 may edit at OurAirports. Of those it checks one large airport, and
 `gensite` that the page can read them.
@@ -582,15 +584,16 @@ small for a finger, by the page's elements.
 
 Of each of the first ten tests that failed, a folder in `build/web-failed`
 has its error, and a picture and the HTML of its pages. With
-`WEB_TRACE=1`, as in CI, it has Playwright's trace, too, each step with the
-page before and after it: open `trace.zip` at
+`WEB_TRACE=1`, which CI sets for a job run again, as it costs a fifth of the
+time, it has Playwright's trace, too, each step with the page before and
+after it: open `trace.zip` at
 <https://trace.playwright.dev>, which reads it in the browser and sends it
 nowhere. CI keeps them for a week, on the run's page: what failed in
 `web-part (2)` at the first try is in `web-failed-2-1`.
 
 CI runs it when an input of the page changed, and on `main`, also once a
 week, but not again for a pull request merged with just the files its own
-run passed with (`tools/ci/tested.sh`), as for the screenshots. It splits
+run tested (`tools/ci/tested.sh`), as for the screenshots. It splits
 the tests among jobs beside each other, `web-part (1)` and so on, by how
 long each test took in the last five runs (`tools/ci/times.sh`,
 `web/test/parts.js`): as many jobs as it takes for five minutes of tests
@@ -601,7 +604,7 @@ second of twelve parts of about as many tests each, and with `WEB_SPLIT` too,
 the path in the checkout of a run's artifact `web-split`, just what that
 run's job did.
 The check to require is `web`: it is there in every run, and passes when
-all parts did or weren't needed.
+all parts and `web-coverage` did or weren't needed.
 
 The pictures in `docs/images/web`, which `docs/web.md` shows, and
 `social.png`, which links to the page show, are taken by
@@ -799,7 +802,9 @@ The fuzz tests, `Fuzz…` functions in the tests of the packages that
 parse what comes from outside, e.g. `internal/update`,
 `internal/flightplan` and `internal/openaip`
 (`grep -rn '^func Fuzz' --include='*_test.go' .` lists them), run in
-`make test-go` and CI on their seeds only, as plain tests. To fuzz one
+`make test-go` and CI on their seeds only, as plain tests. CI's weekly run
+fuzzes each for half a minute, as `make fuzz` does, and keeps an input that
+fails as the run's artifact `fuzz`, for a month. To fuzz one
 locally, e.g. for a few minutes:
 
 ```sh
@@ -1253,7 +1258,8 @@ The release notes:
   their titles, those labelled `for pilots` first, the others below
   **Internal**, see [`.github/release.yml`](../.github/release.yml). So
   each change a pilot notices needs the label and a title they
-  understand.
+  understand, without a prefix: the `notes` workflow fails where a commit
+  says `feat:` or `fix:` and the label is missing, or the title says so, too.
 - **The MSFS version tried**: put a line on top, of the flight of
   [After an update of MSFS](#after-an-update-of-msfs), e.g.
   `Last tried with MSFS 2024 <version>`, so that a pilot can tell whether a

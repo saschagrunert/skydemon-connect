@@ -470,44 +470,52 @@ browserTest(
   },
 );
 
-browserTest(
-  "without any one of its files the page works, or says that it doesn't",
-  { ...PHONE, only: "chromium", wrong: /./ },
-  async ({ page, url }) => {
-    const asked = new Set();
-    page.on("request", (request) => asked.add(request.url()));
-    await page.goto(url);
-    await works(page);
-    await page.waitForLoadState("networkidle");
-    asked.delete(url);
-    const files = [...asked].filter((address) => address.startsWith(url));
-    assert.ok(files.length > 60, String(files.length));
+// In two tests: all files in one come near a test's limit on a busy PC.
+for (const [which, isOne] of [
+  ["scripts of web/page", (file) => file.includes("/page/")],
+  ["other files", (file) => !file.includes("/page/")],
+]) {
+  browserTest(
+    `without any one of its ${which} the page works, or says that it doesn't`,
+    { ...PHONE, only: "chromium", wrong: /./ },
+    async ({ page, url }) => {
+      const asked = new Set();
+      page.on("request", (request) => asked.add(request.url()));
+      await page.goto(url);
+      await works(page);
+      await page.waitForLoadState("networkidle");
+      asked.delete(url);
+      const files = [...asked].filter(
+        (address) => address.startsWith(url) && isOne(address),
+      );
+      assert.ok(files.length > 30, String(files.length));
 
-    const dead = [];
-    const refuseNext = async () => {
-      for (let file = files.pop(); file; file = files.pop()) {
-        const other = await page.context().newPage();
-        await other.route(file, (route) => route.abort());
-        await other.goto(url);
-        const isAlive = await act(other, "import").isEnabled();
-        if (!(await stuck(other).isVisible())) {
-          // Then it is there to be used, or tells why it can't be.
-          await open(other, ROUTE);
-          await other
-            .locator(".facts, .told")
-            .first()
-            .waitFor({ timeout: 10_000 })
-            .catch(() => dead.push(file));
-        } else if (isAlive || !/^Not loaded: ./.test(await why(other))) {
-          dead.push(`${file}: ${await why(other)}`);
+      const dead = [];
+      const refuseNext = async () => {
+        for (let file = files.pop(); file; file = files.pop()) {
+          const other = await page.context().newPage();
+          await other.route(file, (route) => route.abort());
+          await other.goto(url);
+          const isAlive = await act(other, "import").isEnabled();
+          if (!(await stuck(other).isVisible())) {
+            // Then it is there to be used, or tells why it can't be.
+            await open(other, ROUTE);
+            await other
+              .locator(".facts, .told")
+              .first()
+              .waitFor({ timeout: 10_000 })
+              .catch(() => dead.push(file));
+          } else if (isAlive || !/^Not loaded: ./.test(await why(other))) {
+            dead.push(`${file}: ${await why(other)}`);
+          }
+          await other.close();
         }
-        await other.close();
-      }
-    };
-    await Promise.all(Array.from({ length: 4 }, refuseNext));
-    assert.deepEqual(dead, []);
-  },
-);
+      };
+      await Promise.all(Array.from({ length: 4 }, refuseNext));
+      assert.deepEqual(dead, []);
+    },
+  );
+}
 
 browserTest(
   "a page that starts never says that it doesn't, on a slow line neither",

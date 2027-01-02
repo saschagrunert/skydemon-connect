@@ -1,0 +1,45 @@
+name: notes
+# What a pull request adds to the release notes, which GitHub makes of the
+# titles and labels, see .github/release.yml: one for pilots carries the label
+# "for pilots" and a title without a prefix. It fails where a commit says
+# feat: or fix:, which is for what pilots notice, see CONTRIBUTING.md, and the
+# label is missing, or where the title has such a prefix. A workflow of its
+# own, as a label or a new title mustn't run ci again.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, edited, labeled, unlabeled]
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  notes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    steps:
+      # Asked for now, not of the event: a label is often there a moment after
+      # the pull request, and a run again sees what was corrected.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PULL: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
+        run: |
+          prefix='^(feat|fix)(\([^)]*\))?!?:'
+          title=$(gh api "$PULL" --jq .title)
+          labels=$(gh api "$PULL" --jq '.labels[].name')
+          subjects=$(gh api "$PULL/commits?per_page=100" --jq '.[].commit.message | split("\n")[0]')
+          failed=
+          if grep -qE "$prefix" <<<"$title"; then
+            echo "::error::the title has a prefix, which the release notes would show: say it as a pilot would, without one"
+            failed=1
+          fi
+          if grep -qE "$prefix" <<<"$title"$'\n'"$subjects" && ! grep -qxF "for pilots" <<<"$labels"; then
+            echo "::error::feat: and fix: are for what pilots notice: add the label \"for pilots\", or take the prefix away"
+            failed=1
+          fi
+          [[ -z "$failed" ]]

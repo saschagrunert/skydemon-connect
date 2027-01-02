@@ -253,57 +253,63 @@ browserTest(
   },
 );
 
-// Only Chromium prints for a test.
-browserTest(
-  "a flight goes on one sheet, and is printed as it stands",
-  // With all that is told of a wind: from the side, and in gusts.
-  { ...PC, only: "chromium", answer: windOf(always(320, 12)) },
-  async ({ page, url }) => {
-    const margin = Object.fromEntries(
-      ["top", "right", "bottom", "left"].map((side) => [side, "10mm"]),
-    );
-    await startAnew(page);
-    const flown = "EDKB-EDFE.flightplan";
-    const diverted = await changed(flown, (text) =>
-      text.replace(
-        "</PrimaryRoute>",
-        '<Alternate To="N504607.54 E0070950.15" ToType="Aerodrome" /></PrimaryRoute>',
-      ),
-    );
-    const back = await changed("EDFE-EDKB.flightplan", (text) => `${text} `);
-    for (const [name, routes, isWindy, formats, width] of [
-      ["no alternate", [flown], false, ["A4", "Letter"]],
-      ["an alternate", [diverted], false, ["A4", "Letter"]],
-      ["an alternate, wind", [diverted], true, ["A4", "Letter"]],
-      ["one of a trip", [diverted, back], false, ["A4"]],
-      ["one of a trip, wind", [diverted, back], true, ["A4"]],
-    ].flatMap((how) =>
-      [390, 768, 820, 1024, 1440, 1920].map((width) => [...how, width]),
-    )) {
-      const how = `${width} px, ${name}`;
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(url);
-      await setAlways(page, false);
-      await open(page, ...routes);
-      await page.locator(".plan .facts").waitFor();
-      assert.equal(await page.locator(".both").count(), routes.length - 1);
-      if (isWindy) {
-        await tap(page, "wind");
-        await page.locator('[data-wind="counted"]').waitFor();
+const FLOWN = "EDKB-EDFE.flightplan";
+const diverted = () =>
+  changed(FLOWN, (text) =>
+    text.replace(
+      "</PrimaryRoute>",
+      '<Alternate To="N504607.54 E0070950.15" ToType="Aerodrome" /></PrimaryRoute>',
+    ),
+  );
+const back = () => changed("EDFE-EDKB.flightplan", (text) => `${text} `);
+
+// Only Chromium prints for a test. Each a test of its own: all in one come near
+// a test's limit on a busy PC.
+for (const [name, files, isWindy, formats] of [
+  ["without an alternate", [() => FLOWN], false, ["A4", "Letter"]],
+  ["with an alternate", [diverted], false, ["A4", "Letter"]],
+  ["with an alternate and wind", [diverted], true, ["A4", "Letter"]],
+  ["of a trip", [diverted, back], false, ["A4"]],
+  ["of a trip with wind", [diverted, back], true, ["A4"]],
+]) {
+  browserTest(
+    `a flight ${name} goes on one sheet, and is printed as it stands`,
+    // With all that is told of a wind: from the side, and in gusts.
+    { ...PC, only: "chromium", answer: windOf(always(320, 12)) },
+    async ({ page, url }) => {
+      const margin = Object.fromEntries(
+        ["top", "right", "bottom", "left"].map((side) => [side, "10mm"]),
+      );
+      await startAnew(page);
+      const routes = await Promise.all(files.map((file) => file()));
+      for (const width of [390, 768, 820, 1024, 1440, 1920]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.goto(url);
+        await setAlways(page, false);
+        await open(page, ...routes);
+        await page.locator(".plan .facts").waitFor();
+        assert.equal(await page.locator(".both").count(), routes.length - 1);
+        if (isWindy) {
+          await tap(page, "wind");
+          await page.locator('[data-wind="counted"]').waitFor();
+        }
+        await settled(page);
+        // Made anew for the width of the sheet, it would lose what has moved
+        // to one the browser didn't count.
+        const cards = await page.locator(".cards").elementHandle();
+        for (const format of formats) {
+          const pdf = await page.pdf({ format, margin });
+          const sheets = pdf.toString("latin1").match(/\/Type \/Page\b/g);
+          assert.equal(sheets.length, 1, `${width} px, ${format}`);
+        }
+        assert.ok(
+          await cards.evaluate((one) => one.isConnected),
+          `${width} px`,
+        );
       }
-      await settled(page);
-      // Made anew for the width of the sheet, it would lose what has moved to
-      // one the browser didn't count.
-      const cards = await page.locator(".cards").elementHandle();
-      for (const format of formats) {
-        const pdf = await page.pdf({ format, margin });
-        const sheets = pdf.toString("latin1").match(/\/Type \/Page\b/g);
-        assert.equal(sheets.length, 1, `${how}, ${format}`);
-      }
-      assert.ok(await cards.evaluate((one) => one.isConnected), how);
-    }
-  },
-);
+    },
+  );
+}
 
 browserTest(
   "a contrast theme shows what is picked, and the parts of a bar",

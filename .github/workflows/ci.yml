@@ -7,7 +7,8 @@ on:
   # New standard library vulnerabilities appear, the pinned MSFS SDK
   # installer may go away, and a new runner image or Go may break the
   # tests, without a code change: the weekly run is govulncheck, the tests,
-  # with simulated flights of its own, see js, and the release bundle. The
+  # with simulated flights of its own, see js, the fuzz tests, and the release
+  # bundle. The
   # versions pinned by hand, which age too, have a run of their own,
   # pins.yml, so that one behind doesn't hide a failure here.
   schedule:
@@ -234,6 +235,31 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  # The fuzz tests, which every other run tries on their seeds only, weekly for
+  # half a minute each, on inputs made up by Go: what the parsers of what comes
+  # from outside may be given one day. An input that fails is kept, to commit
+  # with the fix, see docs/development.md.
+  fuzz:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: make fuzz
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz
+          path: "**/testdata/fuzz/"
+          if-no-files-found: ignore
+          retention-days: 30
+
   govulncheck:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -263,7 +289,7 @@ jobs:
   # which bundle doesn't run. The pages the zip ships aren't inputs of the
   # DLL's test. Whether the screenshots of the EFB app are to be checked,
   # and the planner's page tested, too: see screenshots and web. Neither is
-  # for a push whose files a pull request's run passed with, see tested.sh.
+  # for a push whose files a pull request's run tested, see tested.sh.
   # And, where the page is tested, in how many parts and by which times of
   # the runs before, see times.sh: here, as a job between would hold them up.
   changes:
@@ -280,7 +306,8 @@ jobs:
       test-dll: ${{ steps.changed.outputs.test-dll }}
       screenshots: ${{ steps.changed.outputs.screenshots }}
       web: ${{ steps.changed.outputs.web }}
-      tested: ${{ steps.tested.outputs.tested }}
+      screenshots-tested: ${{ steps.tested.outputs.screenshots-tested }}
+      web-tested: ${{ steps.tested.outputs.web-tested }}
       parts: ${{ steps.times.outputs.parts }}
       split: ${{ steps.split.outputs.artifact-id }}
     steps:
@@ -303,12 +330,14 @@ jobs:
       - id: tested
         env:
           GH_TOKEN: ${{ github.token }}
+          SCREENSHOTS: ${{ steps.changed.outputs.screenshots }}
+          WEB: ${{ steps.changed.outputs.web }}
         run: tools/ci/tested.sh
       # Without them the parts still run, each with as many tests as the others.
       - id: times
         continue-on-error: true
         if: >-
-          steps.tested.outputs.tested != 'true' &&
+          steps.tested.outputs.web-tested != 'true' &&
           (github.ref == 'refs/heads/main' || steps.changed.outputs.web == 'true')
         env:
           GH_TOKEN: ${{ github.token }}
@@ -447,7 +476,7 @@ jobs:
   screenshots:
     needs: changes
     if: >-
-      !cancelled() && !inputs.release && needs.changes.outputs.tested != 'true' &&
+      !cancelled() && !inputs.release && needs.changes.outputs.screenshots-tested != 'true' &&
       (needs.changes.result != 'success' || needs.changes.outputs.screenshots == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -472,8 +501,8 @@ jobs:
   # and its scripts, which no Go test sees. When changes says an input of
   # it changed, also should changes fail, and on main, so weekly too, as the
   # airports' and the
-  # towns' lists change without us, but for a push whose files passed as a
-  # pull request's just before. It uploads no coverage, as
+  # towns' lists change without us, but for a push whose files a pull
+  # request's run just tested. It uploads no coverage, as
   # codecov.yml waits for three. Not for a release, which has no page.
   # In parts beside each other, as all tests take nearly an hour: as many as
   # times.sh says, which splits them by how long each took in the runs before,
@@ -481,16 +510,17 @@ jobs:
   # as fast as each other: one may take half as long again. Each builds the page
   # itself, while it gets Playwright's image, which takes as long: a job before
   # them that hands it over would hold them up for longer than it saves.
-  # Of a test that failed the run's page has a picture, the page's HTML and
-  # a trace to download, see web/test/failed.js.
+  # Of a test that failed the run's page has a picture and the page's HTML to
+  # download, and once it is run again a trace, see web/test/failed.js.
   web-part:
     needs: changes
     if: >-
-      !cancelled() && !inputs.release && needs.changes.outputs.tested != 'true' &&
+      !cancelled() && !inputs.release && needs.changes.outputs.web-tested != 'true' &&
       (github.ref == 'refs/heads/main' || needs.changes.result != 'success' ||
       needs.changes.outputs.web == 'true')
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Twice what the slowest part takes: its tests end by a limit of their own.
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -512,11 +542,13 @@ jobs:
           path: build
       # -j builds the page's files, and gets the image, at once. Chromium
       # counts the lines of the page's scripts it runs, for web-coverage.
-      - run: make -j test-web WEB_COVERAGE=1 WEB_TRACE=1
+      - run: make -j test-web WEB_COVERAGE=1
         env:
           CONTAINER_RUNTIME: docker
           WEB_PART: ${{ matrix.part }}/${{ strategy.job-total }}
           WEB_SPLIT: ${{ needs.changes.outputs.split && 'build/web-split.json' || '' }}
+          # It takes a fifth of the time: only what is run again has it.
+          WEB_TRACE: ${{ github.run_attempt > 1 && '1' || '' }}
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -535,10 +567,11 @@ jobs:
           retention-days: 7
 
   # The one check to require for the page's tests, always there but for a
-  # release: it fails unless each part passed, or all were skipped as no
-  # input of the page changed, or as a pull request's run passed with it.
+  # release: it fails unless each part passed, and web-coverage with them, or
+  # all were skipped as no input of the page changed, or as a pull request's
+  # run tested it.
   web:
-    needs: [changes, web-part]
+    needs: [changes, web-part, web-coverage]
     if: always() && !inputs.release
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -547,21 +580,23 @@ jobs:
       - env:
           CHANGES: ${{ needs.changes.result }}
           CHANGED: ${{ needs.changes.outputs.web }}
-          TESTED: ${{ needs.changes.outputs.tested }}
+          TESTED: ${{ needs.changes.outputs.web-tested }}
           PARTS: ${{ needs.web-part.result }}
+          COVERAGE: ${{ needs.web-coverage.result }}
         run: |
-          echo "changes: $CHANGES, an input changed: ${CHANGED:-false}, the parts: $PARTS"
-          [[ "$PARTS" != success ]] || exit 0
+          echo "changes: $CHANGES, an input changed: ${CHANGED:-false}, the parts: $PARTS, their coverage: $COVERAGE"
+          [[ "$PARTS$COVERAGE" != successsuccess ]] || exit 0
           if [[ "$PARTS" == skipped && "$CHANGES" == success ]] &&
             [[ "$TESTED" == true || ("$CHANGED" != true && "$GITHUB_REF" != refs/heads/main) ]]; then
             exit 0
           fi
-          echo "::error::the tests of the planner's page didn't pass, or didn't run"
+          echo "::error::the tests of the planner's page didn't pass, or didn't run, or ran too little of it"
           exit 1
 
   # How much of the page's scripts its tests ran in Chromium, all parts
-  # together, as a table on the run's page and as lcov: for a look, not a
-  # check, and not for Codecov, as codecov.yml waits for three uploads and
+  # together, as a table on the run's page, with the files that lack most, and
+  # as lcov: it fails below the share given, a little less than they run now.
+  # Not for Codecov, as codecov.yml waits for three uploads and
   # the page's tests don't run with every push. And how long each test took,
   # for times.sh to split the next runs' by: it fails unless each ran once, in
   # one of the parts.
@@ -578,13 +613,6 @@ jobs:
           pattern: web-coverage-${{ needs.changes.outputs.split || 0 }}-*
           path: build
           merge-multiple: true
-      - run: node web/test/coverage.js build/web-coverage build/web-lcov.info
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: web-lcov
-          path: build/web-lcov.info
-          overwrite: true
-          retention-days: 7
       - run: node web/test/parts.js sum build/web-times build/web-times.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -593,6 +621,15 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 30
+      - run: node web/test/coverage.js build/web-coverage build/web-lcov.info 96.5
+      # Also of too few, to see which are missing.
+      - if: "!cancelled()"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-lcov
+          path: build/web-lcov.info
+          overwrite: true
+          retention-days: 7
 
   # The Makefile's Windows-host path (.exe tools, the zipped golangci-lint,
   # Windows' own tar), in Git Bash as a contributor on Windows would run
