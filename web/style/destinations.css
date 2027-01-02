@@ -77,6 +77,12 @@
   grid-column: 1;
 }
 
+/* Of the row above it. */
+.destinations .choices > .far-off {
+  grid-column: 1 / -1;
+  margin-top: -6px;
+}
+
 /* The only aircraft there is can't be picked, and so has no box. */
 .destinations .only-one b {
   display: flex;

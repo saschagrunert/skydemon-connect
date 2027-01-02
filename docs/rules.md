@@ -1226,6 +1226,9 @@ Where to fly to by the weather:
 59. Of these up to 39 are asked about, each as far as possible from the others.
     With the forecast wind a flight may take no longer than you say, each way,
     and the longer of the two at least two thirds of it.
+    Takeoff is today or on the three days after, by UTC, the flight back up to 7
+    days from now. Later than those days its forecast counts as well, but is
+    marked as uncertain.
 60. What counts at the airfield is the weather as you land, and as you leave
     again, of all models that have it there, and on the way the wind and the sky
     of GFS alone. Each has points against it, the fewest come first: 100 for a

@@ -160,11 +160,25 @@ browserTest(
     await pick(page, "time").selectOption("10:00Z");
     assert.equal(await pick(page, "back-time").count(), 0);
     const days = await pick(page, "back").getByRole("option").allInnerTexts();
+    // One takes off while the forecast is good, and may be back later.
+    const starts = await pick(page, "day").getByRole("option").allInnerTexts();
+    assert.equal(starts.length, 4);
+    assert.deepEqual(starts.slice(0, 2), ["Today", "Tomorrow"]);
+    const unsure = page.getByText("Forecast uncertain by then");
+    await pick(page, "back").selectOption(days.at(-1));
+    await unsure.waitFor();
+    assert.deepEqual(await faults(page, { touch: true }), []);
+    await find(page);
+    await unsure.waitFor();
+    assert.deepEqual(await faults(page, { touch: true }), []);
+    await tap(page, "change");
+
     await pick(page, "back").selectOption(days[3]);
     await pick(page, "back-time").selectOption("09:00Z");
     await find(page);
-    const [first] = await everyText(rows(page));
-    assert.match(first, /EDFE .* Back, clear, 09:00Z .* 4\d min/);
+    assert.equal(await unsure.count(), 0);
+    const [best] = await everyText(rows(page));
+    assert.match(best, /EDFE .* Back, clear, 09:00Z .* 4\d min/);
     const homes = await everyText(page.locator(".homes li"));
     assert.match(homes[1], /EDKB Back home 10:00Z/);
 

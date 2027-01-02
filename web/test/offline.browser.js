@@ -89,10 +89,11 @@ const kept = (page, folder) =>
   page.evaluate(async (folder) => {
     for (;;) {
       const cache = await caches.open("skydemonconnect-planner");
-      const all = (await cache.keys()).map(({ url }) => url);
       const isPage = (await (await cache.match("./"))?.text())?.includes(
         folder,
       );
+      // After the page, which is kept last.
+      const all = (await cache.keys()).map(({ url }) => url);
       const isOld = all.some(
         (url) => url.includes("/app-") && !url.includes(folder),
       );
