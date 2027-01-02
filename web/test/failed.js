@@ -6,7 +6,8 @@
  * Playwright's trace, too, which has the page as it was before and after
  * each step, to open at https://trace.playwright.dev, which sends it nowhere,
  * or with npx playwright show-trace. It is made of every test, as nobody
- * knows before which one fails, and takes each about a fifth longer.
+ * knows before which one fails, and takes each about a fifth longer: CI makes
+ * it only where a part is run again.
  */
 import { mkdir, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";

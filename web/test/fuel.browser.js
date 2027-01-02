@@ -809,19 +809,21 @@ const STATES = {
   ],
 };
 
-// Each a test of its own: all in one come near a test's limit on a busy PC.
-for (const [device, settings, widths] of [
+// In tests of their own, each with half of the states: more in one come near a
+// test's limit on a busy PC.
+for (const [device, settings, widths, half] of [
   ["a small phone", PHONE, [195, 320, 348, 359]],
   ["a phone", PHONE, [360, 390, 430]],
   ["a tablet", PC, [744, 768, 1024]],
   ["a PC", PC, [1160, 1180, 1440]],
-]) {
+].flatMap((one) => [0, 1].map((half) => [...one, half]))) {
   browserTest(
-    `every verdict on the fuel has room on ${device}`,
+    `every verdict on the fuel has room on ${device}, half ${half + 1} of 2`,
     settings,
     async ({ page, url }) => {
       await dateIs(page.context(), NOW);
-      for (const [state, changes] of Object.entries(STATES)) {
+      const states = Object.entries(STATES).filter((_, i) => i % 2 === half);
+      for (const [state, changes] of states) {
         await page.setViewportSize({ width: widths[0], height: 844 });
         await fly(page, url, changes);
         for (const width of widths) {

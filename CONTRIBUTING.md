@@ -55,7 +55,8 @@ code.
 
 - Keep a change to one topic, with tests for what it changes.
 - Label a change pilots will notice `for pilots`, and give it a title
-  they understand, without a prefix: the release notes list those first.
+  they understand, without a prefix: the release notes list those first, and
+  a check fails for a `feat:` or `fix:` without them.
 - Match the code around it: short comments that say why, doc comments on
   identifiers, table tests.
 - The route plugin and the EFB app are plain browser JavaScript, without
