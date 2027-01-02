@@ -724,6 +724,8 @@ In MSFS, with any aircraft:
   in an active pause, that the speeds stay as they were (`efb/measured.js`).
 - Setting the time of day moves the UTC alone; a pause and the sim's rate
   change both clocks alike (`shared/blocks.js`).
+- `E:ABSOLUTE TIME` tells the sim's date on the tablet (`efb/sun.js`): the
+  log's `the sun at the landing: …` says what came of it.
 - `UNLIMITED FUEL` follows MSFS's assistance as it is switched in flight, and
   the calibrated altitude is that of the sim's pressure, whatever is set
   (`efb/tracker.js`).

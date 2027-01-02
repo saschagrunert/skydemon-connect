@@ -148,6 +148,7 @@ func TestScriptsMatchServer(t *testing.T) {
 			header("BEING_CREATED", routeserver.ErrBeingCreated.Error()),
 			header("JUST_CREATED", routeserver.ErrJustCreated.Error()),
 			base + routeserver.MeasuredPath + `"`,
+			header("TITLE_PARAM", routeserver.TitleParam),
 			base + routeserver.DistancesPath + `"`,
 			"const MAX_LEVELS = " + strconv.Itoa(aircraft.MaxLevels) + ";",
 			"const LEVEL_APART_FT = " + strconv.Itoa(aircraft.LevelApartFt) + ";",

@@ -15,8 +15,9 @@
   // A point's name longer than this isn't told, e.g. a position.
   const TRIP_NAME_MAX = 9;
   // An aircraft going down this close to where its descent is to begin has
-  // begun it.
+  // begun it, and one that is to begin within DUE_NM is due.
   const BEGUN_NM = 1;
+  const DUE_NM = 0.05;
   // A descent of less feet than this one is none, as on the planner's page.
   // No rate of it is told closer to its end than this, nor one above
   // MOST_FPM, or MOST_SHARE of the rate planned.
@@ -328,6 +329,7 @@
      * @param {Trip | null} was
      */
     constructor(d, steps, flying, room, was) {
+      this.route = d.route;
       this.legs = d.legs;
       this.flying = flying;
       this.room = room;
@@ -365,13 +367,8 @@
           to: start + step.to,
         }),
       );
-      const { performance: perf } = d.route;
-      const slopes = slopesOf(perf);
+      const slopes = slopesOf(d.route.performance);
       this.ceilingFt = slopes ? slopes.topFt : Infinity;
-      this.mostFpm = Math.max(
-        MOST_FPM,
-        MOST_SHARE * (perf ? perf.descentFpm : 0),
-      );
       if (flying && left !== null) {
         const { levelFt: ft, flightLevel } = flying;
         this.steps = steps
@@ -1101,7 +1098,7 @@
       // early, or flies steeper than counted.
       const isDue = (/** @type {Turning} */ turn) =>
         turn.from[0] - here <
-        (does === "down" && falls(turn) ? BEGUN_NM : 0.05);
+        (does === "down" && falls(turn) ? BEGUN_NM : DUE_NM);
       const change = turns.find(
         ({ to }) => Math.abs(to[1] - ft) > LEVEL_APART_FT,
       );
@@ -1181,13 +1178,13 @@
       if (
         nm - this.here < LAST_NM ||
         does === "climbs" ||
-        (known ? fpm > this.mostFpm : does === "down")
+        (known ? fpm > mostFpm(this.route) : does === "down")
       ) {
         return;
       }
-      const goal = levelText(Math.round((altFt - high) / 100) * 100, false);
+      const goal = goalText(altFt - high);
       const says = quiet(does === "down" ? "Needs " : "Descend now: ");
-      const rate = bright(thousands(Math.round(fpm / 10) * 10) + " ft/min");
+      const rate = bright(rateText(fpm));
       const ways = known
         ? [
             [says, rate, quiet(" to " + goal + " at " + to)],
@@ -1215,7 +1212,7 @@
       }
       const slope = Math.tan((Number(path) * Math.PI) / 180);
       const fpm = ((kt * FT_PER_NM) / 60) * slope;
-      const rate = thousands(Math.round(fpm / 10) * 10) + " ft/min";
+      const rate = rateText(fpm);
       const words = [quiet(path + "° takes "), bright(rate)];
       this.flag([this.here, ft, 0], [words], {
         size: this.size * 1.12,
@@ -1268,6 +1265,19 @@
    * altitude after it is another.
    * @typedef {{ nm: number, name: string, ft: number, change: boolean }} TripPoint
    */
+
+  /** The steepest descent the page tells a rate of for route, in ft/min. */
+  function mostFpm(/** @type {ServerRoute} */ { performance: perf }) {
+    return Math.max(MOST_FPM, MOST_SHARE * (perf ? perf.descentFpm : 0));
+  }
+
+  /** A rate of descent in words, and the altitude one ends at. */
+  function rateText(/** @type {number} */ fpm) {
+    return thousands(Math.round(fpm / 10) * 10) + " ft/min";
+  }
+  function goalText(/** @type {number} */ ft) {
+    return levelText(Math.round(ft / 100) * 100, false);
+  }
 
   /** Words that matter less, and those that matter. */
   function quiet(/** @type {string} */ text) {

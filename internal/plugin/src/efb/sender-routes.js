@@ -1351,7 +1351,7 @@
         if (route && onGround()) {
           this.refreshPlan(true);
         }
-        this.askBalance();
+        this.askBeside();
         return;
       }
       this.shown = key;
@@ -1382,7 +1382,7 @@
               legs: legsOf(route, facs, idents),
               plan: safeLoadPlan(route),
             });
-            this.askBalance();
+            this.askBeside();
             this.showCanLoad();
             this.refreshPage();
             if (failed) {
@@ -1399,9 +1399,17 @@
         });
     }
 
-    /** Asks for the balance of the route shown, see BalanceAsker.follow. */
-    askBalance() {
-      this.balances.follow(this.details.get(), this.connectVersion.get());
+    /**
+     * Asks for the balance of the route shown, see BalanceAsker.follow, and for
+     * the cruise measured of its aircraft, see CruiseBefore.follow.
+     */
+    askBeside() {
+      const d = this.details.get();
+      const version = this.connectVersion.get();
+      this.balances.follow(d, version);
+      if (d) {
+        this.cruises.follow(version, this.measured.keeper.kept);
+      }
     }
 
     /**

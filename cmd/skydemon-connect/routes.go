@@ -654,7 +654,8 @@ func newRouteServer(
 	cfg.Plugin, cfg.Token = id, upkeep.Token
 	cfg.Updating, cfg.Refused = upkeep.Updating, upkeep.Refused
 	cfg.Aircraft = newAircraftMaker(dir, measured.levels, links.saved, l).make
-	cfg.Measured, cfg.Flight = measured.keep, links.flight
+	cfg.Measured, cfg.MeasuredBefore = measured.keep, measured.tell
+	cfg.Flight = links.flight
 	cfg.Distances = &ownDistances{log: l, dir: appDir()}
 	cfg.SimBriefRecord = simbriefimport.RecordFile(appDir())
 

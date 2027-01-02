@@ -272,12 +272,12 @@ see below.
 
 ### The requests it takes
 
-Besides the one for the route, it takes a GET of `/balance`, of `/fis`
-and of `/script-error`, and POSTs of the others below. Any MSFS package can send
-each as the plugins do, so each does only what the table says, and only
-so often; your clicks in the tray menu aren't counted. With SkyDemon
-routes off, all but `/weather`, `/efb-page`, `/fis` and `/script-error`
-are refused.
+Besides the one for the route, it takes a GET of `/balance`, of `/fis`,
+of `/measured` and of `/script-error`, and POSTs of the others below,
+and of `/measured` too. Any MSFS package can send each as the plugins
+do, so each does only what the table says, and only so often; your
+clicks in the tray menu aren't counted. With SkyDemon routes off, all
+but `/weather`, `/efb-page`, `/fis` and `/script-error` are refused.
 
 | Request            | Takes                                               | Does                                              | At most                                             |
 | ------------------ | --------------------------------------------------- | ------------------------------------------------- | --------------------------------------------------- |
@@ -306,7 +306,10 @@ come within 5 seconds.
   counts of tanks and seats too, and the names are cleaned for the file
   and its name, and cut where too long.
 - `/measured`: each number is checked to be within bounds and the
-  aircraft's name cleaned. It also writes a line of the log.
+  aircraft's name cleaned. It also writes a line of the log. A GET with an
+  aircraft's name as `title=` answers what `measured.json` has of it, as
+  often as asked: it only reads, logs nothing and, like `/fis`, answers no
+  web page.
 - `/distances` answers how much of each runway sent, of up to 3 airfields
   and 80 runway ends each, the aircraft of a route served needs, by the
   weight, wind and temperature sent, each checked to be within bounds. Only

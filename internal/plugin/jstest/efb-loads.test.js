@@ -1522,6 +1522,46 @@ test("MSFS's unlimited fuel is told below the fuel on board, once", () => {
   ]);
 });
 
+test("liveFigures: in cruise the airspeed and the flow beside those planned, in amber where it burns much more", () => {
+  const { liveFigures } = app();
+  const cruise = { tas: 148.4, planTas: 155, planFlow: 12.7, over: false };
+  const shown = (more, unit = "L") =>
+    plain(
+      liveFigures(
+        {
+          gs: 140,
+          fob: 20,
+          flow: 13.7,
+          lbsPerGallon: 6,
+          wind: null,
+          cruise: Object.assign({}, cruise, more),
+        },
+        unit,
+      ),
+    );
+  const text = (f) => (f.note || "").replace(/<[^>]*>/g, "");
+  assert.deepEqual(shown().map(text), [
+    "TAS 148 · plan 155",
+    "20.0 gal",
+    "plan 48.1 · 13.7 gal/h",
+  ]);
+  assert.deepEqual(shown({}, "USG").map(text), [
+    "TAS 148 · plan 155",
+    "",
+    "plan 12.7",
+  ]);
+  const flowOf = (more) => shown(more)[2].value;
+  assert.equal(flowOf(), "51.9 L/h");
+  assert.match(flowOf({ over: true }), /sdc-warn">51\.9 L\/h</);
+  // Each alone where the profile has no other.
+  assert.deepEqual(shown({ planTas: 0 }).map(text), [
+    "",
+    "20.0 gal",
+    "plan 48.1 · 13.7 gal/h",
+  ]);
+  assert.equal(text(shown({ planFlow: 0 })[2]), "13.7 gal/h");
+});
+
 test("fuel and payload of 1,000 or more shown with the thousands apart, as each amount is", () => {
   // An airliner's route in kg: 12,500 kg, 2,400 kg/h, 1,250 kg of cargo
   // and 1,000.5 kg of passengers; the sim's tanks of 3,000 gal.

@@ -144,3 +144,111 @@
       }
     }
   }
+
+  /**
+   * Asks SkyDemonConnect for something, what as the log names it, by a GET,
+   * whose answer is JSON with key: once for each thing it is asked for, and
+   * again later where it can't tell now.
+   */
+  class Asker {
+    /**
+     * @param {string} what
+     * @param {string} [key]
+     */
+    constructor(what, key = what) {
+      this.what = what;
+      this.key = key;
+      // asked: what it was asked for last, "" for nothing, retryAt from when
+      // on it is again, Infinity while it isn't, and waitMs how long it
+      // waited, longer each time, as for the facilities of a route.
+      this.asked = "";
+      this.retryAt = Infinity;
+      this.waitMs = 0;
+      // olderBy: the version of a SkyDemonConnect that doesn't know the
+      // request, null without: no more is asked of that.
+      /** @type {string | null} */
+      this.olderBy = null;
+    }
+
+    /**
+     * Asks at url for asked, where it wasn't yet or is to be again, the
+     * SkyDemonConnect of version: show gets what it answered, null without.
+     * @param {string} asked
+     * @param {string} version
+     * @param {string} url
+     * @param {(said: any) => void} show
+     */
+    ask(asked, version, url, show) {
+      const again = asked === this.asked;
+      if (this.olderBy === version || (again && Date.now() < this.retryAt)) {
+        return;
+      }
+      this.asked = asked;
+      this.retryAt = Infinity;
+      this.waitMs = again ? this.waitMs : 0;
+      askAt(url, this.key).then(({ said, why, older, lasts }) => {
+        if (older) {
+          this.olderBy = version;
+        }
+        // Not when another was asked for meanwhile.
+        if (this.asked !== asked) {
+          return;
+        }
+        if (why !== "") {
+          this.failed(why, lasts);
+        }
+        show(said);
+      });
+    }
+
+    /**
+     * Has it asked again later, but where that would tell the same, lasts.
+     * Logged as it first fails.
+     * @param {string} why
+     * @param {boolean} lasts
+     */
+    failed(why, lasts) {
+      if (this.waitMs === 0) {
+        console.log("[SkyDemonConnect] no " + this.what + ": " + why);
+      }
+      if (!lasts) {
+        this.waitMs = Math.min(
+          this.waitMs * 2 || LOOKUP_RETRY_MS,
+          LOOKUP_RETRY_MAX_MS,
+        );
+        this.retryAt = Date.now() + this.waitMs;
+      }
+    }
+  }
+
+  /**
+   * What SkyDemonConnect answers at url, JSON with key: said, null
+   * without, and then why, whether it is an older one, which doesn't know the
+   * request, and whether to ask again would tell the same, lasts. Never fails.
+   * @param {string} url
+   * @param {string} key
+   * @returns {Promise<{ said: any, why: string, older: boolean, lasts: boolean }>}
+   */
+  async function askAt(url, key) {
+    try {
+      const { resp, body, proven } = await fetchProven(url);
+      const known = proven && resp.status !== 404 && resp.status !== 405;
+      const said = known && resp.ok ? JSON.parse(body) || {} : {};
+      if (key in said) {
+        return { said, why: "", older: false, lasts: true };
+      }
+      const older = !known || resp.ok;
+      return {
+        said: null,
+        why:
+          "HTTP " +
+          resp.status +
+          (older ? ", this SkyDemonConnect tells none" : ""),
+        older,
+        // Of a route that is gone, 409, or as SkyDemon routes are off, not.
+        lasts: older || resp.status === 400,
+      };
+    } catch (e) {
+      return { said: null, why: errorText(e), older: false, lasts: false };
+    }
+  }

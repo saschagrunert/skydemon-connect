@@ -186,15 +186,17 @@ type Config struct {
 	Token string
 	// Aircraft makes the profiles the EFB app's POST to AircraftPath asks
 	// for, Measured keeps the cruise its POST to MeasuredPath hands over
-	// for them, Importer imports the SimBrief plans its POST to ImportPath
-	// asks for, Answer answers their questions its POST to AnswerPath
-	// answers, and OpenPlan opens the plan imported last in SkyDemon, for
-	// its POST to OpenPath, nil for none.
-	Aircraft AircraftMaker
-	Measured MeasuredKeeper
-	Importer Importer
-	Answer   Answerer
-	OpenPlan Importer
+	// for them, MeasuredBefore tells its GET there what was kept, Importer
+	// imports the SimBrief plans its POST to ImportPath asks for, Answer
+	// answers their questions its POST to AnswerPath answers, and OpenPlan
+	// opens the plan imported last in SkyDemon, for its POST to OpenPath, nil
+	// for none.
+	Aircraft       AircraftMaker
+	Measured       MeasuredKeeper
+	MeasuredBefore MeasuredTeller
+	Importer       Importer
+	Answer         Answerer
+	OpenPlan       Importer
 	// Distances keeps the pilot's own takeoff and landing distances, for the
 	// EFB app's POST to DistancesPath, nil for none, which it then doesn't
 	// answer.
@@ -646,10 +648,10 @@ func shutdown(ctx context.Context, srv *http.Server) {
 
 // ServeHTTP answers GET /route with the newest route, 404 without one,
 // see notFound, GET /fis with a FIS, see FISPath, GET /balance with a
-// route's balance, see BalancePath, GET /script-error, see ScriptErrorPath,
-// and POST /vatsim, /simbrief, /aircraft, /measured,
-// /distances, /simbrief-import, /simbrief-answer, /simbrief-open,
-// /cockpit-setup, /pick-route, /ask-plugin, /weather and /efb-page, see
+// route's balance, see BalancePath, GET /measured with the cruise measured,
+// see MeasuredPath, GET /script-error, see ScriptErrorPath, and POST
+// /vatsim, /simbrief, /aircraft, /measured, /distances, /simbrief-import,
+// /simbrief-answer, /simbrief-open, /cockpit-setup, /pick-route, /ask-plugin, /weather and /efb-page, see
 // FileHeader; 403 to a web page: see accept. A request with a body, which
 // none has but the POSTs to /aircraft, /measured, /distances, /weather and
 // /efb-page, gets 400. While SkyDemon routes are off, each but /weather, /efb-page,
@@ -899,21 +901,8 @@ func (s *Server) accept(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 
-	switch {
-	case r.URL.Path == FISPath:
-		s.serveFIS(w, r)
-
-		return false
-	case r.URL.Path == BalancePath:
-		s.serveBalance(w, r)
-
-		return false
-	case r.URL.Path == ScriptErrorPath:
-		s.serveScriptError(w, r)
-
-		return false
-	case r.URL.Path != RoutePath || r.Method != http.MethodGet:
-		s.serveForm(w, r)
+	if r.URL.Path != RoutePath || r.Method != http.MethodGet {
+		s.serveOther(w, r)
 
 		return false
 	}
@@ -927,6 +916,22 @@ func (s *Server) accept(w http.ResponseWriter, r *http.Request) bool {
 	}
 
 	return true
+}
+
+// serveOther answers what asks for no route, see accept.
+func (s *Server) serveOther(w http.ResponseWriter, r *http.Request) {
+	switch {
+	case r.URL.Path == FISPath:
+		s.serveFIS(w, r)
+	case r.URL.Path == BalancePath:
+		s.serveBalance(w, r)
+	case r.URL.Path == MeasuredPath && r.Method == http.MethodGet && s.cfg.MeasuredBefore != nil:
+		s.tellMeasured(w, r)
+	case r.URL.Path == ScriptErrorPath:
+		s.serveScriptError(w, r)
+	default:
+		s.serveForm(w, r)
+	}
 }
 
 // originRule is whether a path answers a request without an origin, see

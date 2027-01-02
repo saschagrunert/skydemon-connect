@@ -111,7 +111,8 @@ An altimeter still to set, low clouds and too much crosswind.
   fuel planned to be left there, and, of a SimBrief plan, the
   [SID and STAR it has](simbrief.md#the-sid-and-the-star). In amber where MSFS
   has no airfield at its start, destination or alternate, with the nearest
-  one. Tap the line below for the cruise, climb and descent planned with.
+  one. Tap the line below for the cruise, climb and descent planned with, and
+  [the cruise you flew before](#the-cruise-you-flew-before).
 - **Several routes:** of a plan with
   [several landings](routes.md#routes-with-several-landings), tap one, e.g.
   **2 EDNV-EDMK**, to pick it. The one in use has a green bar at its left, and
@@ -183,14 +184,21 @@ the cockpit anew, see [Anew with a tap](cockpit-setup.md#anew-with-a-tap).
   that is than planned, and, small, the alternate with the fuel left if you
   fly on to it. Amber is less than your aircraft's holding time and final
   reserve, at least 30 minutes, red no usable fuel.
+- **The sun where you land:** below the ETA, from an hour before the sunset
+  until the sunrise, by the sim's clock, e.g.
+  `Sunset 16:31Z · lands 12 min after`. In amber where a VFR flight begun
+  earlier lands at night, which begins as the civil twilight ends.
 - **Diverting:** fly to the alternate on the last leg, and a few miles on it
   is the next point, until you turn back.
 - **What the aircraft does now:** the ground speed, the wind, the fuel on
   board and its flow. The arrows below the wind show how much of it blows on
   you from ahead (↓), from behind (↑), from the right (←) or from the left
   (→), by your track: the G1000's are by the nose, so they differ in a
-  crosswind. Where the engine burns from one of two tanks at a time, a line
-  and a notification tell when to change them.
+  crosswind. Level for three minutes, your true airspeed and what you planned
+  stand below the ground speed, e.g. `TAS 148 · plan 155`, and the flow
+  planned below the flow, e.g. `plan 48.1`: the flow is in amber from 10 %
+  more on. Where the engine burns from one of two tanks at a time, a line and
+  a notification tell when to change them.
 - [The approach](#the-approach) loaded in the avionics, from 30 NM before its
   final approach fix on, or the ILS there.
 - [The takeoff](#takeoff-and-landing) from the engine start on, and within 30
@@ -231,6 +239,10 @@ from where you are. It says in words what comes next:
 `At 4,500 ft in 4.2 NM · 2:52 min`, `Descend in 24 NM`, then `Descend now` or
 `Needs` with the rate that still gets you there. From 30 NM before the
 destination it shows the last 30 NM alone. The descent is by the altimeter.
+
+Two minutes before the descent to the destination a notification calls it,
+e.g. `Descend in 2 min: 500 ft/min to 1,500 ft at EDFE`, and `Descend now` once
+you are a minute late: each once a flight.
 
 On final, from the final approach fix of [the approach](#the-approach) loaded
 in the avionics on, the line leads down to the runway, with the rate the
@@ -519,6 +531,18 @@ type it in if you fly that way again. Where the tanks and the engines' fuel
 flow disagree, plan with the tanks', as they are what runs dry. The cruises
 measured are kept for [Create SkyDemon aircraft](#create-skydemon-aircraft),
 in `%LOCALAPPDATA%\SkyDemonConnect\measured.json`: delete it to forget them.
+
+### The cruise you flew before
+
+Once a cruise of the aircraft in the sim was measured, also days ago, the page
+[Plan](#plan) says below the one planned what it was, e.g.
+`Measured 148 kt TAS · 52.0 L/h at 6,000 ft; planned 155 · 48.0`. Where too
+little fuel would be left at the destination with that, though not as planned,
+it is in amber, and **Fuel and payload** says so, e.g.
+`With the cruise measured: less than 30 min of usable fuel left at EDFE`. The
+plan stays as it is: type the cruise into your SkyDemon aircraft to plan with
+it. There is none for a cruise over 2,000 ft off the altitude planned, or so
+different that it is another aircraft's.
 
 Without a route, landed elsewhere, or with touch and goes or short stops on
 the way, nothing is compared: the card has the flight's figures, and of two

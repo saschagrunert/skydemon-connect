@@ -634,6 +634,28 @@ shows too are under [balloons](#in-balloons-and-the-trays-boxes).
   assistance options for the fuel used and the cruise measured.
   [Why](rules.md#the-flight-summed-up)
 
+- `With the cruise measured: less than 30 min of usable fuel left at EDFE`
+
+  The plan has enough, but with the speed and the fuel flow you had in a
+  flight before too little is left: take more, or correct the cruise profile
+  in SkyDemon.
+  [What counts](efb.md#the-cruise-you-flew-before)
+
+- `Descend in 2 min: 500 ft/min to 1,500 ft at EDFE`,
+  `Descend now: 600 ft/min to 1,500 ft at EDFE`, `Descend now for EDFE`
+  (notifications, once a flight each)
+
+  Begin the descent, unless ATC has you stay up: the rate gets you to 1,000 ft
+  above the destination. It isn't told where MSFS lacks the elevation there.
+  [How it is worked out](efb.md#the-trip-from-the-side)
+
+- `Sunset 16:31Z · lands 12 min after`, `Sunrise 05:12Z · lands 40 min before`,
+  `Polar night`
+
+  The sun at the destination by the sim's clock as you land; `at night` once
+  the civil twilight is over. In amber where a VFR flight falls into the night.
+  [What the page shows](efb.md#flight)
+
 - `Change tanks: left 11.0, right 15.5 gal`
 
   Turn the fuel selector to the fuller one: the tank in use holds half an

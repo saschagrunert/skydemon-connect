@@ -181,10 +181,9 @@ func fileOnly(
 
 // refuseOff answers a POST of the EFB app's, for a form, an aircraft, a
 // cruise measured, its distances, an import, its answer, the cockpit set-up,
-// the route handed out or the route plugin, or its GET for a balance, while
-// SkyDemon routes are off, see
-// Config.Off: 503, with RoutesOffReason, or Config.OffReason, which the EFB
-// app shows.
+// the route handed out or the route plugin, or its GET for a balance or the
+// cruise measured, while SkyDemon routes are off, see Config.Off: 503, with
+// RoutesOffReason, or Config.OffReason, which the EFB app shows.
 func (s *Server) refuseOff(w http.ResponseWriter, _ *http.Request) {
 	http.Error(w, s.offReason, http.StatusServiceUnavailable)
 }

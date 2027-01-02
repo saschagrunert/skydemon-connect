@@ -740,7 +740,7 @@
       let plan = 0;
       let legs = [];
       d.legs.legs.forEach((leg, j) => {
-        plan += leg.sec;
+        plan += leg.sec || 0;
         legs.push(leg);
         const look = j + 1 === last ? on : at[j + 1] || null;
         const parts = look && known ? timeParts(from, look, legs) : null;
@@ -1030,6 +1030,8 @@
    */
   class LevelKeeper {
     constructor() {
+      // kept counts what SkyDemonConnect took, see CruiseBefore.
+      this.kept = 0;
       // body is what is yet to be taken, null without; running: it is
       // being asked; tries how often it was, and at when it may be again,
       // in milliseconds since 1970.
@@ -1090,6 +1092,7 @@
         if (!answer.ok) {
           throw refusedError(answer, "measured");
         }
+        this.kept++;
       } catch (e) {
         console.log(
           "[SkyDemonConnect] the cruise measured wasn't kept on the PC: " +

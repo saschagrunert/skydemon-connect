@@ -144,3 +144,84 @@ func TestMeasuredRefused(t *testing.T) {
 		t.Errorf("kept %+v", fake.got)
 	}
 }
+
+// teller is a MeasuredTeller of one aircraft, answering err.
+func teller(err error) routeserver.MeasuredTeller {
+	return func(title string) ([]aircraft.Level, error) {
+		if title != "Test & Trainer" {
+			return nil, err
+		}
+
+		return []aircraft.Level{{AltFt: 5500, Kt: 118, GPH: 8.2, Minutes: 12}}, err
+	}
+}
+
+// The EFB app's GET tells the cruise kept of the aircraft it names, with a
+// proof, and none of another one. Nothing is logged of it.
+func TestMeasuredTold(t *testing.T) {
+	t.Parallel()
+
+	s, out := aircraftServerOf(t, &routeserver.Config{
+		Token: token, MeasuredBefore: teller(nil),
+	})
+	before := out.String()
+
+	const query = routeserver.MeasuredPath + "?title="
+
+	for title, want := range map[string]string{
+		"Test%20%26%20Trainer%20": `{"title":"Test & Trainer","levels":[` +
+			`{"altFt":5500,"kt":118,"gph":8.2,"minutes":12}]}`,
+		"Other": `{"title":"Other","levels":[]}`,
+	} {
+		path := query + title + "&nonce=" + nonce
+		rec := requestTo(t, s, path, http.MethodGet, coui, nil)
+
+		got := strings.ReplaceAll(strings.TrimSpace(rec.Body.String()), `\u0026`, "&")
+		if rec.Code != http.StatusOK || got != want ||
+			rec.Header().Get("Cache-Control") != "no-store" ||
+			rec.Header().Get(routeserver.ProofHeader) != proofOf(rec, http.MethodGet, path) {
+			t.Errorf("%s: %d %s, %v", title, rec.Code, rec.Body, rec.Header())
+		}
+	}
+
+	if out.String() != before {
+		t.Errorf("log: %s", out.String())
+	}
+}
+
+// No web page is told, nor a request without an origin, or without a title.
+// What can't be read now is asked for again, as while SkyDemon routes are off,
+// and without a keeper it is as with an older SkyDemonConnect.
+func TestMeasuredNotTold(t *testing.T) {
+	t.Parallel()
+
+	with := &routeserver.Config{MeasuredBefore: teller(nil)}
+	path := routeserver.MeasuredPath + "?title=T"
+
+	for _, tc := range []struct {
+		name         string
+		cfg          *routeserver.Config
+		path, origin string
+		want         int
+	}{
+		{"a web page", with, path, "https://example.com", http.StatusForbidden},
+		{"no origin", with, path, "", http.StatusForbidden},
+		{"no title", with, routeserver.MeasuredPath + "?title=%20", coui, http.StatusBadRequest},
+		{
+			"not read", &routeserver.Config{MeasuredBefore: teller(errKept)}, path, coui,
+			http.StatusServiceUnavailable,
+		},
+		{
+			"off", &routeserver.Config{MeasuredBefore: teller(nil), Off: true}, path, coui,
+			http.StatusServiceUnavailable,
+		},
+		{"none", &routeserver.Config{}, path, coui, http.StatusNotFound},
+	} {
+		s, _ := aircraftServerOf(t, tc.cfg)
+
+		rec := requestTo(t, s, tc.path, http.MethodGet, tc.origin, nil)
+		if rec.Code != tc.want {
+			t.Errorf("%s: %d %s, want %d", tc.name, rec.Code, rec.Body, tc.want)
+		}
+	}
+}

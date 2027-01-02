@@ -328,7 +328,7 @@ test("Sender and view: the FIS in the pilot log, asked for in flight, with what 
       "GROUND VELOCITY": 90,
     });
     const asked = [];
-    sender.flightFis.here = (...a) => {
+    sender.watch.fis.here = (...a) => {
       asked.push(a);
       return ground ? null : SHOWN;
     };

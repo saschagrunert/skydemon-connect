@@ -73,6 +73,11 @@
     "PLANE LONGITUDE": START.lon,
   };
 
+  // The shortest day, on which the sun sets at the destination at 15:26Z.
+  const SOLSTICE = {
+    "E:ABSOLUTE TIME": Date.UTC(2026, 11, 21, 14) / 1000 + 62135596800,
+  };
+
   // The tablet's app area, in portrait, the width of most images.
   const TABLET = [936];
 
@@ -553,6 +558,7 @@
     }
     sender.tracking = true;
     t.live.fis = values["SIM ON GROUND"] ? null : FIS;
+    t.live.sun = sender.watch.sun.look(d, t.live, values["E:ZULU TIME"], 1);
     sender.procedures.set(sender.planHeard().procedures);
     sender.log.set(t.log);
     sender.times.set(Object.assign({}, t.times));
@@ -1451,6 +1457,11 @@
         );
         app.sender.fieldLooks.own = { takeoffM: 660, landingM: 0 };
         app.sender.fieldLooks.tell();
+        // As measured in a flight before.
+        app.sender.cruiseKept.set({
+          levels: [{ altFt: 4500, kt: 109, gph: 9.1, minutes: 24 }],
+          lbsPerGallon: 6,
+        });
         view.toggle("about");
         view.toggle("fuel");
         view.toggle("own");
@@ -1568,10 +1579,11 @@
     },
     // In the air on the third leg, after the route was sent and the
     // cockpit set up at its start, the destination's frequencies open by
-    // themselves and its ATIS tapped, also in a wide window.
+    // themselves and its ATIS tapped, also in a wide window, on a day whose
+    // sun sets soon after the landing.
     flight: {
       widths: [936, 1280],
-      simVars: AIRCRAFT,
+      simVars: Object.assign({}, AIRCRAFT, SOLSTICE),
       async setup(app) {
         await flying(app);
         // As Tuner says it.
@@ -1831,7 +1843,7 @@
             "FUEL RIGHT QUANTITY": 18.3,
             "FUEL TANK RIGHT MAIN QUANTITY": 18.3,
           });
-          tanks = sender.tanks.look(sender.tracker, 1, "L", 6);
+          tanks = sender.watch.tanks.look(sender.tracker, 1, "L", 6);
         }
         sender.live.set(Object.assign({}, sender.live.get(), { tanks }));
       },

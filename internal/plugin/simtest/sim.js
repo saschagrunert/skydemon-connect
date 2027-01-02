@@ -184,6 +184,11 @@ class Sim {
     });
     // 15 gallons in each tank, of 20.
     summedTanks(vars, 15);
+    // Its clock in seconds since the year 1.
+    Object.defineProperty(vars, "E:ABSOLUTE TIME", {
+      get: () => clock.now / 1000 + clock.setBy + 62135596800,
+      enumerable: true,
+    });
     Object.defineProperty(vars, "E:ZULU TIME", {
       enumerable: true,
       get: () => clock.zulu(),

@@ -1520,3 +1520,130 @@ test("redraw: what it sets is what the drawing would be anew", () => {
   }
   assert.ok(kept > 100, String(kept));
 });
+
+/**
+ * What DescentCall tells of each of said, ten seconds apart, in the flight of
+ * number flight, with its style, and the approach shown with each, if given.
+ */
+function callsOf(d, said, { flight = () => 1, approach = () => null } = {}) {
+  const values = { "E:SIMULATION TIME": 0 };
+  const told = [];
+  const own = app(values);
+  const call = new own.DescentCall((text, style) => {
+    assert.equal(style, "info");
+    told.push(text);
+  });
+  for (const live of said) {
+    values["E:SIMULATION TIME"] += 10;
+    call.look(d, live, approach(live), flight(live));
+  }
+  return told;
+}
+
+// To 4,500 ft and down at 600 ft/min from there, to 1,400 ft.
+const DOWN = routeOf([[60, 4500]], { name: "EDAA-EDBB" });
+const downOf = (d) => d.legs.path[d.legs.path.length - 2][0];
+
+test("DescentCall: once two minutes before the descent, and once more as it is overdue", () => {
+  const d = details(DOWN, names(1));
+  const begins = downOf(d);
+  const at = (from) => (nm) =>
+    Math.min(4500, 200 + nm * 400, 4500 - (nm - from) * 300);
+  const soon = "Descend in 2 min: 600 ft/min to 1,400 ft at EDBB";
+  // Gone down in time.
+  assert.deepEqual(callsOf(d, flown(DOWN, at(begins))), [soon]);
+  // A little late: nothing more.
+  assert.deepEqual(callsOf(d, flown(DOWN, at(begins + 1))), [soon]);
+  const late = callsOf(d, flown(DOWN, at(begins + 4)));
+  assert.equal(late.length, 2);
+  const [, now] = late;
+  assert.match(now, /^Descend now: [\d,]+ ft\/min to 1,400 ft at EDBB$/);
+  const [rate] = feetIn([now], "ft/min");
+  assert.ok(rate > 650 && rate < 800, now);
+  // Held up there all the way: no more than these two.
+  assert.deepEqual(callsOf(d, flown(DOWN, at(99))), late);
+});
+
+test("DescentCall: nothing of a descent begun early, until the aircraft is level again", () => {
+  const d = details(DOWN, names(1));
+  const begins = downOf(d);
+  const early = (nm) =>
+    Math.min(4500, 200 + nm * 400, 4500 - (nm - begins + 8) * 200);
+  assert.deepEqual(callsOf(d, flown(DOWN, early, { nmTo: 59 })), []);
+  // Held at 3,000 ft on the way down, by ATC.
+  const held = (nm) =>
+    Math.min(4500, 200 + nm * 400, Math.max(3000, early(nm)));
+  const told = callsOf(d, flown(DOWN, held));
+  assert.equal(told.length, 2);
+  assert.match(told[0], /^Descend in 2 min: 600 ft\/min to 1,400 ft at EDBB$/);
+});
+
+test("DescentCall: none in a circuit, past the final approach fix, or for a route without figures", () => {
+  const circuit = routeOf([[20, 1800]]);
+  const low = details(circuit, names(1));
+  assert.deepEqual(
+    callsOf(
+      low,
+      flown(circuit, () => 1800),
+    ),
+    [],
+  );
+  const d = details(DOWN, names(1));
+  const high = flown(DOWN, () => 4500, { nmFrom: 30 });
+  const ILS = ils({ airport: "EDBB" });
+  assert.deepEqual(callsOf(d, high, { approach: () => ILS }), []);
+  assert.equal(callsOf(d, high).length, 2);
+  const bare = routeOf([[60, 4500]], { performance: BARE });
+  const without = flown(bare, () => 4500, { nmFrom: 30 });
+  assert.deepEqual(callsOf(details(bare, names(1)), without), []);
+  assert.deepEqual(callsOf(null, high), []);
+  assert.deepEqual(callsOf(d, [null, null]), []);
+});
+
+test("DescentCall: where nobody knows how high the field is, when to descend alone", () => {
+  const unknown = Object.assign({}, FIELDS, { toKnown: false });
+  const d = details(DOWN, names(1));
+  d.legs.toKnown = false;
+  const said = flown(DOWN, () => 4500, { nmFrom: 30, fields: unknown });
+  assert.deepEqual(callsOf(d, said), [
+    "Descend in 2 min for EDBB",
+    "Descend now for EDBB",
+  ]);
+});
+
+test("DescentCall: to the alternate too, and anew in the next flight", () => {
+  const route = routeOf([[60, 4500]], {
+    alternate: { code: "EDCC", lat: 50 + 90 * NM, lon: 8, levelFt: 4500 },
+  });
+  const d = details(route, names(1));
+  const said = flown(route, () => 4500, {
+    nmFrom: 30,
+    to: { lat: 50 + 90 * NM, lon: 8 },
+    then: [
+      { lat: 50 + 90 * NM, lon: 8 },
+      { lat: 50 + 90 * NM, lon: 8 },
+    ],
+  });
+  const told = callsOf(d, said);
+  assert.deepEqual(
+    told.map((text) => text.replace(/:.* at/, "").replace(" for", "")),
+    [
+      "Descend in 2 min EDBB",
+      "Descend now EDBB",
+      "Descend in 2 min EDCC",
+      "Descend now EDCC",
+    ],
+  );
+  const once = flown(DOWN, () => 4500, { nmFrom: 30 }).filter(
+    (live) => live.trip.does === "level",
+  );
+  const e = details(DOWN, names(1));
+  assert.equal(callsOf(e, [...once, ...once]).length, 2);
+  const ground = Object.assign({}, once[0], {
+    trip: Object.assign({}, once[0].trip, { does: "landed" }),
+  });
+  assert.equal(callsOf(e, [...once, ground, ...once]).length, 4);
+  let count = 0;
+  const flight = () => (count++ < once.length ? 1 : 2);
+  assert.equal(callsOf(e, [...once, ...once], { flight }).length, 4);
+});
