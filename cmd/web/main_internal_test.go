@@ -48,7 +48,7 @@ func TestPublish(t *testing.T) {
 		want string
 	}{
 		"JSON":           {[]any{"version", "{}"}, `{"version":"v1.2.3"}`},
-		"bytes":          {[]any{"airports", "{}", bytes}, `{"count":4,`},
+		"bytes":          {[]any{"airports", "{}", bytes}, `{"count":4}`},
 		"no bytes":       {[]any{"airports", "{}"}, `{"error":{"code":"damaged",`},
 		"other bytes":    {[]any{"airports", "{}", "airports"}, `{"error":{"code":"damaged",`},
 		"no such call":   {[]any{"fly", "{}"}, `{"error":{"code":"bad-call",`},

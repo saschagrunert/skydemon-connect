@@ -11,6 +11,7 @@
 import { seek } from "./air.js";
 import { settleTaps } from "./frame.js";
 import { noteMade } from "./last.js";
+import { openRouteOf } from "./made.js";
 import { link } from "./parts.js";
 import {
   departureOf,
@@ -20,7 +21,6 @@ import {
   planOf,
   routeOf,
 } from "./picks.js";
-import { CallError } from "./planner.js";
 import { sourceOf } from "./session.js";
 
 /**
@@ -48,31 +48,21 @@ export const wayBack = (app, flight, plan) =>
  */
 async function addWayBack(app, flight, plan) {
   settleTaps(true);
-  const file = app.contentOf(routeOf(flight, plan).file);
-  let source;
-  try {
-    const made = app.planner?.make("wayBack", {
+  const made = await openRouteOf(
+    app,
+    "wayBack",
+    {
       flight: flight.id,
       picks: picksOf(plan),
       departure: departureOf(app, flight, plan),
-    });
-    if (!made) {
-      return;
-    }
-    // As old as the route it is made of.
-    source = sourceOf(made.answer.name, made.bytes, file?.saved);
-  } catch (error) {
-    app.tell(notMade(error));
+    },
+    routeOf(flight, plan).file,
+    "The way back couldn't be added.",
+  );
+  if (!made) {
     return;
   }
-  const { opened, wrong } = await app.open([source]);
-  noteMade(opened.map(({ file }) => file.id));
-  const [id = ""] = opened[0]?.file.flights ?? [];
-  const back = flightOf(app.state.list, id);
-  if (!back) {
-    app.tell(notMade(wrong[0]?.problem?.code));
-    return;
-  }
+  const back = made.flight;
   const { aircraft, power, loads } = plan.picks;
   const isOther = aircraft !== back.planned.aircraft;
   if (isOther || loads) {
@@ -116,18 +106,3 @@ export async function makeWayBack(app, id, departure) {
     did.picks = aircraft ? { aircraft } : {};
   }
 }
-
-/**
- * Why there is none.
- *
- * @param {unknown} error
- * @returns {import("./types.d.ts").Notice}
- */
-const notMade = (error) => ({
-  lines: ["The way back couldn't be added."],
-  more:
-    error instanceof CallError && error.problem.code === "changed"
-      ? "Save the route in SkyDemon again, and open that one here."
-      : `That is a mistake of this page (${String(error)}).`,
-  ways: [],
-});

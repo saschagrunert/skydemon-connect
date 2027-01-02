@@ -17,20 +17,21 @@
  *   Sketch,
  * } from "../planner.d.ts"
  */
-/** @import { App, Notice } from "./types.d.ts" */
+/** @import { App } from "./types.d.ts" */
 /** @import { Child } from "./dom.js" */
 /** @import { Stop } from "./routewords.js" */
 
 import { fill, h, refill, s } from "./dom.js";
 import { dragRow } from "./dragrow.js";
+import { notMade } from "./errors.js";
 import { settleTaps, stillSheet } from "./frame.js";
 import { isOfSimBrief } from "./handover.js";
-import { noteMade } from "./last.js";
 import { called, symbol } from "./legs.js";
 import { focusField, form, leave, shownOf, submit } from "./lengthform.js";
 import { tellMistake } from "./load.js";
+import { openRouteOf } from "./made.js";
 import { button, dot, goes, link, nb } from "./parts.js";
-import { flightOf, picksOf, routeOf } from "./picks.js";
+import { picksOf, routeOf } from "./picks.js";
 import { CallError } from "./planner.js";
 import {
   LEVELS,
@@ -41,7 +42,6 @@ import {
   putIn,
   typedPoint,
 } from "./routewords.js";
-import { sourceOf } from "./session.js";
 import {
   distance,
   fuel as fuelText,
@@ -60,6 +60,8 @@ const TELLS = 3;
 const OPENER = "change-route";
 const FIELD = "add-point";
 const UNDO = "undo-route";
+/** What the page says where a route can't be changed. */
+const FAILED = "The route couldn't be changed.";
 
 /**
  * @typedef {object} RouteTyped
@@ -268,7 +270,7 @@ function routePanel(of) {
     h(
       "ol",
       { class: "stops" },
-      stops.map((stop, i) => stopRow(of, i, sketch?.points[i])),
+      stops.map((_, i) => stopRow(of, i, sketch?.points[i])),
     ),
     foot(of),
   );
@@ -957,27 +959,16 @@ async function apply({ app, flight, plan, typed }) {
     leave(app, OPENER);
     return;
   }
-  const file = app.contentOf(routeOf(flight, plan).file);
-  let source;
-  try {
-    const made = app.planner?.make("reroute", arg);
-    if (!made) {
-      return;
-    }
-    // As old as the route it is made of.
-    source = sourceOf(made.answer.name, made.bytes, file?.saved);
-  } catch (error) {
-    app.tell(notMade(error));
+  const before = { ...app.flightState(flight.id).picks };
+  const { file: of } = routeOf(flight, plan);
+  const made = await openRouteOf(app, "reroute", arg, of, FAILED);
+  if (!made) {
     return;
   }
-  const before = { ...app.flightState(flight.id).picks };
-  const { opened, wrong } = await app.open([source]);
-  noteMade(opened.map(({ file }) => file.id));
-  const [one] = opened;
-  const now = flightOf(app.state.list, one?.file.flights[0] ?? "");
-  const route = now?.routes.find(({ file }) => file === one.file.id);
-  if (!now || !route) {
-    app.tell(notMade(wrong[0]?.problem?.code));
+  const now = made.flight;
+  const route = now.routes.find(({ file }) => file === made.file);
+  if (!route) {
+    app.tell(notMade(FAILED, undefined));
     return;
   }
   // Its altitudes are those shown, whatever was picked for the other's, and all
@@ -997,18 +988,3 @@ async function apply({ app, flight, plan, typed }) {
   leave(app, OPENER);
   document.querySelector(".hero")?.scrollIntoView({ block: "start" });
 }
-
-/**
- * Why there is none.
- *
- * @param {unknown} error
- * @returns {Notice}
- */
-const notMade = (error) => ({
-  lines: ["The route couldn't be changed."],
-  more:
-    error instanceof CallError && error.problem.code === "changed"
-      ? "Save the route in SkyDemon again, and open that one here."
-      : `That is a mistake of this page (${String(error)}).`,
-  ways: [],
-});

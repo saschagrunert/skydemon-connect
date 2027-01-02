@@ -111,7 +111,7 @@ func TestOpenKinds(t *testing.T) {
 			}
 
 			if got.File.Kind != tc.kind || got.File.Name != "x.bin" || got.Again ||
-				len(got.List.Files) != 1 ||
+				len(p.listing().Files) != 1 ||
 				got.File.SimulatorOnly != (tc.kind == FileSimBrief) {
 				t.Errorf("%s in %s: %+v", tc.name, ending, got.File)
 			}
@@ -302,11 +302,8 @@ func TestOpenSkipped(t *testing.T) {
 	f := testOpen(t, p, "three.flightplan", []byte(text))
 
 	want := []Skipped{
-		{
-			Number: 1,
-			Detail: "a route needs at least two points",
-		},
-		{Number: 3, Detail: f.Head.Skipped[1].Detail},
+		{Detail: "a route needs at least two points"},
+		{Detail: f.Head.Skipped[1].Detail},
 	}
 	if !slices.Equal(f.Head.Skipped, want) || !strings.HasPrefix(want[1].Detail, "start: ") ||
 		f.Head.Routes != 3 ||
@@ -373,8 +370,10 @@ func TestOpenReplaces(t *testing.T) {
 			ids = append(ids, last.File.ID)
 		}
 
-		got := make([]string, 0, len(last.List.Files))
-		for _, f := range last.List.Files {
+		open := p.listing().Files
+
+		got := make([]string, 0, len(open))
+		for _, f := range open {
 			got = append(got, f.Name+strconv.Itoa(slices.Index(ids, f.ID)+1))
 		}
 
@@ -402,7 +401,7 @@ func TestOpenAgain(t *testing.T) {
 	again, err := p.open(OpenArg{Name: "b.flightplan"}, slices.Clone(data))
 	if err != nil || !again.Again || again.File.ID != first.Head.ID ||
 		again.File.Name != "a.flightplan" ||
-		len(again.List.Files) != 1 {
+		len(p.listing().Files) != 1 {
 		t.Errorf("%+v, %v", again, err)
 	}
 
@@ -411,7 +410,8 @@ func TestOpenAgain(t *testing.T) {
 
 	again, err = p.open(OpenArg{Name: "saved.json"},
 		[]byte(strings.Replace(plan, `"time": "`, `"time": "1`, 1)))
-	if err != nil || !again.Again || len(again.List.Files) != 2 || len(again.List.Flights) != 2 {
+	if list := p.listing(); err != nil || !again.Again || len(list.Files) != 2 ||
+		len(list.Flights) != 2 {
 		t.Errorf("%+v, %v", again, err)
 	}
 

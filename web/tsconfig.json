@@ -9,7 +9,9 @@
     "moduleResolution": "bundler",
     "types": [],
     "skipLibCheck": true,
-    "strict": true
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true
   },
   "include": ["**/*.js", "**/*.d.ts"],
   "exclude": ["test"]

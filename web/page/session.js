@@ -999,7 +999,7 @@ export class Session {
    * goes by it, but doesn't wait for them for long: without them it is flown
    * without.
    *
-   * @param {string[]} files QuickFile.terrain
+   * @param {string[]} files PastedFile.terrain
    */
   async loadGround(files) {
     const all = await Promise.race([

@@ -59,6 +59,21 @@ export const meets = (a, b) =>
 export const isLevel = (line) => line.y1 === line.y2;
 
 /**
+ * How far a place is from a line, which ends at its ends.
+ *
+ * @param {Line} line
+ * @param {number} x
+ * @param {number} y
+ */
+export function offLine({ x1, y1, x2, y2 }, x, y) {
+  const [dx, dy] = [x2 - x1, y2 - y1];
+  const all = dx * dx + dy * dy;
+  const share =
+    all > 0 ? clamp(((x - x1) * dx + (y - y1) * dy) / all, 0, 1) : 0;
+  return Math.hypot(x - lerp(x1, x2, share), y - lerp(y1, y2, share));
+}
+
+/**
  * Whether a line touches a box.
  *
  * @param {Line} line

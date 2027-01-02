@@ -1,14 +1,15 @@
 /**
  * A route as text becomes a flight: made by the Go part in one of the pilot's
- * aircraft, and opened as a file.
+ * aircraft, and opened as a file. So is a route made of one that is open.
  */
 
-/** @import { Aircraft } from "../planner.d.ts" */
+/** @import { Aircraft, Calls, Flight } from "../planner.d.ts" */
 /** @import { App, Notice } from "./types.d.ts" */
 /** @import { Planner } from "./planner.js" */
 
 import { isSameCraft } from "./carry.js";
 import { fill, h } from "./dom.js";
+import { notMade } from "./errors.js";
 import { settleTaps } from "./frame.js";
 import { areKept, noteMade } from "./last.js";
 import { keptLast } from "./lastkept.js";
@@ -189,8 +190,7 @@ export async function goToMade(app, { busy, open, onBadCall, failed }) {
     if (error instanceof CallError && error.problem.code === "bad-call") {
       onBadCall();
     } else if (error instanceof CallError) {
-      const more = `That is a mistake of this page (${String(error)}).`;
-      notice = { lines: [failed], more, ways: [] };
+      notice = notMade(failed, error);
     } else if (app.planner && error instanceof LoadError) {
       notice = app.nameless(error);
     } else {
@@ -255,4 +255,41 @@ export async function openMade(app, planner, text) {
       }),
   };
   return flight.id;
+}
+
+/**
+ * Has the Go part make a route of one that is open, the way back or one changed,
+ * and opens it beside that. It gives the flight it is of, or says why there is
+ * none, and gives null.
+ *
+ * @template {"wayBack" | "reroute"} N
+ * @param {App} app
+ * @param {N} name
+ * @param {Calls[N]["arg"]} arg
+ * @param {string} of OpenFile.id of the one it is made of
+ * @param {string} failed what the page says where it can't be
+ * @returns {Promise<{ flight: Flight, file: string } | null>}
+ */
+export async function openRouteOf(app, name, arg, of, failed) {
+  let source;
+  try {
+    const made = app.planner?.make(name, arg);
+    if (!made) {
+      return null;
+    }
+    // As old as the route it is made of.
+    source = sourceOf(made.answer.name, made.bytes, app.contentOf(of)?.saved);
+  } catch (error) {
+    app.tell(notMade(failed, error));
+    return null;
+  }
+  const { opened, wrong } = await app.open([source]);
+  noteMade(opened.map(({ file }) => file.id));
+  const file = opened[0]?.file;
+  const flight = flightOf(app.state.list, file?.flights[0] ?? "");
+  if (!file || !flight) {
+    app.tell(notMade(failed, wrong[0]?.problem?.code));
+    return null;
+  }
+  return { flight, file: file.id };
 }

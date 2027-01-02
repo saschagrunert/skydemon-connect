@@ -2,7 +2,7 @@
 // the takeoff to the landing and on to empty tanks, and one ruler from there
 // to the limit that matters, whose number stands beyond it. All to scale.
 
-/** @import { ArmAndMass, Balance, BalanceLimit, Breach, Envelope } from "../planner.d.ts" */
+/** @import { ArmAndMass, Balance, BalanceLimit, Envelope } from "../planner.d.ts" */
 /** @import { Attributes } from "./svg.js" */
 /** @import { Box, Line } from "./types.d.ts" */
 
@@ -1119,11 +1119,10 @@ class Picture {
    * outside also the limit, as they stand within the envelope then: each with
    * how far from it they end or begin.
    *
-   * @param {{ spot: Spot }[]} names
    * @param {number[]} heights
    * @returns {{ mm: number, flies: boolean, px: number }[]}
    */
-  #besideNames(names, heights) {
+  #besideNames(heights) {
     const half = (this.#joined ? MARK : DOT) + 11;
     const [first, last] = [heights[0], heights[heights.length - 1]];
     return [
@@ -1154,7 +1153,7 @@ class Picture {
     const names = this.#namesAt(...this.#ends());
     const heights = this.#heights(names.map(({ spot: [, y] }) => y));
     const longest = longestOf(names);
-    return this.#besideNames(names, heights).map(({ mm, flies, px }) => ({
+    return this.#besideNames(heights).map(({ mm, flies, px }) => ({
       mm,
       flies,
       [this.isRight ? "left" : "right"]: px + longest,
@@ -1170,7 +1169,7 @@ class Picture {
    */
   #namesX(names, heights) {
     const isLeft = this.isRight;
-    const ends = this.#besideNames(names, heights).map(({ mm, flies, px }) => ({
+    const ends = this.#besideNames(heights).map(({ mm, flies, px }) => ({
       flies,
       px,
       x: this.#x(mm) + (flies ? this.#shift : 0) + (isLeft ? -px : px),

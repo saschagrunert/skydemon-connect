@@ -1,9 +1,9 @@
 /** What the sheet "Where to?" says, and where its map has each, see destinations.js. */
 
-/** @import { Destination, DestinationPlace, DestinationsWhy, DestinationWeather, Mark } from "../planner.d.ts" */
+/** @import { DestinationPlace, DestinationsWhy, DestinationWeather, Mark } from "../planner.d.ts" */
 
 import { shortClock } from "../draw/words.js";
-import { dayOf, listed, zuluOfDay } from "./text.js";
+import { capital, dayOf, listed, zuluOfDay } from "./text.js";
 
 /** The flying times to pick from, in minutes. */
 export const TIMES = [30, 45, 60, 75, 90, 120, 150, 180, 210, 240];
@@ -69,10 +69,7 @@ export const skyWords = (weather) => SKIES[weather?.sky ?? ""];
  *
  * @param {Pick<Mark, "words">} mark
  */
-export function markWords({ words }) {
-  const text = words.join(" ");
-  return text.slice(0, 1).toUpperCase() + text.slice(1);
-}
+export const markWords = ({ words }) => capital(words.join(" "));
 
 /** What is heard once they are there. @param {number} count */
 export const foundWords = (count) =>

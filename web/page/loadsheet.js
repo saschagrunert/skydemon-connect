@@ -34,7 +34,7 @@ import { figureOf, hintOf } from "./loadwords.js";
 import { button, classes, dot, goes, nb } from "./parts.js";
 import { craftOf, planOf } from "./picks.js";
 import { isReadyMade } from "./ready.js";
-import { fuel as fuelText, fuelUnit, tenth } from "./text.js";
+import { capital, fuel as fuelText, fuelUnit, tenth } from "./text.js";
 import { loadTiles } from "./tiles.js";
 import { tripTotals } from "./trip.js";
 import { overOf } from "./weight.js";
@@ -386,7 +386,7 @@ function fillingsPart({ full, least, most }, unit, fuel, fill) {
 function hintPart({ weight: mass, flown }, loading, unit) {
   const what = hintOf(overOf(mass), loading, unit);
   const tilt = what ? "" : (balanceWords(flown)?.alone ?? "");
-  const words = what || tilt.slice(0, 1).toUpperCase() + tilt.slice(1);
+  const words = what || capital(tilt);
   return h(
     "p",
     { class: classes("fine look", !words && "unseen") },

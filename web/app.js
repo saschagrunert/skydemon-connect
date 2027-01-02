@@ -7,7 +7,7 @@
  */
 
 /** @import { Listing } from "./planner.d.ts" */
-/** @import { App, FilesOpened, FlightState, LastFlight, Notice, Opening, PageName, State, View } from "./page/types.d.ts" */
+/** @import { App, FilesOpened, LastFlight, Notice, Opening, PageName, State, View } from "./page/types.d.ts" */
 
 import { checkAir, tellLack } from "./page/air.js";
 import { aircraftView } from "./page/aircraft.js";

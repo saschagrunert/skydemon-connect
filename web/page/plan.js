@@ -6,14 +6,12 @@
 /**
  * @import {
  *   Air,
- *   Airfield,
  *   Choice,
  *   Flight,
  *   Note,
  *   Plan,
  *   PlanPoint,
  *   Question,
- *   Spaces,
  *   TripTotals,
  * } from "../planner.d.ts"
  */

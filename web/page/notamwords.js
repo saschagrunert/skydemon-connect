@@ -9,7 +9,7 @@
 /** @import { Outlines } from "./notamareas.js" */
 
 import { limitOf, outlinesOf } from "./notamareas.js";
-import { zuluOfDay } from "./text.js";
+import { capital, zuluOfDay } from "./text.js";
 
 /**
  * A briefing as it came, of which nothing is sure.
@@ -496,9 +496,6 @@ export const limitWords = ([low, high]) =>
     : low
       ? `From ${low}`
       : high && `Up to ${high}`;
-
-/** @param {string} words */
-const capital = (words) => words.slice(0, 1).toUpperCase() + words.slice(1);
 
 // ---- The time to ask for
 

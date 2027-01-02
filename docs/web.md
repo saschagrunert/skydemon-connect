@@ -214,9 +214,9 @@ the fog. Check the airspace, the NOTAMs, and whether you may land there.
 
 ### Without SkyDemon
 
-Until the page has an aircraft of yours, it offers ready-made ones for the
-simulator below the field. Pick one, type a route, and go on to SimBrief or
-Navigraph Charts from there.
+Until the page has your aircraft, it offers ready-made ones for the simulator
+below the field. Pick one, type a route, and go on to SimBrief or Navigraph
+Charts.
 
 | Aircraft         | By its handbook        | Not in it, so assumed           |
 | ---------------- | ---------------------- | ------------------------------- |

@@ -38,6 +38,7 @@ import { classes, dot, heard, tick, withoutRefuelling } from "./parts.js";
 import { isReadyMade } from "./ready.js";
 import { fuelState } from "./state.js";
 import {
+  capital,
   clock,
   distance,
   fuel as fuelText,
@@ -409,9 +410,6 @@ export function enoughOf(needed, { unit, way, empty, filling, without }) {
     second: `${covers}.`,
   };
 }
-
-/** @param {string} words */
-const capital = (words) => words.slice(0, 1).toUpperCase() + words.slice(1);
 
 /**
  * Whether what the flight before leaves is enough, too.
