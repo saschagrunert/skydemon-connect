@@ -1,7 +1,7 @@
 /** What the page says of an error nobody thought of. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isOurs, wordsOf } from "../page/errors.js";
+import { isOurs, notMade, wordsOf } from "../page/errors.js";
 import { addressOf } from "../page/load.js";
 import { CallError } from "../page/planner.js";
 
@@ -45,4 +45,26 @@ test("an error is the page's if its scripts had a part in it, or nobody's", () =
     assert.equal(isOurs(error), isPages, stack);
   }
   assert.ok(isOurs("Oh no"));
+});
+
+test("a file that couldn't be made has the way on, or the mistake", () => {
+  const problem = { detail: "", file: "", max: null };
+  const line = "The way back couldn't be added.";
+  assert.deepEqual(
+    notMade(line, new CallError({ ...problem, code: "changed" })),
+    {
+      lines: [line],
+      more: "Save the route in SkyDemon again, and open that one here.",
+      ways: [],
+    },
+  );
+  assert.equal(
+    notMade(line, new CallError({ ...problem, code: "gone" })).more,
+    "That is a mistake of this page (CallError: gone).",
+  );
+  // The code of a file that didn't open.
+  assert.equal(
+    notMade(line, "damaged").more,
+    "That is a mistake of this page (damaged).",
+  );
 });

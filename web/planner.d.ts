@@ -1000,8 +1000,6 @@ export interface Opened {
   replaced: string | null;
   /** What it did where it only names points, null for any other file. */
   names: Named | null;
-  /** Everything open now, with this file. */
-  list: Listing;
 }
 
 /**
@@ -1048,8 +1046,6 @@ export interface OpenFile {
 
 /** A route of a file that can't be flown. */
 export interface Skipped {
-  /** Which of the file's routes, from 1. */
-  number: number;
   /** Why, in English, e.g. "a route needs at least two points". */
   detail: string;
 }
@@ -1154,7 +1150,7 @@ export interface Route {
   /** Whether the page made it, see wayBack: SkyDemon doesn't have it. */
   wayBack: boolean;
   /**
-   * Whether it is a direct line the page made, see quick, or the way back of
+   * Whether it is a direct line the page made, see paste, or the way back of
    * one: SkyDemon doesn't have it, and it isn't planned around airspace.
    */
   direct: boolean;
@@ -3645,8 +3641,6 @@ export interface Winds {
 export interface AirportsRead {
   /** How many airfields there are. */
   count: number;
-  /** Everything open, with its codes and names. */
-  list: Listing;
 }
 
 // ---------------------------------------------------------------------
@@ -3965,15 +3959,8 @@ export interface SimBriefAircraft {
   /** The ICAO type and the registration, "" for none. */
   type: string;
   registration: string;
-  /**
-   * Whether it is an airframe the pilot saved in SimBrief, else SimBrief's
-   * own of the type, whose weights aren't the pilot's.
-   */
-  own: boolean;
   /** OpenFile.id of the plan. */
   file: string;
-  /** When SimBrief made the plan, null where not known. */
-  generated: number | null;
 }
 
 export interface AircraftRow {

@@ -340,5 +340,13 @@ const BEFORE_UNIT =
  */
 export const unbroken = (text) => text.replace(BEFORE_UNIT, "$1\u00a0");
 
+/**
+ * Words as they begin a sentence or a line.
+ *
+ * @param {string} words
+ */
+export const capital = (words) =>
+  words.slice(0, 1).toUpperCase() + words.slice(1);
+
 /** @param {number} value */
 const two = (value) => String(value).padStart(2, "0");

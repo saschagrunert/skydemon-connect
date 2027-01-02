@@ -16,6 +16,7 @@
 /** @import { App } from "./types.d.ts" */
 
 import { classOf, isWithin } from "../draw/gafor.js";
+import { offLine } from "../draw/geometry.js";
 import { h, refill } from "./dom.js";
 import { STOPPED, answerOf } from "./fetch.js";
 import {
@@ -523,21 +524,16 @@ const legendPart = () => [
 ];
 
 /**
- * How far a place is from a line, px.
+ * How far a place is from a route, px.
  *
  * @param {[number, number][]} corners
  * @param {number} x
  * @param {number} y
  */
-function farFrom(corners, x, y) {
-  let far = Infinity;
-  for (let i = 1; i < corners.length; i++) {
-    const [[ax, ay], [bx, by]] = [corners[i - 1], corners[i]];
-    const [dx, dy] = [bx - ax, by - ay];
-    const all = dx * dx + dy * dy;
-    const share = all > 0 ? ((x - ax) * dx + (y - ay) * dy) / all : 0;
-    const on = Math.min(Math.max(share, 0), 1);
-    far = Math.min(far, Math.hypot(x - ax - on * dx, y - ay - on * dy));
-  }
-  return far;
-}
+const farFrom = (corners, x, y) =>
+  Math.min(
+    ...corners.slice(1).map(([x2, y2], i) => {
+      const [x1, y1] = corners[i];
+      return offLine({ x1, y1, x2, y2 }, x, y);
+    }),
+  );

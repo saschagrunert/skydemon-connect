@@ -210,9 +210,7 @@ func (f *opened) simbriefAircraft() *SimBriefAircraft {
 	return &SimBriefAircraft{
 		Type:         f.SimBrief.AircraftType,
 		Registration: f.SimBrief.Registration,
-		Own:          f.SimBrief.AirframeID != "",
 		File:         f.Head.ID,
-		Generated:    f.Head.Generated,
 	}
 }
 

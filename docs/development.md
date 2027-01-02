@@ -652,7 +652,7 @@ it: `make web-pictures WEB_PICTURE=<part of its name>` takes that one alone.
 
 The drawing of a flight, `web/draw.js` with `web/draw`, stands on its own:
 it takes a flight and what is picked, and tells the page what the pilot
-picks. After a change of how it looks, let `web/test/faults.js` look at
+picks. ESLint refuses an import of the page's there. After a change of how it looks, let `web/test/faults.js` look at
 all the flights of `web/test/flights.js` with every pick, at many widths
 and text sizes, where the test alone takes a few: no word may touch
 another, or the line. That takes about 10 minutes:

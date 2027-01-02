@@ -175,13 +175,14 @@ const es2017 = {
 const readonly = (...names) =>
   Object.fromEntries(names.map((name) => [name, "readonly"]));
 
-/** What the planner's page uses of a browser, and Go's part of it. */
+/**
+ * What the planner's page uses of a browser, and Go's part of it. No console:
+ * what is logged there to find a mistake isn't to stay.
+ */
 const pageGlobals = readonly(
   "AbortController",
-  "AbortSignal",
   "Blob",
   "CSS",
-  "CSSMediaRule",
   "DOMException",
   "DecompressionStream",
   "Element",
@@ -204,7 +205,6 @@ const pageGlobals = readonly(
   "btoa",
   "cancelAnimationFrame",
   "clearTimeout",
-  "console",
   "crypto",
   "document",
   "fetch",
@@ -379,6 +379,24 @@ export default [
     },
   },
   {
+    // The drawing stands on its own, see docs/development.md.
+    files: ["web/draw.js", "web/draw/**/*.js"],
+    rules: {
+      ...rules,
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["**/page/*", "**/app.js"],
+              message: "The drawing stands on its own, without the page.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     // Its tests, which node runs, and the functions they run in the page.
     files: ["web/test/**/*.js"],
     languageOptions: {
@@ -386,7 +404,14 @@ export default [
       sourceType: "module",
       globals: {
         ...pageGlobals,
-        ...readonly("Buffer", "DataTransfer", "DragEvent", "caches", "process"),
+        ...readonly(
+          "Buffer",
+          "DataTransfer",
+          "DragEvent",
+          "caches",
+          "console",
+          "process",
+        ),
       },
     },
     rules,

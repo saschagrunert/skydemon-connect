@@ -16,6 +16,7 @@
 /** @import { Child } from "./dom.js" */
 
 import { h } from "./dom.js";
+import { isChanged, notMade } from "./errors.js";
 import { hasFolder, takesFolder, writeRoute } from "./folder.js";
 import { settleTaps } from "./frame.js";
 import {
@@ -613,7 +614,10 @@ function fileOf(app, flight, plan) {
       }) ?? null
     );
   } catch (error) {
-    app.tell(notMade(error));
+    const line = isChanged(error)
+      ? "The new file didn't read back as picked, so there is none."
+      : "The file couldn't be made.";
+    app.tell(notMade(line, error));
     return null;
   }
 }
@@ -678,27 +682,6 @@ const howToOpen = (app, done) =>
       : "It is without aircraft, fuel and people: set them in SkyDemon.",
     ways: [],
   };
-
-/**
- * Why there is no file.
- *
- * @param {unknown} error
- * @returns {import("./types.d.ts").Notice}
- */
-function notMade(error) {
-  if (error instanceof CallError && error.problem.code === "changed") {
-    return {
-      lines: ["The new file didn't read back as picked, so there is none."],
-      more: "Save the route in SkyDemon again, and open that one here.",
-      ways: [],
-    };
-  }
-  return {
-    lines: ["The file couldn't be made."],
-    more: `That is a mistake of this page (${String(error)}).`,
-    ways: [],
-  };
-}
 
 /**
  * What was saved, and how it gets into SkyDemon.

@@ -266,7 +266,7 @@ func namedPlanner(t *testing.T, isRouteFirst bool, plan *simbrief.Plan, files []
 		}
 
 		if got.File.Kind != FileNames || got.Names == nil || got.Names.Points == 0 ||
-			len(got.List.Files) != len(p.files) || !isRouteFirst && len(got.Names.Routes) > 0 {
+			len(p.listing().Files) != len(p.files) || !isRouteFirst && len(got.Names.Routes) > 0 {
 			t.Errorf("%+v, %+v", got, got.Names)
 		}
 	}

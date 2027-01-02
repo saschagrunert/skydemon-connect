@@ -23,7 +23,7 @@
 // The page needs draw.css beside it. All names, e.g. of a pilot's file, get
 // into the page as the text of an element, never as HTML.
 
-/** @import { Choice, DrawnAir, Ground, Spaces } from "./planner.d.ts" */
+/** @import { Choice, DrawnAir, Ground } from "./planner.d.ts" */
 /**
  * @import {
  *   Asked,
@@ -38,7 +38,6 @@
  *   PointName,
  *   Scene,
  *   Shape,
- *   WordBox,
  * } from "./draw/types.d.ts"
  */
 /** @import { Gap } from "./draw/altitudes.js" */

@@ -629,7 +629,6 @@ type Opened struct {
 	Again    bool     `json:"again"`
 	Replaced *string  `json:"replaced"`
 	Names    *Named   `json:"names"`
-	List     Listing  `json:"list"`
 }
 
 // Named is what a file of names opened did.
@@ -664,7 +663,6 @@ type OpenFile struct {
 
 // Skipped is a route of a file that can't be flown.
 type Skipped struct {
-	Number int    `json:"number"`
 	Detail string `json:"detail"`
 }
 
@@ -2064,8 +2062,7 @@ type Winds struct {
 
 // AirportsRead is what the file of airports has.
 type AirportsRead struct {
-	Count int     `json:"count"`
-	List  Listing `json:"list"`
+	Count int `json:"count"`
 }
 
 // BesideSimBrief is AircraftPageArg.Beside of SimBrief's plan.
@@ -2309,9 +2306,7 @@ type PairSide struct {
 type SimBriefAircraft struct {
 	Type         string `json:"type"`
 	Registration string `json:"registration"`
-	Own          bool   `json:"own"`
 	File         string `json:"file"`
-	Generated    *int64 `json:"generated"`
 }
 
 // AircraftWhat is what a row of the aircraft's page is of.

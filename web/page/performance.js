@@ -93,7 +93,7 @@ const roomOf = (all) =>
   );
 
 /**
- * A part of the page that follows its steps, see AircraftView.update: the
+ * A part of the page that follows its steps, see aircraftView: the
  * buttons stay what they are, so that they keep the focus, and what is read
  * out is only what they changed.
  *

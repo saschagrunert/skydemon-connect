@@ -1475,7 +1475,7 @@ aircraft.rows[8].skydemon[0] {"number":8,"text":"","unit":"L"}
 aircraft.rows[8].skydemon[1] {"number":2.1,"text":"","unit":"USG"}
 aircraft.rows[8].state "unknown"
 aircraft.rows[8].what "taxi-fuel"
-aircraft.simbrief {"file":"s#8","generated":1781958600000,"own":true,"registration":"DEXXX","type":"DA40"}
+aircraft.simbrief {"file":"s#8","registration":"DEXXX","type":"DA40"}
 aircraft.skydemon {"file":"f#1","id":"a#2","kept":"no","name":"Diamond DA40D","registration":"D-EXXX","simulatorOnly":false,"type":"DA40"}
 aircraft.tanks.capacity[0] {"number":154,"text":"","unit":"L"}
 aircraft.tanks.capacity[1] {"number":40.7,"text":"","unit":"USG"}
@@ -1822,7 +1822,7 @@ aircraft.rows[6].state "unknown"
 aircraft.rows[6].what "cruise"
 aircraft.rows[7] {"difference":null,"levelFt":33000,"note":"","simbrief":[],"skydemon":[],"state":"unknown","what":"burn"}
 aircraft.rows[8] {"difference":null,"levelFt":null,"note":"","simbrief":[],"skydemon":[],"state":"unknown","what":"equipment"}
-aircraft.simbrief {"file":"s#9","generated":1795000000000,"own":false,"registration":"N123AB","type":"BE36"}
+aircraft.simbrief {"file":"s#9","registration":"N123AB","type":"BE36"}
 aircraft.skydemon null
 aircraft.tanks null
 aircraft.weights null
@@ -2077,7 +2077,7 @@ aircraft.rows[8].simbrief []
 aircraft.rows[8].skydemon[0] {"number":null,"text":"DGLOVY/S","unit":""}
 aircraft.rows[8].state "unknown"
 aircraft.rows[8].what "equipment"
-aircraft.simbrief {"file":"s#8","generated":1781958600000,"own":true,"registration":"DEXXX","type":"DA40"}
+aircraft.simbrief {"file":"s#8","registration":"DEXXX","type":"DA40"}
 aircraft.skydemon {"file":"f#1","id":"a#2","kept":"no","name":"Diamond DA40D","registration":"D-EXXX","simulatorOnly":false,"type":"DA40"}
 aircraft.tanks.capacity[0] {"number":154,"text":"","unit":"L"}
 aircraft.tanks.capacity[1] {"number":40.7,"text":"","unit":"USG"}

@@ -22,7 +22,7 @@ import { extentOf } from "../draw/envelope.js";
 import { balanceWords, beyond, beyondBy, nearest } from "../draw/limits.js";
 import { h } from "./dom.js";
 import { dot, heard, roomy, tick } from "./parts.js";
-import { clock, fuel, listed, number, unbroken } from "./text.js";
+import { capital, clock, fuel, listed, number, unbroken } from "./text.js";
 
 /**
  * What there is to say of a balance beside its picture.
@@ -222,9 +222,6 @@ function laterWords({ limit, left, tanks }, unit) {
       : "with the last of the fuel";
   return `${beyond(limit)} ${when}${tanks ? ", if one tank is used first" : ""}`;
 }
-
-/** @param {string} words */
-const capital = (words) => words.slice(0, 1).toUpperCase() + words.slice(1);
 
 /** How many places a reason names. */
 const NAMED = 3;

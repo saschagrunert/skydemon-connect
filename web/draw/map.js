@@ -7,7 +7,7 @@
 /** @import { Box, Line, WayArea, WayGafor, WayMark } from "./types.d.ts" */
 
 import { gaforOn } from "./gafor.js";
-import { clamp, crosses, grown, lerp, meets } from "./geometry.js";
+import { clamp, crosses, grown, lerp, meets, offLine } from "./geometry.js";
 import { symbolParts } from "./sky.js";
 import { cut, html, round, svg, text, through, widthOf } from "./svg.js";
 
@@ -663,7 +663,7 @@ class Names {
       [0.1, 0.3, 0.5, 0.7, 0.9].map((share) => {
         const x = lerp(x1, x2, share);
         const y = lerp(y1, y2, share);
-        const far = Math.min(...this.lines.map((line) => farFrom(line, x, y)));
+        const far = Math.min(...this.lines.map((line) => offLine(line, x, y)));
         return { x, y, far };
       }),
     );
@@ -674,19 +674,4 @@ class Names {
         far > APART && this.set([x, y], words, SMALL, "fd-pale"),
     );
   }
-}
-
-/**
- * How far a place is from a line, px.
- *
- * @param {Line} line
- * @param {number} x
- * @param {number} y
- */
-function farFrom({ x1, y1, x2, y2 }, x, y) {
-  const [dx, dy] = [x2 - x1, y2 - y1];
-  const all = dx * dx + dy * dy;
-  const share =
-    all > 0 ? clamp(((x - x1) * dx + (y - y1) * dy) / all, 0, 1) : 0;
-  return Math.hypot(x - lerp(x1, x2, share), y - lerp(y1, y2, share));
 }

@@ -1,6 +1,6 @@
 /** What of a route on a map a finger takes, see waymap.js. */
 
-import { clamp } from "../draw/geometry.js";
+import { offLine } from "../draw/geometry.js";
 
 /** How near to a leg a finger has to be, of how near to a point. */
 const LEG = 0.6;
@@ -28,7 +28,7 @@ export function grabbed(points, at, reach) {
     return null;
   }
   const leg = nearest(
-    points.slice(1).map((to, i) => farFrom(points[i], to, at)),
+    points.slice(1).map((to, i) => offLine(legOf(points[i], to), at.x, at.y)),
     reach * LEG,
   );
   return leg >= 0 ? { i: leg + 1, isLeg: true } : null;
@@ -45,19 +45,5 @@ function nearest(all, reach) {
   return least <= reach ? all.indexOf(least) : -1;
 }
 
-/**
- * How far a place is from a leg.
- *
- * @param {Spot} from
- * @param {Spot} to
- * @param {Spot} at
- */
-function farFrom(from, to, at) {
-  const [dx, dy] = [to.x - from.x, to.y - from.y];
-  const all = dx * dx + dy * dy;
-  const share =
-    all > 0
-      ? clamp(((at.x - from.x) * dx + (at.y - from.y) * dy) / all, 0, 1)
-      : 0;
-  return Math.hypot(from.x + share * dx - at.x, from.y + share * dy - at.y);
-}
+/** @param {Spot} from @param {Spot} to */
+const legOf = (from, to) => ({ x1: from.x, y1: from.y, x2: to.x, y2: to.y });

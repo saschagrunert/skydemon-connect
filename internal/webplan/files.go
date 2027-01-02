@@ -31,9 +31,7 @@ func (p *Planner) openData(name string, data []byte) (Opened, error) {
 	i := slices.IndexFunc(p.files, func(o *opened) bool { return o.Head.ID == f.Head.ID })
 
 	if i >= 0 {
-		return Opened{
-			File: p.files[i].Head, Again: true, Replaced: nil, Names: nil, List: p.listing(),
-		}, nil
+		return Opened{File: p.files[i].Head, Again: true, Replaced: nil, Names: nil}, nil
 	}
 
 	if f.SimBrief != nil {
@@ -47,9 +45,7 @@ func (p *Planner) openData(name string, data []byte) (Opened, error) {
 
 	replaced := p.replace(f)
 
-	return Opened{
-		File: f.Head, Again: false, Replaced: replaced, Names: nil, List: p.listing(),
-	}, nil
+	return Opened{File: f.Head, Again: false, Replaced: replaced, Names: nil}, nil
 }
 
 // openNames takes the names of points f has. It isn't open after that: what
@@ -61,7 +57,6 @@ func (p *Planner) openNames(f *opened) (Opened, error) {
 	return Opened{
 		File: f.Head, Again: false, Replaced: nil,
 		Names: &Named{Points: f.Names.len(), Routes: p.routesOver(f.Names)},
-		List:  p.listing(),
 	}, nil
 }
 
@@ -374,7 +369,7 @@ func (f *opened) readRoutes() error {
 	}
 
 	f.Head.Routes = routes[0].FileRoutes
-	f.Head.Skipped = skippedOf(routes, skipped)
+	f.Head.Skipped = skippedOf(skipped)
 
 	for i, route := range doc.routes() {
 		if strings.EqualFold(route.value("Rules"), "Mixed") {
@@ -394,34 +389,22 @@ func tooMany(routes []flightplan.Route) bool {
 		})
 }
 
-// skippedOf are the routes of a file that can't be flown, by their numbers:
-// those that aren't among routes, the others. why says it of each of them,
-// in the file's order.
-func skippedOf(routes []flightplan.Route, why []error) []Skipped {
+// skippedOf are the routes of a file that can't be flown: why says it of each
+// of them, in the file's order.
+func skippedOf(why []error) []Skipped {
 	if len(why) == 0 {
 		return nil
 	}
 
-	flown := make([]int, 0, len(routes))
-	for i := range routes {
-		flown = append(flown, routes[i].Number)
-	}
+	out := make([]Skipped, len(why))
 
-	out := make([]Skipped, 0, len(why))
-
-	for number := 1; number <= routes[0].FileRoutes && len(out) < len(why); number++ {
-		if slices.Contains(flown, number) {
-			continue
-		}
-
-		reason := why[len(out)]
-
+	for i, reason := range why {
 		inner := errors.Unwrap(reason)
 		if inner != nil {
 			reason = inner
 		}
 
-		out = append(out, Skipped{Number: number, Detail: reason.Error()})
+		out[i].Detail = reason.Error()
 	}
 
 	return out

@@ -208,8 +208,10 @@ class Desk {
     return problem.code;
   }
 
+  /** Opens a file: what open gives, and the list with it. */
   open(name, bytes = read(name)) {
-    return this.ask("open", { name: path.basename(name) }, bytes);
+    const opened = this.ask("open", { name: path.basename(name) }, bytes);
+    return { ...opened, list: this.ask("list") };
   }
 
   airports() {
@@ -760,13 +762,13 @@ async function flyAll(t, names, contentOf = read) {
 
 test("an answer that isn't as in planner.d.ts is seen", () => {
   const desk = Desk.start();
-  const answer = desk.open(ROUTES[0]);
+  const answer = desk.open(ROUTES[0]).list;
   const wrongIn = (change) => {
     const other = structuredClone(answer);
-    change(other.list.flights[0]);
-    return contract.wrongIn("open", other).join();
+    change(other.flights[0]);
+    return contract.wrongIn("list", other).join();
   };
-  const at = "open.list.flights[0]";
+  const at = "list.flights[0]";
   assert.equal(
     wrongIn(() => {}),
     "",
@@ -1282,12 +1284,9 @@ test("SimBrief is asked, and its answers are read", () => {
   assert.equal(desk.problem("simbriefRequest", { user: "" }), "simbrief-user");
 
   for (const name of PLANS) {
-    const { file, list } = desk.ask(
-      "simbriefAnswer",
-      { status: 200 },
-      read(name),
-    );
+    const { file } = desk.ask("simbriefAnswer", { status: 200 }, read(name));
     assert.equal(file.simulatorOnly, true);
+    const list = desk.ask("list");
     assert.equal(list.flights.at(-1).simulatorOnly, true);
   }
   for (const [name, code] of Object.entries(REFUSED)) {

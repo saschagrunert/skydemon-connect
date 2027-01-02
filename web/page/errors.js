@@ -170,3 +170,26 @@ export function wordsOf(error) {
   const words = error instanceof CallError ? error.problem.code : String(error);
   return words.replace(/"[^]*"|"[^]*$/, "…").slice(0, ENOUGH);
 }
+
+/**
+ * Why a file couldn't be made of a route that is open.
+ *
+ * @param {string} line what there isn't without it
+ * @param {unknown} error a CallError, or what else came of it
+ * @returns {Notice}
+ */
+export const notMade = (line, error) => ({
+  lines: [line],
+  more: isChanged(error)
+    ? "Save the route in SkyDemon again, and open that one here."
+    : `That is a mistake of this page (${String(error)}).`,
+  ways: [],
+});
+
+/**
+ * Whether a file wasn't made as it didn't read back as it should, see Problem.
+ *
+ * @param {unknown} error
+ */
+export const isChanged = (error) =>
+  error instanceof CallError && error.problem.code === "changed";

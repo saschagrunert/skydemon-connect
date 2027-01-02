@@ -18,7 +18,7 @@
 import { fromText, isGusty } from "../draw/words.js";
 import { h } from "./dom.js";
 import { dot, nb } from "./parts.js";
-import { number } from "./text.js";
+import { capital, number } from "./text.js";
 
 /** What can be on a runway, as the Go part has it, by what it is called. */
 export const GROUNDS =
@@ -48,8 +48,7 @@ export const needed = ({ coolM, needM }, to = "–") =>
   `${coolM > 0 ? number(coolM) + to : ""}${m(needM)}`;
 
 /** @param {string} words */
-export const sentence = (words) =>
-  `${words.slice(0, 1).toUpperCase()}${words.slice(1)}.`;
+export const sentence = (words) => `${capital(words)}.`;
 
 /** @param {Pick<EndSums, "name">} end */
 export const runwayName = ({ name }) =>

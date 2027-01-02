@@ -11,7 +11,7 @@ import { h } from "./dom.js";
 import { AIRCRAFT_FOLDER, whereSaved } from "./handover.js";
 import { button, tick } from "./parts.js";
 import { CallError } from "./planner.js";
-import { listed, zulu } from "./text.js";
+import { capital, listed, zulu } from "./text.js";
 
 /**
  * What a starter has or lacks.
@@ -172,8 +172,7 @@ export function sentence(these, others) {
       ? (ONE[what] ?? WORDS[what])
       : WORDS[what],
   );
-  const text = listed([...new Set(names)]);
-  return text.charAt(0).toUpperCase() + text.slice(1);
+  return capital(listed([...new Set(names)]));
 }
 
 /**

@@ -247,8 +247,7 @@ func TestAircraftPage(t *testing.T) {
 			}
 
 			want := SimBriefAircraft{
-				Type: "DA40", Registration: "DEXXX", Own: f.SimBrief.AirframeID != "",
-				File: f.Head.ID, Generated: new(int64(1_781_958_600_000)),
+				Type: "DA40", Registration: "DEXXX", File: f.Head.ID,
 			}
 			if got.SkyDemon != &c.Head || !reflect.DeepEqual(got.SimBrief, &want) {
 				t.Errorf("of %+v and %+v", got.SkyDemon, got.SimBrief)

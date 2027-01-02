@@ -332,5 +332,5 @@ func (p *Planner) airports(_ None, data []byte) (AirportsRead, error) {
 		}
 	}
 
-	return AirportsRead{Count: fields, List: p.listing()}, nil
+	return AirportsRead{Count: fields}, nil
 }

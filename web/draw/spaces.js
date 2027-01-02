@@ -32,7 +32,7 @@ const QUIET = new Set(["Q", "TRA"]);
  *
  * @param {DrawnSpace} space
  */
-export const isDashed = ({ kind, asks, isAbout = false, isOff = false }) =>
+const isDashed = ({ kind, asks, isAbout = false, isOff = false }) =>
   (QUIET.has(kind) && !asks) || isAbout || isOff;
 
 /** What a flight by VFR can't be in, whoever it asks. */
