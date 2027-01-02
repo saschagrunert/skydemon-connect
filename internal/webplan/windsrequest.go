@@ -93,7 +93,8 @@ func (r *request) url() string {
 	ofLevels := []string{windSpeed, windDirection, levelHeight}
 
 	if r.hasClouds() {
-		values, ofLevels = append(values, groundZero), append(ofLevels, levelCover)
+		values = append(values, groundZero, groundCode, groundCAPE)
+		ofLevels = append(ofLevels, levelCover)
 	}
 
 	for _, value := range ofLevels {
@@ -115,15 +116,15 @@ func (r *request) url() string {
 	}, "&")
 }
 
-// hasClouds reports whether r asks for the clouds and for 0 °C, too: not for so
+// hasClouds reports whether r asks for the clouds, 0 °C and showers, too: not for so
 // many places that it would count for too much.
 func (r *request) hasClouds() bool {
 	const (
-		one    = 1 // The height of 0 °C.
+		sky    = 3 // The height of 0 °C, the weather's code and CAPE.
 		aLevel = 4 // The wind's two, the height and the clouds.
 	)
 
-	values := len(groundValues()) + one + aLevel*len(r.Levels)
+	values := len(groundValues()) + sky + aLevel*len(r.Levels)
 
 	return len(r.Corners)*values <= mostWithClouds
 }

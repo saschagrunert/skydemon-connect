@@ -46,12 +46,12 @@ export const aboveGround = (choice, ground) =>
  * @param {Ground} ground of its route
  */
 export function leastOver(choice, { nm, ft, hills }) {
-  const { points, levels } = choice;
+  const { points, heights } = choice;
   const most = mostOf(choice);
-  const all = levels.flatMap((level, i) =>
+  const all = heights.flatMap((height, i) =>
     ft
       .map((top, k) => ({
-        above: Math.min(level, most) - top,
+        above: Math.min(height, most) - top,
         isObstacle: top > (hills[k] ?? top),
       }))
       .filter(
@@ -113,12 +113,12 @@ export function hillElements(frame, pick, shape, ground) {
   const most = mostOf(pick);
   /** @type {(less: number) => ReturnType<typeof capsOf>} */
   const capsFrom = (less) =>
-    pick.levels.flatMap((level, i) => {
+    pick.heights.flatMap((height, i) => {
       const [from, to] = [pick.points[i].nm, pick.points[i + 1].nm];
       const over = tops.filter(
         (_, k) => ground.nm[k] >= from && ground.nm[k] <= to,
       );
-      const low = frame.y(Math.min(level, most) - less);
+      const low = frame.y(Math.min(height, most) - less);
       return capsOf(over, clamp(low, frame.sky, frame.axis));
     });
   // The hill is torn off where it is higher than the sky.
@@ -282,7 +282,7 @@ export function peakOf(pick, ground) {
   }
   const isHill = hillsOf(ground).includes(most);
   return {
-    ...{ first, last },
+    ...{ first, last, isHill },
     words: `${isHill ? PEAK : MAST}${number(most)} ft`,
     of: classes(groundMark(aboveGround(pick, ground))),
   };

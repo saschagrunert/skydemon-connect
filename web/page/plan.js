@@ -700,6 +700,9 @@ class PlanPage {
     const altitudes = drawn.choices("altitude", picks);
     const pick = pickOf(altitudes, picks.altitude);
     const spaces = drawn.spaces(picks);
+    // Only here is there room for their names, so only now are they loaded.
+    const { files, peaks } = planner.peaks(this.flight, ownPicks(picks));
+    this.app.fetchPeaks(files);
     return {
       pick,
       others: altitudes.filter((choice) => choice !== pick),
@@ -709,6 +712,7 @@ class PlanPage {
         ...spaces,
         spaces: [...spaces.spaces, ...this.#notamsOn(picks)],
       },
+      peaks,
     };
   }
 

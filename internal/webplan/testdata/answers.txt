@@ -215,6 +215,7 @@ choices.choices[0].descent {"min":37,"toGo":9}
 choices.choices[0].dist 74
 choices.choices[0].elev [197,384]
 choices.choices[0].ground [null,null]
+choices.choices[0].heights [4500,4500,4500,4500]
 choices.choices[0].id "f#1.1"
 choices.choices[0].kt 115
 choices.choices[0].left 46.9
@@ -238,6 +239,7 @@ choices.choices[0].points[1] {"coded":true,"extra":false,"id":"ECHO","kind":"Rep
 choices.choices[0].points[2] {"coded":true,"extra":false,"id":"SGB","kind":"Radio aid","leg":24,"nm":31,"procedure":null,"track":128,"wind":null}
 choices.choices[0].points[3] {"coded":true,"extra":false,"id":"NOVEM","kind":"Reporting point","leg":37,"nm":68,"procedure":null,"track":130,"wind":null}
 choices.choices[0].points[4] {"coded":true,"extra":false,"id":"EDFE","kind":"Aerodrome","leg":6,"nm":74,"procedure":null,"track":146,"wind":null}
+choices.choices[0].qnh null
 choices.choices[0].reached true
 choices.choices[0].short "via SGB"
 choices.choices[0].sub ["74 NM, at 4,500 ft","74 NM, at 4,500 ft","74 NM, 4,500 ft","74 NM"]
@@ -246,6 +248,7 @@ choices.choices[0].top 4500
 choices.choices[0].trip 13.1
 choices.choices[0].uncounted []
 choices.choices[0].usable 60
+choices.choices[0].weather []
 choices.choices[0].wind null
 choices.choices[1].balance "inside"
 choices.choices[1].burns {"climb":29.1,"cruise":16.7,"descent":13.6}
@@ -255,6 +258,7 @@ choices.choices[1].descent {"min":45,"toGo":6.1}
 choices.choices[1].dist 86
 choices.choices[1].elev [197,384]
 choices.choices[1].ground [null,null]
+choices.choices[1].heights [1500,2500,2500,3500,3500]
 choices.choices[1].id "f#5.1"
 choices.choices[1].kt 114
 choices.choices[1].left 45.5
@@ -279,6 +283,7 @@ choices.choices[1].points[2] {"coded":true,"extra":false,"id":"KOBLN","kind":"Ra
 choices.choices[1].points[3] {"coded":true,"extra":false,"id":"BINGN","kind":"Reporting point","leg":31,"nm":62,"procedure":null,"track":132,"wind":null}
 choices.choices[1].points[4] {"coded":true,"extra":false,"id":"NOVEM","kind":"Reporting point","leg":18,"nm":80,"procedure":null,"track":72,"wind":null}
 choices.choices[1].points[5] {"coded":true,"extra":false,"id":"EDFE","kind":"Aerodrome","leg":6,"nm":86,"procedure":null,"track":146,"wind":null}
+choices.choices[1].qnh null
 choices.choices[1].reached true
 choices.choices[1].short "via KOBLN"
 choices.choices[1].sub ["86 NM, up to 3,500 ft","86 NM, to 3,500 ft","86 NM, 3,500 ft","86 NM"]
@@ -287,6 +292,7 @@ choices.choices[1].top 3500
 choices.choices[1].trip 14.5
 choices.choices[1].uncounted []
 choices.choices[1].usable 60
+choices.choices[1].weather []
 choices.choices[1].wind null
 choices.choices[2].balance "inside"
 choices.choices[2].burns {"climb":29.1,"cruise":16.7,"descent":13.6}
@@ -296,6 +302,7 @@ choices.choices[2].descent {"min":41,"toGo":9}
 choices.choices[2].dist 81
 choices.choices[2].elev [197,384]
 choices.choices[2].ground [null,null]
+choices.choices[2].heights [3500,5500,5500,4500,4500]
 choices.choices[2].id "f#6.1"
 choices.choices[2].kt 116
 choices.choices[2].left 45.4
@@ -320,6 +327,7 @@ choices.choices[2].points[2] {"coded":true,"extra":false,"id":"WESTR","kind":"Wa
 choices.choices[2].points[3] {"coded":true,"extra":false,"id":"GIESN","kind":"Radio aid","leg":21,"nm":58,"procedure":null,"track":121,"wind":null}
 choices.choices[2].points[4] {"coded":true,"extra":false,"id":"SIERR","kind":"Reporting point","leg":16,"nm":74,"procedure":null,"track":161,"wind":null}
 choices.choices[2].points[5] {"coded":true,"extra":false,"id":"EDFE","kind":"Aerodrome","leg":7,"nm":81,"procedure":null,"track":187,"wind":null}
+choices.choices[2].qnh null
 choices.choices[2].reached true
 choices.choices[2].short "via GIESN"
 choices.choices[2].sub ["81 NM, up to 5,500 ft","81 NM, to 5,500 ft","81 NM, 5,500 ft","81 NM"]
@@ -328,6 +336,7 @@ choices.choices[2].top 5500
 choices.choices[2].trip 14.6
 choices.choices[2].uncounted []
 choices.choices[2].usable 60
+choices.choices[2].weather []
 choices.choices[2].wind null
 
 choices.choices[0].balance "inside"
@@ -338,6 +347,7 @@ choices.choices[0].descent {"min":37,"toGo":9}
 choices.choices[0].dist 74
 choices.choices[0].elev [197,384]
 choices.choices[0].ground [null,null]
+choices.choices[0].heights [4500,4500,4500,4500]
 choices.choices[0].id "a#2"
 choices.choices[0].kt 115
 choices.choices[0].left 46.9
@@ -362,6 +372,7 @@ choices.choices[0].points[1] {"coded":true,"extra":false,"id":"ECHO","kind":"Rep
 choices.choices[0].points[2] {"coded":true,"extra":false,"id":"SGB","kind":"Radio aid","leg":24,"nm":31,"procedure":null,"track":128,"wind":null}
 choices.choices[0].points[3] {"coded":true,"extra":false,"id":"NOVEM","kind":"Reporting point","leg":37,"nm":68,"procedure":null,"track":130,"wind":null}
 choices.choices[0].points[4] {"coded":true,"extra":false,"id":"EDFE","kind":"Aerodrome","leg":6,"nm":74,"procedure":null,"track":146,"wind":null}
+choices.choices[0].qnh null
 choices.choices[0].reached true
 choices.choices[0].short "D-EXXX"
 choices.choices[0].sub ["Diamond DA40D","DA40"]
@@ -370,6 +381,7 @@ choices.choices[0].top 4500
 choices.choices[0].trip 13.1
 choices.choices[0].uncounted []
 choices.choices[0].usable 60
+choices.choices[0].weather []
 choices.choices[0].wind null
 choices.choices[1].balance "inside"
 choices.choices[1].burns {"climb":42,"cruise":29,"descent":22}
@@ -379,6 +391,7 @@ choices.choices[1].descent {"min":36,"toGo":12.1}
 choices.choices[1].dist 74
 choices.choices[1].elev [197,384]
 choices.choices[1].ground [null,null]
+choices.choices[1].heights [4500,4500,4500,4500]
 choices.choices[1].id "a#4"
 choices.choices[1].kt 110
 choices.choices[1].left 83.8
@@ -403,6 +416,7 @@ choices.choices[1].points[1] {"coded":true,"extra":false,"id":"ECHO","kind":"Rep
 choices.choices[1].points[2] {"coded":true,"extra":false,"id":"SGB","kind":"Radio aid","leg":24,"nm":31,"procedure":null,"track":128,"wind":null}
 choices.choices[1].points[3] {"coded":true,"extra":false,"id":"NOVEM","kind":"Reporting point","leg":37,"nm":68,"procedure":null,"track":130,"wind":null}
 choices.choices[1].points[4] {"coded":true,"extra":false,"id":"EDFE","kind":"Aerodrome","leg":6,"nm":74,"procedure":null,"track":146,"wind":null}
+choices.choices[1].qnh null
 choices.choices[1].reached true
 choices.choices[1].short "D-EYYY"
 choices.choices[1].sub ["Cessna 172","C172"]
@@ -411,6 +425,7 @@ choices.choices[1].top 4500
 choices.choices[1].trip 21.2
 choices.choices[1].uncounted []
 choices.choices[1].usable 105
+choices.choices[1].weather []
 choices.choices[1].wind null
 
 plan.asks []
@@ -552,6 +567,7 @@ plan.flown.descent {"min":37,"toGo":9}
 plan.flown.dist 74
 plan.flown.elev [197,384]
 plan.flown.ground [null,null]
+plan.flown.heights [4500,4500,4500,4500]
 plan.flown.id "planned"
 plan.flown.kt 115
 plan.flown.left 46.9
@@ -575,6 +591,7 @@ plan.flown.points[1] {"coded":true,"extra":false,"id":"ECHO","kind":"Reporting p
 plan.flown.points[2] {"coded":true,"extra":false,"id":"SGB","kind":"Radio aid","leg":24,"nm":31,"procedure":null,"track":128,"wind":null}
 plan.flown.points[3] {"coded":true,"extra":false,"id":"NOVEM","kind":"Reporting point","leg":37,"nm":68,"procedure":null,"track":130,"wind":null}
 plan.flown.points[4] {"coded":true,"extra":false,"id":"EDFE","kind":"Aerodrome","leg":6,"nm":74,"procedure":null,"track":146,"wind":null}
+plan.flown.qnh null
 plan.flown.reached true
 plan.flown.short "4,500"
 plan.flown.sub []
@@ -583,6 +600,7 @@ plan.flown.top 4500
 plan.flown.trip 13.1
 plan.flown.uncounted []
 plan.flown.usable 60
+plan.flown.weather []
 plan.flown.wind null
 plan.fuel {"burn":16.7,"climb":4.2,"cruise":7.9,"descent":1,"empty":null,"from":"route","left":46.9,"leftMin":169,"other":"USG","otherPerUnit":0.26417205235814845,"tanks":74,"taxi":8,"trip":13.1,"unit":"L","unusable":6,"usable":68}
 plan.known.book {"landingM":750,"takeoffM":650}
@@ -627,7 +645,7 @@ plan.points[1].ft 3061
 plan.points[1].id "ECHO"
 plan.points[1].kind "Reporting point"
 plan.points[1].left 57.3
-plan.points[1].leg {"fis":[],"flightLevel":false,"leastFt":null,"levelAtEnd":false,"levelFt":4500,"minutes":6,"nm":7,"track":128,"wind":null}
+plan.points[1].leg {"fis":[],"flightLevel":false,"heightFt":4500,"leastFt":null,"levelAtEnd":false,"levelFt":4500,"minutes":6,"nm":7,"track":128,"wind":null}
 plan.points[1].min 6
 plan.points[1].name ""
 plan.points[1].nameless false
@@ -641,7 +659,7 @@ plan.points[2].ft 4500
 plan.points[2].id "SGB"
 plan.points[2].kind "Radio aid"
 plan.points[2].left 52.9
-plan.points[2].leg {"fis":[],"flightLevel":false,"leastFt":null,"levelAtEnd":false,"levelFt":4500,"minutes":13,"nm":24,"track":128,"wind":null}
+plan.points[2].leg {"fis":[],"flightLevel":false,"heightFt":4500,"leastFt":null,"levelAtEnd":false,"levelFt":4500,"minutes":13,"nm":24,"track":128,"wind":null}
 plan.points[2].min 19
 plan.points[2].name ""
 plan.points[2].nameless false
@@ -655,7 +673,7 @@ plan.points[3].ft 3474
 plan.points[3].id "NOVEM"
 plan.points[3].kind "Reporting point"
 plan.points[3].left 47.6
-plan.points[3].leg {"fis":[],"flightLevel":false,"leastFt":null,"levelAtEnd":false,"levelFt":4500,"minutes":19,"nm":37,"track":130,"wind":null}
+plan.points[3].leg {"fis":[],"flightLevel":false,"heightFt":4500,"leastFt":null,"levelAtEnd":false,"levelFt":4500,"minutes":19,"nm":37,"track":130,"wind":null}
 plan.points[3].min 38
 plan.points[3].name ""
 plan.points[3].nameless false
@@ -669,7 +687,7 @@ plan.points[4].ft 1384
 plan.points[4].id "EDFE"
 plan.points[4].kind "Aerodrome"
 plan.points[4].left 46.9
-plan.points[4].leg {"fis":[],"flightLevel":false,"leastFt":null,"levelAtEnd":false,"levelFt":4500,"minutes":3,"nm":6,"track":146,"wind":null}
+plan.points[4].leg {"fis":[],"flightLevel":false,"heightFt":4500,"leastFt":null,"levelAtEnd":false,"levelFt":4500,"minutes":3,"nm":6,"track":146,"wind":null}
 plan.points[4].min 41
 plan.points[4].name "Frankfurt-Egelsbach"
 plan.points[4].nameless false
@@ -790,6 +808,7 @@ plan.flown.descent {"min":32,"toGo":20.2}
 plan.flown.dist 74
 plan.flown.elev [197,384]
 plan.flown.ground [null,null]
+plan.flown.heights [6500,6500,6500,6500]
 plan.flown.id "6500"
 plan.flown.kt 112
 plan.flown.left 83.3
@@ -813,6 +832,7 @@ plan.flown.points[1] {"coded":true,"extra":false,"id":"ECHO","kind":"Reporting p
 plan.flown.points[2] {"coded":true,"extra":false,"id":"SGB","kind":"Radio aid","leg":24,"nm":31,"procedure":null,"track":128,"wind":null}
 plan.flown.points[3] {"coded":true,"extra":false,"id":"NOVEM","kind":"Reporting point","leg":37,"nm":68,"procedure":null,"track":130,"wind":null}
 plan.flown.points[4] {"coded":true,"extra":false,"id":"EDFE","kind":"Aerodrome","leg":6,"nm":74,"procedure":null,"track":146,"wind":null}
+plan.flown.qnh null
 plan.flown.reached true
 plan.flown.short "6,500"
 plan.flown.sub []
@@ -821,6 +841,7 @@ plan.flown.top 6500
 plan.flown.trip 21.7
 plan.flown.uncounted []
 plan.flown.usable 105
+plan.flown.weather []
 plan.flown.wind null
 plan.fuel {"burn":29,"climb":7.9,"cruise":10,"descent":3.8,"empty":null,"from":"usual","left":83.3,"leftMin":172,"other":"USG","otherPerUnit":0.26417205235814845,"tanks":112.5,"taxi":5,"trip":21.7,"unit":"L","unusable":2.5,"usable":110}
 plan.known.book {"landingM":0,"takeoffM":0}
@@ -865,7 +886,7 @@ plan.points[1].ft 3647
 plan.points[1].id "ECHO"
 plan.points[1].kind "Reporting point"
 plan.points[1].left 101.2
-plan.points[1].leg {"fis":[],"flightLevel":false,"leastFt":null,"levelAtEnd":false,"levelFt":6500,"minutes":5,"nm":7,"track":128,"wind":null}
+plan.points[1].leg {"fis":[],"flightLevel":false,"heightFt":6500,"leastFt":null,"levelAtEnd":false,"levelFt":6500,"minutes":5,"nm":7,"track":128,"wind":null}
 plan.points[1].min 5
 plan.points[1].name ""
 plan.points[1].nameless false
@@ -879,7 +900,7 @@ plan.points[2].ft 6500
 plan.points[2].id "SGB"
 plan.points[2].kind "Radio aid"
 plan.points[2].left 92.9
-plan.points[2].leg {"fis":[],"flightLevel":false,"leastFt":null,"levelAtEnd":false,"levelFt":6500,"minutes":15,"nm":24,"track":128,"wind":null}
+plan.points[2].leg {"fis":[],"flightLevel":false,"heightFt":6500,"leastFt":null,"levelAtEnd":false,"levelFt":6500,"minutes":15,"nm":24,"track":128,"wind":null}
 plan.points[2].min 20
 plan.points[2].name ""
 plan.points[2].nameless false
@@ -893,7 +914,7 @@ plan.points[3].ft 2952
 plan.points[3].id "NOVEM"
 plan.points[3].kind "Reporting point"
 plan.points[3].left 84.4
-plan.points[3].leg {"fis":[],"flightLevel":false,"leastFt":null,"levelAtEnd":false,"levelFt":6500,"minutes":19,"nm":37,"track":130,"wind":null}
+plan.points[3].leg {"fis":[],"flightLevel":false,"heightFt":6500,"leastFt":null,"levelAtEnd":false,"levelFt":6500,"minutes":19,"nm":37,"track":130,"wind":null}
 plan.points[3].min 39
 plan.points[3].name ""
 plan.points[3].nameless false
@@ -907,7 +928,7 @@ plan.points[4].ft 1384
 plan.points[4].id "EDFE"
 plan.points[4].kind "Aerodrome"
 plan.points[4].left 83.3
-plan.points[4].leg {"fis":[],"flightLevel":false,"leastFt":null,"levelAtEnd":false,"levelFt":6500,"minutes":3,"nm":6,"track":146,"wind":null}
+plan.points[4].leg {"fis":[],"flightLevel":false,"heightFt":6500,"leastFt":null,"levelAtEnd":false,"levelFt":6500,"minutes":3,"nm":6,"track":146,"wind":null}
 plan.points[4].min 42
 plan.points[4].name "Frankfurt-Egelsbach"
 plan.points[4].nameless false
@@ -1169,6 +1190,7 @@ plan.flown.descent {"min":37,"toGo":9}
 plan.flown.dist 73.8
 plan.flown.elev [197,384]
 plan.flown.ground [null,null]
+plan.flown.heights [4500,4500]
 plan.flown.id "planned"
 plan.flown.kt 115
 plan.flown.left 50.3
@@ -1190,6 +1212,7 @@ plan.flown.planned true
 plan.flown.points[0] {"coded":true,"extra":false,"id":"EDKB","kind":"Aerodrome","leg":0,"nm":0,"procedure":null,"track":null,"wind":null}
 plan.flown.points[1] {"coded":true,"extra":false,"id":"SGB","kind":"Radio aid","leg":31,"nm":31,"procedure":null,"track":128,"wind":null}
 plan.flown.points[2] {"coded":true,"extra":false,"id":"EDFE","kind":"Aerodrome","leg":42.8,"nm":73.8,"procedure":null,"track":132,"wind":null}
+plan.flown.qnh null
 plan.flown.reached true
 plan.flown.short "4,500"
 plan.flown.sub []
@@ -1198,6 +1221,7 @@ plan.flown.top 4500
 plan.flown.trip 13.1
 plan.flown.uncounted []
 plan.flown.usable 63.4
+plan.flown.weather []
 plan.flown.wind null
 plan.fuel {"burn":16.7,"climb":4.2,"cruise":7.9,"descent":1,"empty":null,"from":"route","left":50.3,"leftMin":181,"other":"USG","otherPerUnit":0.26417205235814845,"tanks":77.4,"taxi":8,"trip":13.1,"unit":"L","unusable":6,"usable":71.4}
 plan.known.book {"landingM":750,"takeoffM":650}
@@ -1222,7 +1246,7 @@ plan.points[1].ft 4500
 plan.points[1].id "SGB"
 plan.points[1].kind "Radio aid"
 plan.points[1].left 56.3
-plan.points[1].leg {"fis":[],"flightLevel":false,"leastFt":null,"levelAtEnd":false,"levelFt":4500,"minutes":19,"nm":31,"track":128,"wind":null}
+plan.points[1].leg {"fis":[],"flightLevel":false,"heightFt":4500,"leastFt":null,"levelAtEnd":false,"levelFt":4500,"minutes":19,"nm":31,"track":128,"wind":null}
 plan.points[1].min 19
 plan.points[1].name ""
 plan.points[1].nameless false
@@ -1236,7 +1260,7 @@ plan.points[2].ft 1384
 plan.points[2].id "EDFE"
 plan.points[2].kind "Aerodrome"
 plan.points[2].left 50.3
-plan.points[2].leg {"fis":[],"flightLevel":false,"leastFt":null,"levelAtEnd":false,"levelFt":4500,"minutes":22,"nm":42.8,"track":132,"wind":null}
+plan.points[2].leg {"fis":[],"flightLevel":false,"heightFt":4500,"leastFt":null,"levelAtEnd":false,"levelFt":4500,"minutes":22,"nm":42.8,"track":132,"wind":null}
 plan.points[2].min 41
 plan.points[2].name "Frankfurt-Egelsbach"
 plan.points[2].nameless false
@@ -1548,6 +1572,7 @@ plan.flown.descent null
 plan.flown.dist 205.8
 plan.flown.elev [0,0]
 plan.flown.ground [null,null]
+plan.flown.heights [33000,33000,33000,33000,33000,33000,33000]
 plan.flown.id "planned"
 plan.flown.kt null
 plan.flown.left null
@@ -1574,6 +1599,7 @@ plan.flown.points[4] {"coded":true,"extra":false,"id":"DELTA","kind":"Waypoint",
 plan.flown.points[5] {"coded":true,"extra":true,"id":"ECHOO","kind":"Waypoint","leg":37.9,"nm":157.3,"procedure":"STAR","track":129,"wind":null}
 plan.flown.points[6] {"coded":true,"extra":true,"id":"FOXXY","kind":"Waypoint","leg":27.7,"nm":185,"procedure":"STAR","track":130,"wind":null}
 plan.flown.points[7] {"coded":true,"extra":false,"id":"KBBB","kind":"Aerodrome","leg":20.8,"nm":205.8,"procedure":"STAR","track":125,"wind":null}
+plan.flown.qnh null
 plan.flown.reached true
 plan.flown.short "FL330"
 plan.flown.sub []
@@ -1582,6 +1608,7 @@ plan.flown.top 33000
 plan.flown.trip null
 plan.flown.uncounted []
 plan.flown.usable null
+plan.flown.weather []
 plan.flown.wind null
 plan.fuel null
 plan.known.book {"landingM":0,"takeoffM":0}
@@ -1605,7 +1632,7 @@ plan.points[1].ft null
 plan.points[1].id "ALPHA"
 plan.points[1].kind "Waypoint"
 plan.points[1].left null
-plan.points[1].leg {"fis":[],"flightLevel":true,"leastFt":null,"levelAtEnd":false,"levelFt":33000,"minutes":null,"nm":10.2,"track":126,"wind":null}
+plan.points[1].leg {"fis":[],"flightLevel":true,"heightFt":33000,"leastFt":null,"levelAtEnd":false,"levelFt":33000,"minutes":null,"nm":10.2,"track":126,"wind":null}
 plan.points[1].min null
 plan.points[1].name ""
 plan.points[1].nameless false
@@ -1619,7 +1646,7 @@ plan.points[2].ft null
 plan.points[2].id "BRAVO"
 plan.points[2].kind "Waypoint"
 plan.points[2].left null
-plan.points[2].leg {"fis":[],"flightLevel":true,"leastFt":null,"levelAtEnd":false,"levelFt":33000,"minutes":null,"nm":13.7,"track":116,"wind":null}
+plan.points[2].leg {"fis":[],"flightLevel":true,"heightFt":33000,"leastFt":null,"levelAtEnd":false,"levelFt":33000,"minutes":null,"nm":13.7,"track":116,"wind":null}
 plan.points[2].min null
 plan.points[2].name ""
 plan.points[2].nameless false
@@ -1633,7 +1660,7 @@ plan.points[3].ft null
 plan.points[3].id "CHRLY"
 plan.points[3].kind "Radio aid"
 plan.points[3].left null
-plan.points[3].leg {"fis":[],"flightLevel":true,"leastFt":null,"levelAtEnd":false,"levelFt":33000,"minutes":null,"nm":44.2,"track":123,"wind":null}
+plan.points[3].leg {"fis":[],"flightLevel":true,"heightFt":33000,"leastFt":null,"levelAtEnd":false,"levelFt":33000,"minutes":null,"nm":44.2,"track":123,"wind":null}
 plan.points[3].min null
 plan.points[3].name ""
 plan.points[3].nameless false
@@ -1647,7 +1674,7 @@ plan.points[4].ft null
 plan.points[4].id "DELTA"
 plan.points[4].kind "Waypoint"
 plan.points[4].left null
-plan.points[4].leg {"fis":[],"flightLevel":true,"leastFt":null,"levelAtEnd":false,"levelFt":33000,"minutes":null,"nm":51.3,"track":126,"wind":null}
+plan.points[4].leg {"fis":[],"flightLevel":true,"heightFt":33000,"leastFt":null,"levelAtEnd":false,"levelFt":33000,"minutes":null,"nm":51.3,"track":126,"wind":null}
 plan.points[4].min null
 plan.points[4].name ""
 plan.points[4].nameless false
@@ -1661,7 +1688,7 @@ plan.points[5].ft null
 plan.points[5].id "ECHOO"
 plan.points[5].kind "Waypoint"
 plan.points[5].left null
-plan.points[5].leg {"fis":[],"flightLevel":true,"leastFt":null,"levelAtEnd":false,"levelFt":33000,"minutes":null,"nm":37.9,"track":129,"wind":null}
+plan.points[5].leg {"fis":[],"flightLevel":true,"heightFt":33000,"leastFt":null,"levelAtEnd":false,"levelFt":33000,"minutes":null,"nm":37.9,"track":129,"wind":null}
 plan.points[5].min null
 plan.points[5].name ""
 plan.points[5].nameless false
@@ -1675,7 +1702,7 @@ plan.points[6].ft null
 plan.points[6].id "FOXXY"
 plan.points[6].kind "Waypoint"
 plan.points[6].left null
-plan.points[6].leg {"fis":[],"flightLevel":true,"leastFt":null,"levelAtEnd":false,"levelFt":33000,"minutes":null,"nm":27.7,"track":130,"wind":null}
+plan.points[6].leg {"fis":[],"flightLevel":true,"heightFt":33000,"leastFt":null,"levelAtEnd":false,"levelFt":33000,"minutes":null,"nm":27.7,"track":130,"wind":null}
 plan.points[6].min null
 plan.points[6].name ""
 plan.points[6].nameless false
@@ -1689,7 +1716,7 @@ plan.points[7].ft null
 plan.points[7].id "KBBB"
 plan.points[7].kind "Aerodrome"
 plan.points[7].left null
-plan.points[7].leg {"fis":[],"flightLevel":true,"leastFt":null,"levelAtEnd":false,"levelFt":33000,"minutes":null,"nm":20.8,"track":125,"wind":null}
+plan.points[7].leg {"fis":[],"flightLevel":true,"heightFt":33000,"leastFt":null,"levelAtEnd":false,"levelFt":33000,"minutes":null,"nm":20.8,"track":125,"wind":null}
 plan.points[7].min null
 plan.points[7].name ""
 plan.points[7].nameless false

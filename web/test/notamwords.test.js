@@ -19,7 +19,7 @@ const DAY = 24 * 3600_000;
 
 const ROLES = ["from", "to", "alternate"];
 const planOf = (levels, ...codes) => ({
-  flown: { levels },
+  flown: { levels, heights: levels },
   fields: codes.map((id, i) => ({
     role: ROLES[i],
     airfield: { id, coded: id.length === 4 },

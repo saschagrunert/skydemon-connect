@@ -124,7 +124,7 @@ export function spotsOf(frame, choice, shape) {
       ft:
         i === 0 || i === last
           ? choice.elev[i === 0 ? 0 : 1]
-          : choice.levels[i - 1],
+          : choice.heights[i - 1],
     }));
   }
   const { line } = shape;

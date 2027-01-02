@@ -293,6 +293,14 @@ export interface Calls {
   airspace: { arg: None; answer: None };
   /** The airspace on the way of a flight. Problems: gone, wind-gone. */
   spaces: { arg: SpacesArg; answer: Spaces };
+  /**
+   * Reads a file of the folder peaks beside the page, bytes in, gzipped or not:
+   * one of PeakNames.files. It is kept beside those read before. Problem:
+   * damaged.
+   */
+  peaks: { arg: None; answer: None };
+  /** What the high ground along a flight is called. Problem: gone. */
+  peakNames: { arg: GroundArg; answer: PeakNames };
   /** A small map of a flight's routes. Problem: gone. */
   map: { arg: MapArg; answer: RouteMap };
   /**
@@ -1271,6 +1279,18 @@ export interface Choice {
    * start.
    */
   levelUnits: ("ft" | "FL")[];
+  /**
+   * Where each of levels really is, ft above the sea: a flight level is lower
+   * than it says with a QNH below 1013, by all of the flight's lowest, qnh. As
+   * all heights here, those of path and top, too, it is what to draw, and what
+   * to compare with the ground, airspace and clouds.
+   */
+  heights: number[];
+  /**
+   * The QNH heights are by, hPa, null where all are as they say: in still air,
+   * and without a flight level.
+   */
+  qnh: number | null;
   /** The highest it gets, ft. */
   top: number;
   /** Whether it gets to the highest of its levels. */
@@ -1355,7 +1375,26 @@ export interface Choice {
    * other question is about a time.
    */
   marks: Mark[];
+  /**
+   * What of the forecast's weather it runs into, the worst first: a hint of one
+   * coarse model. None says nothing: never say that a way is free of it by that.
+   */
+  weather: Weather[];
 }
+
+/** Something of the weather, and from and to where it is in it, NM. */
+export interface Weather {
+  kind: WeatherKind;
+  /** At least one, from the start on. */
+  in: [number, number][];
+}
+
+/**
+ * Thunderstorms, clouds below 0 °C, showers as it passes there, at whatever
+ * altitude, and clouds, which a flight by IFR may be in. What is a thunderstorm
+ * isn't among the showers, and what is icy not among the clouds.
+ */
+export type WeatherKind = "thunder" | "ice" | "showers" | "cloud";
 
 /** Something of the airfields of a Choice to look at. */
 export interface Mark {
@@ -1832,7 +1871,10 @@ export interface Space {
   /** Its limits as on a chart, e.g. "GND", "2,500 ft", "FL 100". */
   floor: string;
   ceiling: string;
-  /** Its limits at each of the places nm, ft above the sea. */
+  /**
+   * Its limits at each of the places nm, ft above the sea: those as flight
+   * levels where they really are, as Choice.heights are.
+   */
   nm: number[];
   low: number[];
   high: number[];
@@ -1848,6 +1890,32 @@ export interface Space {
  */
 export type SpaceKind =
   "P" | "R" | "A" | "B" | "C" | "CTR" | "D" | "RMZ" | "TMZ" | "Q" | "TRA";
+
+/**
+ * What the high ground along a flight is called, by GeoNames: the mountains near
+ * the way that make the ground as high as it is, and the passes it leads over.
+ */
+export interface PeakNames {
+  /** The files of the folder peaks to load for the call peaks. */
+  files: string[];
+  /**
+   * From the start on, no two of a kind at about the same place. None as long as
+   * the files, and those of the ground, aren't read.
+   */
+  peaks: PeakName[];
+}
+
+export interface PeakName {
+  /** Where the way is nearest to it, NM from the start. */
+  nm: number;
+  /** How high it is, ft above the sea. */
+  ft: number;
+  name: string;
+  /** Whether it is a pass, else a mountain. */
+  pass: boolean;
+  /** How many names GeoNames has for it: the more, the better known it is. */
+  names: number;
+}
 
 /** A flight, all of whose routes are on the map, whatever is picked. */
 export interface MapArg {
@@ -2610,6 +2678,8 @@ export interface Leg {
    * The first leg's is from its start either way.
    */
   levelAtEnd: boolean;
+  /** Where its altitude really is, see Choice.heights. */
+  heightFt: number;
   /**
    * 1,000 ft above the highest ground or obstacle within 5 NM of it, rounded up
    * to 100 ft, null as long as that isn't loaded, see PlanTerrain. A hint, as it

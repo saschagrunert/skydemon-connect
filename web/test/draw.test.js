@@ -1633,7 +1633,7 @@ test("a place along the way moves with the line", () => {
 test("an obstacle is told only where it is higher than the ground", () => {
   const choice = {
     points: [{ nm: 0 }, { nm: 30 }],
-    levels: [3000],
+    heights: [3000],
     reached: true,
   };
   const over = (ft, hills) =>
@@ -1668,7 +1668,7 @@ test("the ground below a route of any length is looked at", () => {
   ft[count / 2] = 900;
   const choice = {
     points: [{ nm: 0 }, { nm: 300 }],
-    levels: [2000],
+    heights: [2000],
     reached: true,
   };
   assert.equal(aboveGround(choice, { nm, ft, hills: [] }), 1100);

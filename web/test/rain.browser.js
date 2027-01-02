@@ -28,10 +28,13 @@ const time = (page) => textOf(page.locator(".time-play ~ .time-shown"));
 const slider = (page) => page.getByLabel("Time of the radar");
 const timeOf = (url) => new URL(url).searchParams.get("time");
 
-/** Tests with the example's flight, its map open large. */
+/**
+ * Tests with the example's flight, its map open large. The radar is on by
+ * itself then, so `first` is what it answers from the start.
+ */
 function rainTest(name, options, fn) {
-  const { now = NOW, ...rest } = options;
-  const radar = { asked: [], answer: RAINY };
+  const { now = NOW, first = RAINY, ...rest } = options;
+  const radar = { asked: [], answer: first };
   browserTest(
     name,
     {
@@ -47,7 +50,7 @@ function rainTest(name, options, fn) {
       },
     },
     async ({ page, url }) => {
-      Object.assign(radar, { asked: [], answer: RAINY });
+      Object.assign(radar, { asked: [], answer: first });
       await dateIs(page.context(), now);
       await page.goto(url);
       await open(page, await exampleFile(THERE));
@@ -145,9 +148,8 @@ rainTest(
 
 rainTest(
   "the map stays where the radar doesn't come, and says so",
-  { ...PHONE, wrong: /503/ },
+  { ...PHONE, first: FAULT, wrong: /503/ },
   async ({ page, radar }) => {
-    radar.answer = FAULT;
     await page
       .locator(".time-play ~ .time-shown", { hasText: "didn't come" })
       .waitFor();

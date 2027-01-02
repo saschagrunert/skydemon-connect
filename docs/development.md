@@ -159,6 +159,11 @@ wiring of the packages below into the tray's run and the console's.
 - `internal/places`: the places near a position, from the file built
   from GeoNames, and which of them a town is, for the app and the
   planner's page alike.
+- `internal/peaks`: the names of mountains and passes, for the planner's
+  page, in tiles as `internal/terrain` has them. Its files, `web/peaks`, are
+  committed, too. `genpeaks` in it made them of GeoNames'
+  [`allCountries.zip`](https://download.geonames.org/export/dump/), about
+  400 MB: `go run ./internal/peaks/genpeaks allCountries.zip web/peaks`.
 - `internal/pln`: writes the route as an MSFS `.pln` flight plan.
 - `internal/plugin`: installs the MSFS plugin into the Community
   folders, keeps it current over a run, an update waiting for MSFS to
@@ -210,6 +215,8 @@ wiring of the packages below into the tray's run and the console's.
   them.
 - `internal/testutil`: helpers the tests share.
 - `internal/throttle`: spaces the requests to openAIP and GeoNames.
+- `internal/tiles`: the format that the files of `internal/airspace` and
+  `internal/peaks` share.
 - `internal/tray`: the tray icon and menu; its logic is portable, and
   the Win32 calls it makes, all through `internal/win`, are behind an
   interface.
@@ -512,7 +519,8 @@ towns' `places.bin.gz` as the release zip has it (`make places` alone), which
 the page loads only for a route with a town, the ground of `web/terrain`, with DFS's obstacles in
 it if they were fetched, of which it loads the files a flight goes over, mostly
 one or two, and up to six more for its map, openAIP's airspace, if that was
-fetched, too, in tiles of the same size (`make web-airspace` alone),
+fetched, too, in tiles of the same size (`make web-airspace` alone), the names
+of mountains of `web/peaks`, which it loads once the profile is opened large,
 the Inter of the screenshots, and what
 `internal/webplan/gensite` makes of them with `web/`:
 
@@ -551,9 +559,9 @@ a browser, where the page itself asks SimBrief.
 
 `web/sw.js`, a service worker, has the page start without a connection. It keeps
 `index.html` and the files of its folder in the browser's cache, all but the
-airports, `places.bin.gz`, the ground and the airspace, which it keeps once a
-flight asked for them, of later versions too, and drops the version before only
-once the new one is there whole. The page comes from the network, as long as
+airports, `places.bin.gz`, the ground, the airspace and the mountains' names,
+which it keeps once a flight asked for them, of later versions too, and drops the
+version before only once the new one is there whole. The page comes from the network, as long as
 that answers within 3 seconds, else as kept; a file of a folder, which never
 changes, as kept. It has to stay at its address and to be served by every
 version from now on: to take it back, publish one that unregisters itself, as a

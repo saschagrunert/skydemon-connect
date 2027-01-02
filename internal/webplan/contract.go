@@ -148,6 +148,22 @@ type NotamSpace struct {
 	In   [][2]float64 `json:"in"`
 }
 
+// PeakNames are the names of the high ground along a flight.
+type PeakNames struct {
+	Files []string   `json:"files"`
+	Peaks []PeakName `json:"peaks"`
+}
+
+// PeakName is a mountain near the way of a flight, or a pass on it.
+type PeakName struct {
+	NM   float64 `json:"nm"`
+	Ft   int     `json:"ft"`
+	Name string  `json:"name"`
+	Pass bool    `json:"pass"`
+	// Names is how many it has, a measure of how well known it is.
+	Names int `json:"names"`
+}
+
 // MapArg names a flight, how wide its map is by its height, and how many times
 // as wide as its routes ask for.
 type MapArg struct {
@@ -849,6 +865,8 @@ type Choice struct {
 	Ground     [2]*FieldWind `json:"ground"`
 	Levels     []int         `json:"levels"`
 	LevelUnits []LevelUnit   `json:"levelUnits"`
+	Heights    []int         `json:"heights"`
+	QNH        *int          `json:"qnh"`
 	Top        int           `json:"top"`
 	Reached    bool          `json:"reached"`
 	Limit      *Limit        `json:"limit"`
@@ -871,7 +889,26 @@ type Choice struct {
 	Needed     *Needed       `json:"needed"`
 	Cost       *float64      `json:"cost"`
 	Marks      []Mark        `json:"marks"`
+	Weather    []Weather     `json:"weather"`
 }
+
+// Weather is what of the forecast's weather a flight runs into, and where: each
+// from and to so many NM from its start.
+type Weather struct {
+	Kind WeatherKind  `json:"kind"`
+	In   [][2]float64 `json:"in"`
+}
+
+// WeatherKind is what that is.
+type WeatherKind string
+
+// The kinds: clouds, such below 0 °C, showers and thunderstorms.
+const (
+	WeatherCloud   WeatherKind = "cloud"
+	WeatherIce     WeatherKind = "ice"
+	WeatherShowers WeatherKind = "showers"
+	WeatherThunder WeatherKind = "thunder"
+)
 
 // Mark is something of the airfields of a Choice to look at, in words, then
 // shorter.
@@ -1465,6 +1502,7 @@ type Leg struct {
 	LevelFt     int      `json:"levelFt"`
 	FlightLevel bool     `json:"flightLevel"`
 	LevelAtEnd  bool     `json:"levelAtEnd"`
+	HeightFt    int      `json:"heightFt"`
 	LeastFt     *int     `json:"leastFt"`
 	Minutes     *int     `json:"minutes"`
 	Wind        *LegWind `json:"wind"`

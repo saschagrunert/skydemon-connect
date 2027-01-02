@@ -27,7 +27,7 @@ the hills, a row for each altitude, and the weight and balance">
   [change the route](#change-the-route)
 - [Compare](#compare): [forecast](#forecast),
   [when to leave](#when-to-leave), [night](#night),
-  [across a border](#across-a-border), [clouds and 0 °C](#clouds-and-0-c),
+  [across a border](#across-a-border), [clouds, ice and storms](#clouds-ice-and-storms),
   [what changed](#what-changed),
   [trips and the way back](#trips-and-the-way-back),
   [the highest ground](#the-highest-ground), [the map](#the-map),
@@ -279,7 +279,7 @@ the weather models behind it, another departure, still air, or to turn off
 <p>
 <img src="images/web/wind-1440.png" width="720"
 alt="The planner with the forecast: arrows for the wind, grey bands for clouds, a
-dotted line at 0 °C, and the wind in each row">
+dotted line at 0 °C, signs for clouds and ice, and the wind in each row">
 </p>
 
 ### When to leave
@@ -311,10 +311,19 @@ countries of the Schengen area let VFR flights between them go without one:
 look it up in the AIP of each on the way, mostly in ENR 1.10. A flight that
 only crosses the corner of another country isn't told.
 
-### Clouds and 0 °C
+### Clouds, ice and storms
 
-With a forecast the drawing has, on the way as you get there, on a phone the
-line only in the [large profile](#airspace):
+With a forecast each altitude to pick from has a sign for the worst of the
+weather it runs into, and the flight's line has one where that is:
+
+- **A cloud**: a VFR flight is in clouds there.
+- **A snow crystal**: in clouds above the 0 °C line, where ice forms.
+- **A cloud with rain**: there are showers as you pass.
+- **A cloud with lightning**: there are thunderstorms, or showers that may
+  become one.
+
+The drawing also has, on a phone the line only in the
+[large profile](#airspace):
 
 - **Grey bands** where more than about half of the sky has clouds.
 - **A dotted line** at `0 °C`: above it clouds and rain can put ice on the
@@ -322,8 +331,9 @@ line only in the [large profile](#airspace):
 - **A small cloud** at each airfield whose METAR or TAF has a ceiling, its
   base at that height.
 
-**It is a hint, not a check.** The bands are one coarse model's: a low
-ceiling, or a shower, may well be missing.
+**It is a hint, not a check.** The bands and the signs are one coarse
+model's: a low ceiling, or a shower, may well be missing, and an altitude
+without a sign may still have ice.
 
 ### What changed
 
@@ -367,9 +377,12 @@ the chart:
 - **Obstacles** are only those the German air navigation service, DFS, lists:
   few lower than 100 m, hardly any cables, and none outside Germany.
 - **A sharp summit** can be a few hundred feet higher than the data has it.
-- **Flight levels** are taken as altitudes. With a QNH below 1013 you are
-  lower than that, about 30 ft for each hPa, and in cold air lower still, also
-  at an altitude.
+- **Flight levels** are taken as altitudes as long as there is no forecast.
+  With one they are where the lowest QNH on the way has them, e.g. FL65 at
+  5,850 ft with 990 hPa, in the drawing and beside the ground and the
+  airspace. The large profile says so at the line.
+- **In cold air** you are lower than the altimeter says, also at an altitude.
+  The page doesn't count that.
 - **1,000 ft** is only where the page draws its line. In the mountains, in
   wind and by the rules you may need more.
 
@@ -389,8 +402,10 @@ altitudes to pick from have the letter of the strictest: **P**, **R**, **A**,
 in. A flight by IFR gets none.
 
 The arrows in the corner open the profile as large as the screen, with the
-names and limits and the wind. Drag it, or look closer with two fingers, the
-wheel or **+**.
+names and limits and the wind. There the high ground has its names, too: `▲`
+the mountains near the way, and `)(` the passes it leads over, each at its own
+height. The closer you look, the more of them. Drag it, or look closer with two
+fingers, the wheel or **+**.
 
 **It is a hint, not a check**: an altitude without a letter may not be free.
 Look at the chart and the [NOTAMs](#notams).

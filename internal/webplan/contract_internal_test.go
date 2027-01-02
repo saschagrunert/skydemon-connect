@@ -64,6 +64,7 @@ func contractTypes() map[string]reflect.Type {
 		reflect.TypeFor[MapArg](), reflect.TypeFor[RouteMap](), reflect.TypeFor[MapRoute](),
 		reflect.TypeFor[MapPoint](), reflect.TypeFor[MapField](), reflect.TypeFor[MapGround](),
 		reflect.TypeFor[MapWorld](),
+		reflect.TypeFor[Weather](), reflect.TypeFor[PeakNames](), reflect.TypeFor[PeakName](),
 		reflect.TypeFor[DrawnAirArg](), reflect.TypeFor[DrawnAir](), reflect.TypeFor[Dark](),
 		reflect.TypeFor[SunTurn](), reflect.TypeFor[CloudBand](), reflect.TypeFor[ZeroLine](),
 		reflect.TypeFor[SimBriefUserArg](), reflect.TypeFor[SimBriefAnswerArg](),
@@ -241,6 +242,7 @@ func kindIn(text string) string {
 		[]string{
 			"Question", "PointKind", "FuelUnit", "BalanceState", "BalanceLimit", "Whose",
 			"RunwaySurface", "ReportKind", "AskedFor", "SpaceKind", "RadioKind", "HoursState",
+			"WeatherKind",
 		}, text):
 		return "string"
 	}
@@ -304,6 +306,7 @@ func TestContractCodes(t *testing.T) {
 		"ReportKind":   {`export type ReportKind = ([^;]*);`},
 		"AskedFor":     {`export type AskedFor = ([^;]*);`},
 		"SpaceKind":    {`(?s)export type SpaceKind =([^;]*);`},
+		"WeatherKind":  {`(?s)export type WeatherKind =([^;]*);`},
 		"Verdict":      {`(?s)export interface EndSums \{.*?verdict:([^;]*);`},
 		"Why":          {`(?s)export interface Sums \{.*?why:([^;]*);`},
 		"State":        {`export type RunwayState =([^;]*);`},

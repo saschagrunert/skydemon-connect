@@ -275,6 +275,24 @@
   word-spacing: normal;
 }
 
+/* The signs of the forecast's weather, on the choices and at the line. */
+.fd .fd-weather path {
+  fill: var(--fd-warning);
+  stroke: var(--fd-page);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+.fd .fd-weather :is(.fd-stroke, .fd-rim-of) {
+  fill: none;
+  stroke: var(--fd-warning);
+  stroke-linecap: round;
+}
+.fd .fd-weather .fd-rim-of {
+  stroke: var(--fd-page);
+  stroke-width: 4.5;
+}
+
 /* The sky. */
 
 .fd-dusk {
@@ -345,6 +363,14 @@
 .fd-ceiling .fd-base {
   stroke: var(--fd-ceiling);
   stroke-width: 1.5;
+}
+
+/* A pass in the large profile. */
+.fd-pass {
+  fill: none;
+  stroke: var(--fd-dim);
+  stroke-width: 1.5;
+  stroke-linecap: round;
 }
 
 .fd-hills path {

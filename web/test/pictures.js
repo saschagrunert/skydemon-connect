@@ -109,11 +109,11 @@ async function comeBack(page) {
 const pick = (page, name) =>
   page.locator(".hero").getByRole("radio", { name }).click();
 
-/** Clouds that end on the way, and 0 °C above them. */
+/** Clouds that end on the way, and 0 °C within them. */
 const SKY = {
   cloud_cover: ({ ft, longitude }) =>
-    longitude < 8.2 && ft > 3700 && ft < 5300 ? 90 : 10,
-  freezing_level_height: 2150,
+    longitude < 8.2 && ft > 3700 && ft < 6000 ? 90 : 10,
+  freezing_level_height: 1500,
 };
 
 /** The pilot's own flight, as the example's can't be changed. */
@@ -166,6 +166,8 @@ const PICTURES = {
     height: 800,
     act: async (page) => {
       await openExample(page);
+      await tap(page, "wind");
+      await page.locator('[data-wind="counted"]').waitFor();
       await tap(page, "profile");
       await page.locator(".fd-profile svg").first().waitFor();
       await tappable(page);

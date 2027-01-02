@@ -122,11 +122,15 @@ export const altitudeText = (ft, unit) =>
  * An altitude of a flight as the first leg at it has it, in feet where none
  * is planned at it, e.g. the aircraft's ceiling.
  *
- * @param {Choice} choice
- * @param {number} ft
+ * @param {Pick<Choice, "levels" | "levelUnits" | "heights">} choice
+ * @param {number} ft as it is drawn: a flight level's is its height by the QNH
  */
-export const levelText = ({ levels, levelUnits }, ft) =>
-  altitudeText(ft, levelUnits[levels.indexOf(ft)] ?? "ft");
+export function levelText({ levels, levelUnits, heights }, ft) {
+  const leg = heights.indexOf(ft);
+  return leg < 0
+    ? altitudeText(ft, "ft")
+    : altitudeText(levels[leg], levelUnits[leg]);
+}
 
 /**
  * An altitude that is the highest a flight gets, down to a hundred: it is

@@ -10,8 +10,9 @@ import { keyElements } from "./keys.js";
 import { PHASES, ROW_PAD, blockFacts, rowElements } from "./rows.js";
 import { spokenChoice } from "./scene.js";
 import { nearGround } from "./sentence.js";
-import { KINDS, spaceMark } from "./spaces.js";
+import { KINDS, markWidth, spaceMark } from "./spaces.js";
 import { cut, svg, text, widthOf } from "./svg.js";
+import { SIGN, throughWeather, weatherSign } from "./weather.js";
 import { bad, plain } from "./words.js";
 
 /** The room left and right of a name alone in a key, px. */
@@ -99,6 +100,7 @@ export const optionElements = (frame, scene, unit) =>
         class: "fd-space-mark",
         transform: spaceAt(frame, scene, choice, box, middle - slab / 2),
       }),
+      svg("g", { class: "fd-weather-mark" }),
     );
   });
 
@@ -154,37 +156,77 @@ function spaceAt({ rows, size }, { question }, { name }, box, top) {
 }
 
 /**
- * Marks the choices that are low above the ground, and those that lead through
- * airspace to ask for, once that is known, for the eye and a screen reader.
+ * Where the sign of the worst weather is: behind an altitude in its row and the
+ * mark of its airspace, where there is room before the wind. Else at the left
+ * edge of the choice's place, across from the other marks, or below that of the
+ * ground.
  *
+ * @param {Frame} frame
+ * @param {Scene} scene
+ * @param {Choice} choice
+ * @param {Box} box
+ * @param {number} taken how wide the mark of the airspace is, 0 for none
+ */
+function signAt({ rows, size }, { question }, { name }, box, taken) {
+  const { left, top, bottom } = box;
+  if (!rows) {
+    return `translate(${left + 9} ${top - 3})`;
+  }
+  const middle = (top + bottom) / 2;
+  const edge = middle - rows.slab / 2;
+  if (question !== "altitude") {
+    return `translate(${left + 9 + (taken && taken + SIGN.x + 3)} ${edge})`;
+  }
+  const beside =
+    ROW_PAD + widthOf(name, size, true) + 8 + (taken && taken + 5) + SIGN.x;
+  return beside + SIGN.x <= (rows.wind?.left ?? 0)
+    ? `translate(${beside} ${middle})`
+    : `translate(${left + 1} ${edge + rows.slab - SIGN.y})`;
+}
+
+/**
+ * Marks the choices that are low above the ground, those that lead through
+ * airspace to ask for, once that is known, and those that run into weather, for
+ * the eye and a screen reader.
+ *
+ * @param {Frame} frame
  * @param {Element} group
  * @param {Scene} scene
  * @param {FuelUnit} unit
  * @param {(choice: Choice) => Ground} groundOf
  * @param {(choice: Choice) => SpaceKind | null} worstOf
  */
-export function markAround(group, scene, unit, groundOf, worstOf) {
-  const isRow = group.closest(".fd-rows") !== null;
-  for (const option of group.children) {
-    const id = option.getAttribute("data-id");
-    const choice = scene.list.find((one) => one.id === id);
-    const over = choice ? leastOver(choice, groundOf(choice)) : null;
+export function markAround(frame, group, scene, unit, groundOf, worstOf) {
+  const isRow = frame.rows !== null;
+  for (const { choice, box } of optionBoxes(frame, scene)) {
+    const option = [...group.children].find(
+      (one) => one.getAttribute("data-id") === choice.id,
+    );
+    if (!option) {
+      continue;
+    }
+    const over = leastOver(choice, groundOf(choice));
     const mark = groundMark(over?.above ?? null);
     option.classList.toggle("fd-is-under", mark === bad);
     option.classList.toggle("fd-is-low", Boolean(mark) && mark !== bad);
-    if (choice) {
-      const [, near = ""] = nearGround(over) ?? [];
-      const worst = worstOf(choice);
-      option
-        .querySelector(".fd-space-mark")
-        ?.replaceChildren(...(worst ? [spaceMark(worst, isRow)] : []));
-      const all = [
-        spokenChoice(scene, choice, unit),
-        plain(near),
-        worst && `through ${KINDS[worst]}`,
-      ];
-      option.setAttribute("aria-label", all.filter(Boolean).join(", "));
-    }
+    const [, near = ""] = nearGround(over) ?? [];
+    const worst = worstOf(choice);
+    option
+      .querySelector(".fd-space-mark")
+      ?.replaceChildren(...(worst ? [spaceMark(worst, isRow)] : []));
+    const sign = option.querySelector(".fd-weather-mark");
+    const taken = worst ? markWidth(worst) : 0;
+    sign?.setAttribute("transform", signAt(frame, scene, choice, box, taken));
+    sign?.replaceChildren(
+      ...choice.weather.slice(0, 1).map(({ kind }) => weatherSign(kind)),
+    );
+    const all = [
+      spokenChoice(scene, choice, unit),
+      plain(near),
+      worst && `through ${KINDS[worst]}`,
+      throughWeather(choice.weather),
+    ];
+    option.setAttribute("aria-label", all.filter(Boolean).join(", "));
   }
 }
 

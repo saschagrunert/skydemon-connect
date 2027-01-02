@@ -9,16 +9,13 @@
 package airspace
 
 import (
-	"bytes"
-	"compress/gzip"
 	"encoding/binary"
-	"errors"
 	"fmt"
-	"io"
 	"math"
 	"slices"
 
 	"github.com/saschagrunert/skydemon-connect/internal/terrain"
+	"github.com/saschagrunert/skydemon-connect/internal/tiles"
 )
 
 const (
@@ -28,11 +25,6 @@ const (
 
 	// magic starts a file, with the version of its format.
 	magic = "SDCAIRSPACE\x01"
-	// cornerBytes are the tile's corner behind it, as in package terrain.
-	cornerBytes = 2
-	// mostBytes is more than a file has, and mostList more than any list in it.
-	mostBytes = 16 << 20
-	mostList  = 1 << 20
 )
 
 // Kind is what an airspace is.
@@ -119,11 +111,6 @@ func (t *Tile) Knows(lat, lon float64) bool {
 	return t.Known[cell(int(math.Floor(lat)), int(math.Floor(lon)))]
 }
 
-var (
-	errFormat = errors.New("no file of airspace")
-	errValue  = errors.New("a value that is none")
-)
-
 // Box is what an outline is within.
 type Box struct{ South, North, West, East int }
 
@@ -208,8 +195,7 @@ func (b Box) grown(by int) Box {
 
 // Encode is the file of c's tile.
 func Encode(c terrain.Corner, t *Tile) ([]byte, error) {
-	raw := append([]byte(magic),
-		byte(c.Lat/terrain.Degrees), byte(c.Lon/terrain.Degrees)) //nolint:gosec // -9 to 8
+	raw := tiles.Start(magic, c)
 
 	for _, known := range t.Known {
 		is := byte(0)
@@ -227,29 +213,16 @@ func Encode(c terrain.Corner, t *Tile) ([]byte, error) {
 		raw = append(raw, byte(one.Kind), byte(one.Lower.Of), byte(one.Upper.Of))
 		raw = binary.AppendVarint(raw, int64(one.Lower.Ft))
 		raw = binary.AppendVarint(raw, int64(one.Upper.Ft))
-		raw = appendText(raw, one.Name)
+		raw = tiles.Text(raw, one.Name)
 		raw = appendRing(raw, one.Ring)
 	}
 
-	var out bytes.Buffer
-
-	zipped, err := gzip.NewWriterLevel(&out, gzip.BestCompression)
+	file, err := tiles.Zip(raw)
 	if err != nil {
-		return nil, fmt.Errorf("gzip: %w", err)
+		return nil, fmt.Errorf("zip: %w", err)
 	}
 
-	_, err = zipped.Write(raw)
-
-	err = errors.Join(err, zipped.Close())
-	if err != nil {
-		return nil, fmt.Errorf("gzip: %w", err)
-	}
-
-	return out.Bytes(), nil
-}
-
-func appendText(raw []byte, text string) []byte {
-	return append(binary.AppendUvarint(raw, uint64(len(text))), text...)
+	return file, nil
 }
 
 // appendRing adds how far each corner is from the one before.
@@ -267,120 +240,32 @@ func appendRing(raw []byte, ring Ring) []byte {
 }
 
 // Decode reads a file, gzipped or not.
-func Decode(file []byte) (terrain.Corner, *Tile, error) {
-	raw, err := ungzipped(file)
+func Decode(data []byte) (terrain.Corner, *Tile, error) {
+	corner, file, err := tiles.Open(magic, data)
 	if err != nil {
-		return terrain.Corner{}, nil, err
+		return terrain.Corner{}, nil, fmt.Errorf("open: %w", err)
 	}
 
-	rest, ok := bytes.CutPrefix(raw, []byte(magic))
-	if !ok || len(rest) < cornerBytes {
-		return terrain.Corner{}, nil, errFormat
-	}
-
-	corner := terrain.Corner{
-		Lat: int(int8(rest[0])) * terrain.Degrees, //nolint:gosec // as Encode has it
-		Lon: int(int8(rest[1])) * terrain.Degrees, //nolint:gosec // as Encode has it
-	}
-	data := &reader{Rest: rest[cornerBytes:], Err: nil}
 	out := &Tile{Known: [cells]bool{}, Spaces: nil}
 
-	for i, is := range data.bytes(cells) {
+	for i, is := range file.Bytes(cells) {
 		out.Known[i] = is == 1
 	}
 
-	for range data.count() {
-		out.Spaces = append(out.Spaces, data.space())
+	for range file.Count() {
+		out.Spaces = append(out.Spaces, spaceIn(file))
 	}
 
-	switch {
-	case data.Err != nil:
-		return terrain.Corner{}, nil, data.Err
-	case len(data.Rest) > 0:
-		return terrain.Corner{}, nil, errFormat
+	err = file.End()
+	if err != nil {
+		return terrain.Corner{}, nil, fmt.Errorf("read: %w", err)
 	}
 
 	return corner, out, nil
 }
 
-// ungzipped is a file as Encode has it before it is gzipped, as is where a
-// browser ungzipped it already.
-func ungzipped(data []byte) ([]byte, error) {
-	if bytes.HasPrefix(data, []byte(magic)) {
-		return data, nil
-	}
-
-	zipped, err := gzip.NewReader(bytes.NewReader(data))
-	if err != nil {
-		return nil, fmt.Errorf("gzip: %w", err)
-	}
-
-	out, err := io.ReadAll(io.LimitReader(zipped, mostBytes))
-	if err != nil {
-		return nil, fmt.Errorf("gzip: %w", err)
-	}
-
-	return out, nil
-}
-
-// reader reads a file from its start on. After an error all it reads is 0.
-type reader struct {
-	Rest []byte
-	Err  error
-}
-
-func (r *reader) fail(err error) {
-	if r.Err == nil {
-		r.Err = err
-	}
-
-	r.Rest = nil
-}
-
-func (r *reader) number() int {
-	v, n := binary.Varint(r.Rest)
-	if n <= 0 || v != int64(int32(v)) { //nolint:gosec // that it is one is asked
-		r.fail(errFormat)
-
-		return 0
-	}
-
-	r.Rest = r.Rest[n:]
-
-	return int(v)
-}
-
-// count is how long a list is: no longer than what is left, a byte for each at
-// least.
-func (r *reader) count() int {
-	v, n := binary.Uvarint(r.Rest)
-	if n <= 0 || v > uint64(min(len(r.Rest), mostList)) {
-		r.fail(errFormat)
-
-		return 0
-	}
-
-	r.Rest = r.Rest[n:]
-
-	return int(v) //nolint:gosec // as many as there are bytes at most
-}
-
-func (r *reader) bytes(n int) []byte {
-	if len(r.Rest) < n {
-		r.fail(errFormat)
-
-		return make([]byte, n)
-	}
-
-	out := r.Rest[:n]
-	r.Rest = r.Rest[n:]
-
-	return out
-}
-
-func (r *reader) text() string { return string(r.bytes(r.count())) }
-
-func (r *reader) ring() Ring {
+// ringIn reads what appendRing has written.
+func ringIn(r *tiles.Reader) Ring {
 	const (
 		mostLat = 90 * Unit
 		// An outline across 180° goes on beyond it.
@@ -389,13 +274,13 @@ func (r *reader) ring() Ring {
 		least = 3
 	)
 
-	out, last := make(Ring, r.count()), Point{Lat: 0, Lon: 0}
+	out, last := make(Ring, r.Count()), Point{Lat: 0, Lon: 0}
 	for i := range out {
-		last.Lat += r.number()
-		last.Lon += r.number()
+		last.Lat += r.Number()
+		last.Lon += r.Number()
 
 		if max(last.Lat, -last.Lat) > mostLat || max(last.Lon, -last.Lon) > mostLon {
-			r.fail(errValue)
+			r.Fail(tiles.ErrValue)
 
 			return nil
 		}
@@ -403,27 +288,27 @@ func (r *reader) ring() Ring {
 		out[i] = last
 	}
 
-	if r.Err == nil && len(out) < least {
-		r.fail(errValue)
+	if !r.Failed() && len(out) < least {
+		r.Fail(tiles.ErrValue)
 	}
 
 	return out
 }
 
-func (r *reader) space() Space {
+func spaceIn(r *tiles.Reader) Space {
 	const kinds = 3
 
-	head := r.bytes(kinds)
+	head := r.Bytes(kinds)
 	out := Space{
 		Kind: Kind(head[0]), Name: "",
-		Lower: Limit{Of: Above(head[1]), Ft: r.number()},
-		Upper: Limit{Of: Above(head[2]), Ft: r.number()},
+		Lower: Limit{Of: Above(head[1]), Ft: r.Number()},
+		Upper: Limit{Of: Above(head[2]), Ft: r.Number()},
 		Ring:  nil,
 	}
-	out.Name, out.Ring = r.text(), r.ring()
+	out.Name, out.Ring = r.Text(), ringIn(r)
 
-	if r.Err == nil && (!out.Kind.known() || !out.Lower.Of.known() || !out.Upper.Of.known()) {
-		r.fail(errValue)
+	if !r.Failed() && (!out.Kind.known() || !out.Lower.Of.known() || !out.Upper.Of.known()) {
+		r.Fail(tiles.ErrValue)
 	}
 
 	return out

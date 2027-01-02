@@ -238,12 +238,12 @@ const CLEAR_OF = 1000;
  * Whether a NOTAM doesn't concern a flight: one above it, or for IFR only.
  *
  * @param {Pick<Notam, "isForIFR" | "low">} notam
- * @param {{ flown: Pick<Plan["flown"], "levels"> }} plan
+ * @param {{ flown: Pick<Plan["flown"], "levels" | "heights"> }} plan
  * @param {boolean} isVFR whether no part of the flight is by IFR
  */
 export const isApart = ({ isForIFR, low }, { flown }, isVFR) =>
   (isVFR && isForIFR) ||
-  (low?.ft ?? 0) >= Math.max(0, ...flown.levels) + CLEAR_OF;
+  (low?.ft ?? 0) >= Math.max(0, ...flown.levels, ...flown.heights) + CLEAR_OF;
 
 /**
  * A NOTAM as it is of a flight, or of a part of it.
@@ -295,7 +295,7 @@ const isIn = (notam, from, to) =>
  * only passes, and above it or for IFR.
  *
  * @param {Notam[]} all
- * @param {Pick<Plan, "fields"> & { flown: Pick<Plan["flown"], "levels"> }} plan
+ * @param {Pick<Plan, "fields"> & { flown: Pick<Plan["flown"], "levels" | "heights"> }} plan
  * @param {boolean} isVFR whether no part of it is by IFR
  * @param {Times} [times]
  * @returns {Group[]}

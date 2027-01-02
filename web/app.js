@@ -358,6 +358,7 @@ const app = {
   fetchNames: () => void session.fetchNames(),
   fetchTerrain: (files) => void session.fetchTerrain(files),
   fetchAirspace: (files) => void session.fetchAirspace(files),
+  fetchPeaks: (files) => void session.fetchPeaks(files),
   loadGround: (files) => session.loadGround(files),
 
   close(files) {

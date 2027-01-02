@@ -61,6 +61,7 @@ func (p *Planner) notamSpaces(arg NotamSpacesArg) (NotamSpaces, error) {
 				continue
 			}
 
+			c = *c.sunk(s.SunkFt)
 			told := c.told()
 			one := NotamSpace{
 				Area: i, NM: told.NM, Min: passes(part), Low: told.Low, High: told.High, In: nil,

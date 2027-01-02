@@ -24,11 +24,11 @@ func inWind(f *flight, hours ...profile) *aloft {
 			Corners: needs.Corners, Levels: levelsTo(needs.pressure()),
 			First: off, Last: off.Add(time.Duration(len(hours)-1) * time.Hour),
 		},
-		Corners: map[corner][]profile{},
+		Corners: map[corner][]profile{}, Clouds: map[corner][]cloudsAt{},
 	}
 
 	for _, c := range needs.Corners {
-		out.Corners[c] = hours
+		out.Corners[c], out.Clouds[c] = hours, make([]cloudsAt, len(hours))
 	}
 
 	return &aloft{Winds: out, Off: off}

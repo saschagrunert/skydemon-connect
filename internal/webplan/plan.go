@@ -152,6 +152,7 @@ func (s *sums) legTo(i int) *Leg {
 		FlightLevel: s.Units[i-1] == LevelFlightLevel,
 		// One altitude picked for all legs has no change on the way.
 		LevelAtEnd: s.Way[i].LevelAtEnd && s.Pick.LevelFt == 0,
+		HeightFt:   s.Heights[i-1],
 		LeastFt:    nil,
 		Minutes:    nil,
 		Wind:       nil,

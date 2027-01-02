@@ -248,7 +248,7 @@ export function levelsOf(choice) {
   if (choice.path.length === 0) {
     choice.points.forEach((point, i) => {
       if (i > 0) {
-        add(choice.levels[i - 1], choice.points[i - 1].nm, point.nm);
+        add(choice.heights[i - 1], choice.points[i - 1].nm, point.nm);
       }
     });
   }

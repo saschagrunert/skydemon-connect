@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"runtime/debug"
 
+	"github.com/saschagrunert/skydemon-connect/internal/peaks"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 	"github.com/saschagrunert/skydemon-connect/internal/terrain"
 )
@@ -35,6 +36,8 @@ type Planner struct {
 	ground terrain.Ground
 	// sky is what was read of the airspace, by the corners of its tiles.
 	sky map[terrain.Corner]*skyTile
+	// peaks are the mountains and passes read, likewise.
+	peaks map[terrain.Corner][]peaks.Peak
 	// flights and trips are what files, kept and places make, see regroup.
 	flights []*flight
 	trips   []journey
@@ -64,6 +67,7 @@ func New(version string) *Planner {
 		reports:   map[reportKey]*report{},
 		ground:    terrain.Ground{},
 		sky:       map[terrain.Corner]*skyTile{},
+		peaks:     map[terrain.Corner][]peaks.Peak{},
 		flights:   nil,
 		trips:     nil,
 		calls:     calls(),
@@ -121,6 +125,8 @@ func calls() map[string]handler {
 		"ground":          plain((*Planner).groundOf),
 		"airspace":        reads((*Planner).readAirspace),
 		"spaces":          plain((*Planner).spacesOf),
+		"peaks":           reads((*Planner).readPeaks),
+		"peakNames":       plain((*Planner).peakNames),
 		"map":             plain((*Planner).mapOf),
 		"drawnAir":        plain((*Planner).drawnAir),
 		"notamWay":        plain((*Planner).notamWay),

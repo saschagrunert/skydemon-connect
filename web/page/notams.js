@@ -816,7 +816,7 @@ function areasGroup(app, flight, plan, picks, air, { restricted }) {
   }
   const areas = areasToTell(
     areasOnWayOf(app, flight, plan, picks, air).areas,
-    plan.flown.levels,
+    plan.flown.heights,
   );
   if (areas.length === 0) {
     return null;
