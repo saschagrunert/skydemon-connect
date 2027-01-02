@@ -18,11 +18,6 @@ const (
 	plannerNoBrowser = "Couldn't open the planner in the browser. It is at " + webplan.PageURL
 )
 
-// maxPlannerLink is the longest address handed to the planner, far beyond a
-// trip's few thousand characters: a browser takes an answer's headers of some
-// 256 KB at most.
-const maxPlannerLink = 128 << 10
-
 // plannerForTray is openPlanner for the tray, in the background, nil when off,
 // with -no-route.
 func (link *serverLink) plannerForTray(off bool) func(func(string, bool)) {
@@ -50,7 +45,7 @@ func (link *serverLink) openPlanner() (string, bool) {
 		return noPlannerText + prose.FullStop(err), true
 	}
 
-	if len(address) > maxPlannerLink {
+	if len(address) > webplan.MaxLink {
 		link.log.Printf("route: %q not opened in the planner: an address of %d characters",
 			title, len(address))
 

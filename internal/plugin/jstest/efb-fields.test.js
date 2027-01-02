@@ -2128,6 +2128,9 @@ test("fields: the ILS a NAV radio is on shows as the aircraft arrives, with its 
         .replace(/[|\s]*\|[|\s]*/g, "|"),
       "|ILS 26|EDFE|110.30 IFSW|Course|258°M|Glidepath|3.0°|At 120 kt|640 ft/min|",
     );
+    // The same as the aircraft flies on, so that the page isn't made anew.
+    t.values["PLANE LONGITUDE"] = 8.76;
+    assert.deepEqual(plain(t.looks.ils()), plain(shown));
     t.values["SIM ON GROUND"] = 1;
     assert.equal(t.looks.ils(), null);
   }

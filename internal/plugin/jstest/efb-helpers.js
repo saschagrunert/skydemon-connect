@@ -77,6 +77,7 @@ function app(values, globals, token) {
       "weatherAlert",
       "metarBlows",
       "metarWarnings",
+      "flightLevelFlown",
       "overCross",
       "skyOf",
       "stationMetar",

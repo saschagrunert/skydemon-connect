@@ -553,7 +553,7 @@ How it follows the flight:
 14. The sun at the landing is of the ETA, by the sim's UTC and date, at the
     destination or, diverting, the alternate: its upper limb at the sea's
     horizon, good to two minutes. Night is the sun 6° below it. Amber is for a
-    VFR route alone, not where it was night at the start as the flight began.
+    VFR route alone, not where it was night at the start at the takeoff.
 15. The cruise beside the plan is the one held for 3 minutes, its airspeed and
     flow as now, beside the profile's at that altitude: in amber from 10 %
     more flow on, until below 8 %.
@@ -567,7 +567,8 @@ What the weather warns of, in amber:
     or the alternate of where you land.
 17. The altimeter is told in flight within 30 NM there, where the first one,
     as MSFS has it, is 2 hPa or more off that METAR's QNH, in the field's unit;
-    one at 1013.25 hPa only from 5,000 ft above the field down.
+    one at 1013.25 hPa only from 5,000 ft above the field down, and on a leg
+    planned at a flight level only more than 250 ft below that.
 18. A ceiling below 1,500 ft or a visibility below 5 km is told in flight on a
     VFR route, of the destination, diverting the alternate. The ceiling is the
     lowest broken or overcast layer, or the vertical visibility, above the
@@ -1114,6 +1115,7 @@ The legs, alternates nearby and links:
     destination, up to 30 hours ahead. It counts in no figure.
 37. A link holds the flight's files with their waypoints' names, and the
     aircraft where that is open or kept, without its checklists, and no forecast.
+    One from the tray has the checklists, unless they make it too long.
     Of a trip too long for one link, over 8,192 characters, only the flight
     shown is sent, and the page says so.
 38. **Rain** is there from 2 hours before the flight leaves until half an

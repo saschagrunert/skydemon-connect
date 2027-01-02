@@ -7,7 +7,6 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
-	"github.com/saschagrunert/skydemon-connect/internal/userwaypoints"
 	"github.com/saschagrunert/skydemon-connect/internal/webplan"
 )
 
@@ -17,7 +16,7 @@ import (
 // there is none, as for OpenVATSIMRoute. The flight is all in the address,
 // behind its #, which a browser sends no server.
 func (s *Server) PlannerLink() (string, string, error) {
-	newest, path, err := s.newestWithPath()
+	newest, routes, path, err := s.newestFileRoutes()
 	if err != nil {
 		return "", "", err
 	}
@@ -31,7 +30,7 @@ func (s *Server) PlannerLink() (string, string, error) {
 	}
 
 	link, err := webplan.LinkTo(webplan.File{Name: filepath.Base(path), Data: data},
-		s.aircraftFileOf(&r.plan), r.RouteNumber, ownWaypoints(r.Points))
+		s.aircraftFileOf(&r.plan), r.RouteNumber, pointNames(s.fileRoutes(r, routes)))
 	if err != nil {
 		return "", "", fmt.Errorf("%s: %w", r.Title(), err)
 	}
@@ -39,9 +38,9 @@ func (s *Server) PlannerLink() (string, string, error) {
 	return link, r.Title(), nil
 }
 
-// newestWithPath is formRoute's route handed out, without the names kept, and
-// its file's path.
-func (s *Server) newestWithPath() (*loaded, string, error) {
+// newestFileRoutes is formRoute's route handed out, without the names kept, and
+// the routes and the path of its file.
+func (s *Server) newestFileRoutes() (*loaded, []*loaded, string, error) {
 	s.look()
 
 	s.mu.Lock()
@@ -49,7 +48,7 @@ func (s *Server) newestWithPath() (*loaded, string, error) {
 
 	r, err := s.newestLocked(0, "")
 
-	return r, s.src.read.path, err
+	return r, s.src.routes, s.src.read.path, err
 }
 
 // aircraftFileOf is SkyDemon's file of the aircraft that plan only names, nil
@@ -68,14 +67,32 @@ func (s *Server) aircraftFileOf(plan *flightplan.Route) *webplan.File {
 	return &webplan.File{Name: plan.AircraftFile, Data: data}
 }
 
-// ownWaypoints are the pilot's user waypoints among points, by their names:
-// the planner can't know these, and names the others itself.
-func ownWaypoints(points []route.Point) []userwaypoints.Waypoint {
-	var out []userwaypoints.Waypoint
+// pointNames are the names of the points of routes that the planner can't tell
+// by itself: the pilot's user waypoints, and the points that go by the code of a
+// fix or a radio aid, as it has the fixes of Germany alone, and looks for no
+// radio aid at a point SkyDemon has as Unknown, as the app's import writes them.
+// What SkyDemon has as a radio aid it names: told by a name, that would go by it
+// to SimBrief too, which doesn't know each, see codeOf there.
+func pointNames(routes []*route.Route) []webplan.NamedPoint {
+	var out []webplan.NamedPoint
 
-	for _, p := range points {
-		if p.NameFrom == route.FromSkyDemon {
-			out = append(out, userwaypoints.Waypoint{Lat: p.Lat, Lon: p.Lon, Name: p.Name})
+	for _, r := range routes {
+		for i := range r.Points {
+			p := &r.Points[i]
+			one := webplan.NamedPoint{Lat: p.Lat, Lon: p.Lon}
+
+			switch {
+			case p.NameFrom == route.FromSkyDemon:
+				one.Name, one.Kind, one.From = p.Name, webplan.PointUserWaypoint, webplan.NameOwn
+			case p.Aerodrome, p.Is(route.TypeRadioAid), p.Code == "", p.Code != p.Ident:
+				// The last is e.g. a reporting point, by its name, beside a fix.
+				continue
+			default:
+				// As a SimBrief plan names its points.
+				one.Ident, one.Kind, one.From = p.Code, webplan.PointWaypoint, webplan.NameSimBrief
+			}
+
+			out = append(out, one)
 		}
 	}
 

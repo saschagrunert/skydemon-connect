@@ -130,8 +130,8 @@ function watching(values) {
     trip: { does },
     alternate: to ? { fuel: null, low: "", to } : null,
   });
-  const look = (ete, to, does, flight = 1) =>
-    watch.look(d, live(ete, to, does), values["E:ZULU TIME"], flight);
+  const look = (ete, to, does, flight = 1, took = null) =>
+    watch.look(d, live(ete, to, does), values["E:ZULU TIME"], flight, took);
   return { look, watch, d, live };
 }
 
@@ -152,8 +152,8 @@ test("SunWatch: the sun where and when the aircraft lands, by the sim's clock an
   assert.equal(look(60, { ete: null }), null);
   assert.equal(look(60, null, "landed"), null);
   const other = Object.assign({}, d, { route: { id: "other", points: [] } });
-  assert.equal(watch.look(other, live(60), 0, 1), null);
-  assert.equal(watch.look(null, live(60), 0, 1), null);
+  assert.equal(watch.look(other, live(60), 0, 1, null), null);
+  assert.equal(watch.look(null, live(60), 0, 1, null), null);
   // The time is the page's, the day the one told, also of a clock that is a
   // little or some hours off, e.g. local.
   for (const off of [-50, 3600, -5 * 3600]) {
@@ -185,6 +185,49 @@ test("SunWatch: a landing at night is late for a flight begun before it alone", 
   // The next flight begins at night.
   sun = look(40 * 60, null, "level", 2);
   assert.deepEqual([sun.night, sun.late], [true, false]);
+});
+
+test("SunWatch: late goes by the takeoff, anew for each flight of a session", () => {
+  const values = {};
+  const { look } = watching(values);
+  const at = (time) => {
+    values["E:ZULU TIME"] = ofDay(utc(time));
+    values["E:ABSOLUTE TIME"] = simSeconds(utc(time));
+    return ofDay(utc(time));
+  };
+  const late = (...args) => {
+    const sun = look(...args);
+    assert.ok(sun.night, "at night");
+    return sun.late;
+  };
+  // At the start of the route, the sun sets at 15:28Z and rises at 07:33Z.
+  // Engines running in the dark, and a takeoff in it.
+  at("2023-12-21 05:00");
+  assert.equal(late(60, null, "starts"), false);
+  const first = at("2023-12-21 05:10");
+  assert.equal(late(60, null, "climbs", 1, first), false);
+  at("2023-12-21 06:00");
+  assert.equal(look(60, null, "landed", 1, first), null);
+  // The next one of the same flight of MSFS's, by day, seen on the ground or
+  // not before the takeoff, as after a landing with the engines running.
+  at("2023-12-21 15:20");
+  assert.equal(late(3 * 3600, null, "starts"), true);
+  const second = at("2023-12-21 15:30");
+  assert.equal(late(3 * 3600, null, "climbs", 1, second), true);
+  at("2023-12-21 18:00");
+  assert.equal(late(1800, null, "level", 1, second), true);
+  // A touch and go at night is no takeoff of another flight.
+  assert.equal(look(60, null, "landed", 1, second), null);
+  assert.equal(late(60, null, "level", 1, second), true);
+  assert.equal(look(60, null, "landed", 1, second), null);
+  const third = at("2023-12-21 18:10");
+  assert.equal(late(60, null, "climbs", 1, third), false);
+  // An app opened in the air after dark, told of a takeoff by day, also once
+  // it is past midnight.
+  assert.equal(late(60, null, "level", 2, second), true);
+  at("2023-12-22 00:30");
+  assert.equal(late(60, null, "level", 3, second), true);
+  assert.equal(late(60, null, "level", 4, third), false);
 });
 
 test("SunWatch: nothing without a date of the sim's", () => {

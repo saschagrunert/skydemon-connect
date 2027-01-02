@@ -109,7 +109,8 @@ const airport = (id, more) => ({
  * What metarWarnings tells in flight, 30 NM or less from the end of a VFR route
  * to EDFE, with the alternate EDFZ, whose METARs are text and other, the
  * altimeter at 1018 hPa: more changes values, the SimVars, field, the
- * destination's, metar, its FieldMetar, route and near, the fields near.
+ * destination's, metar, its FieldMetar, route, near, the fields near, and
+ * levelFt, the flight level to fly.
  */
 function warned(text, { other = "", ...more } = {}) {
   const scope = app(
@@ -151,9 +152,9 @@ function warned(text, { other = "", ...more } = {}) {
       ...more.route,
     },
   };
-  return plain(scope.metarWarnings(looks, d, { at, ident: "EDFE" })).map(
-    (w) => [spaced(w.text), spaced(w.more)],
-  );
+  return plain(
+    scope.metarWarnings(looks, d, { at, ident: "EDFE" }, more.levelFt || 0),
+  ).map((w) => [spaced(w.text), spaced(w.more)]);
 }
 
 const FINE = "24010KT 9999 SCT045 14/05 ";
@@ -194,12 +195,60 @@ test("metarWarnings: the altimeter 2 hPa or more off the QNH near the field, in 
   assert.deepEqual(says("Q1021", std(5000)), [
     "Altimeter 1013 · EDFE 1021: reads 210 ft low",
   ]);
+  // Nor at the flight level its leg is planned at, until it is left.
+  const level = (standard, hpa = 1013.25) => ({
+    levelFt: 6500,
+    values: {
+      "KOHLSMAN SETTING MB:1": hpa,
+      "PLANE ALTITUDE": 5000,
+      "PRESSURE ALTITUDE": standard,
+    },
+  });
+  assert.deepEqual(says("Q1021", level(6500)), []);
+  assert.deepEqual(says("Q1021", level(6250)), []);
+  assert.deepEqual(says("Q1021", level(8000)), []);
+  for (const [told, standard, hpa] of [
+    ["1013 · EDFE 1021: reads 210 ft low", 6240],
+    ["1013 · EDFE 1021: reads 210 ft low", 0],
+    ["1015 · EDFE 1021: reads 160 ft low", 6500, 1015],
+  ]) {
+    assert.deepEqual(says("Q1021", level(standard, hpa)), [
+      "Altimeter " + told,
+    ]);
+  }
   // In inHg where the field has it so.
   const field = { icao: "A      KJFK ", icaoStruct: { id: "KJFK" } };
   assert.deepEqual(says("A3018", { field }), [
     "Altimeter 30.06 · EDFE 30.18: reads 110 ft low",
   ]);
   assert.deepEqual(says("A3010", { field }), []);
+});
+
+test("flightLevelFlown: the level of the leg flown, the last one's without, and of the way to the alternate, none for an altitude", () => {
+  const { flightLevelFlown } = app();
+  const d = {
+    route: {
+      id: "r",
+      points: [
+        { lat: 50, lon: 7, levelFt: 0 },
+        { lat: 50, lon: 8, levelFt: 6500, flightLevel: true },
+        { lat: 50, lon: 9, levelFt: 0 },
+        { lat: 50, lon: 10, levelFt: 3000, flightLevel: false },
+      ],
+      alternate: { lat: 50, lon: 11, levelFt: 8500, flightLevel: true },
+    },
+  };
+  const on = (legIndex, more) =>
+    flightLevelFlown(d, { routeId: "r", legIndex, ...more });
+  assert.deepEqual(
+    [1, 2, 3].map((leg) => on(leg)),
+    [6500, 6500, 0],
+  );
+  assert.equal(on(3, { alternate: { to: {} } }), 8500);
+  assert.equal(on(3, { alternate: {} }), 0);
+  assert.equal(on(null), 0);
+  assert.equal(on(1, { routeId: "other" }), 0);
+  assert.equal(flightLevelFlown(null, { routeId: "r", legIndex: 1 }), 0);
 });
 
 test("metarWarnings: a METAR below 1,500 ft or 5 km in a VFR flight, at any distance, with how the alternate is", () => {

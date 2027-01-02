@@ -18934,13 +18934,13 @@
   }
 
   /**
-   * The ILS of side, see ilsSides, at airport, as the page shows it: as an
-   * approach of which nothing else is known, with the rate it takes now.
+   * The ILS of side, see ilsSides, at the airport fac, as the page shows it: as
+   * an approach of which nothing else is known, with the rate it takes now.
    * @param {ReturnType<typeof ilsSides>[0]} side
-   * @param {string} airport
+   * @param {FieldPlace["fac"]} fac
    * @returns {ApproachShown}
    */
-  function ilsShown({ name, ils, freq }, airport) {
+  function ilsShown({ name, ils, freq }, fac) {
     const [deg, course] = [ils.glideslopeAngle, ils.localizerCourse];
     const path = !!ils.hasGlideslope && deg >= ILS_DEG[0] && deg < ILS_DEG[1];
     const kind = path ? "ILS" : "LOC";
@@ -18950,7 +18950,7 @@
     return {
       needs: "n",
       phase: "",
-      at: planePosition(),
+      at: { lat: fac.lat, lon: fac.lon },
       kind,
       freq,
       ident: /^[A-Z0-9]{1,8}$/.test(called) ? called : "",
@@ -18962,7 +18962,7 @@
       climbFt: 0,
       points: [],
       hold: null,
-      airport,
+      airport: ident(fac),
       runway: name,
       name: kind + " " + name,
       minimum: null,
@@ -28150,25 +28150,38 @@
    */
   class SunWatch {
     constructor() {
-      // noted is the flight the log was told of last, and dark whether that
-      // began at night, where a landing at night is no surprise.
-      this.noted = -1;
+      // flight is the app's flight looked at last, takeoff its takeoff then,
+      // and landed whether it landed since: the next one begins with another
+      // takeoff, or waits for one, see look. noted is whether the log was told
+      // of it, and dark whether it took off at night, where a landing at night
+      // is no surprise.
+      this.flight = -1;
+      /** @type {number | null} */
+      this.takeoff = null;
+      this.landed = false;
+      this.noted = false;
       this.dark = false;
     }
 
     /**
      * The sun at the end of d, by live, or at its alternate on a diversion, in
-     * the app's flight of number flight, zulu the sim's UTC: null where the time
-     * there or the date isn't known, after the landing, and by day.
+     * the app's flight of number flight, which took off at takeoff, null before
+     * and where not known, zulu the sim's UTC: null where the time there or the
+     * date isn't known, after the landing, and by day.
      * @param {RouteDetails | null} d
      * @param {Live} live
      * @param {number} zulu
      * @param {number} flight
+     * @param {number | null} takeoff
      * @returns {SunThen | null}
      */
-    look(d, live, zulu, flight) {
+    look(d, live, zulu, flight, takeoff) {
       const { trip } = live;
-      if (!d || !logsLive(live, d.route) || !trip || trip.does === "landed") {
+      if (trip && trip.does === "landed") {
+        this.landed = true;
+        return null;
+      }
+      if (!d || !logsLive(live, d.route) || !trip) {
         return null;
       }
       const { points } = d.route;
@@ -28182,9 +28195,22 @@
       const now = simClock(zulu);
       const lands = now === null ? NaN : now + there.ete * 1000;
       const sun = now === null ? null : sunThen(place, lands);
-      if (this.noted !== flight) {
-        this.noted = flight;
-        this.dark = now !== null && !isSunAbove(SUN_DEEP, points[0], now);
+      const starts = trip.does === "starts";
+      const other = takeoff !== this.takeoff;
+      const next = flight !== this.flight || (this.landed && (starts || other));
+      if (next || starts || other) {
+        const ago = takeoff === null ? 0 : secondsBetween(takeoff, zulu);
+        this.dark =
+          now !== null && !isSunAbove(SUN_DEEP, points[0], now - ago * 1000);
+        this.takeoff = takeoff;
+      }
+      if (next) {
+        this.flight = flight;
+        this.landed = false;
+        this.noted = false;
+      }
+      if (!this.noted) {
+        this.noted = true;
         const says = sun ? sunParts(sun).join(", ") : "by day";
         const text =
           now === null
@@ -30918,7 +30944,7 @@
               degreesApart(a.course, track) - degreesApart(b.course, track),
           );
         if (p && on) {
-          return ilsShown(on, ident(p.fac));
+          return ilsShown(on, p.fac);
         }
       }
       const [first] = all;
@@ -30927,7 +30953,7 @@
           ? first.sides.find((s) => s.name === first.shown)
           : null;
       return first && first.p && planned
-        ? ilsShown(planned, ident(first.p.fac))
+        ? ilsShown(planned, first.p.fac)
         : null;
     }
 
@@ -31852,7 +31878,8 @@
   // as the planner has it.
   const SKY_NEAR_M = 15 * METERS_PER_NM;
   // An altimeter this far off the QNH, in hPa, is told, but not one on STD
-  // from this high above the field on, where a flight level may be flown.
+  // from this high above the field on, where a flight level may be flown, nor
+  // at the one the leg is planned at, see flightLevelFlown.
   const ALTIMETER_OFF_HPA = 2;
   const ALTIMETER_STD_FT = 5000;
   const METERS_PER_SM = 1609.344;
@@ -32069,11 +32096,13 @@
    * What the page says where the first altimeter is ALTIMETER_OFF_HPA or more
    * off metar's QNH, that of p, a field on the way in, in its unit: e.g.
    * "Altimeter 1015 · EDFE 1021: reads 160 ft low". "" where it isn't, either
-   * isn't known, or the altimeter is on STD still high above p.
+   * isn't known, or the altimeter is on STD still high above p, or not below
+   * levelFt, the flight level to fly, 0 for none.
    * @param {FieldPlace} p
    * @param {FieldMetar} metar
+   * @param {number} levelFt
    */
-  function altimeterText(p, metar) {
+  function altimeterText(p, metar, levelFt) {
     const set = altimeterHpa(1);
     const inHg = inHgAt(ident(p.fac), p.fac, p.fac);
     const shown = inHg ? metar.inHg : metar.qnh === null ? "" : metar.qnh;
@@ -32083,9 +32112,13 @@
     }
     const up =
       SimVar.GetSimVarValue("PLANE ALTITUDE", "feet") - elevationFt(p.fac);
+    const standard = SimVar.GetSimVarValue("PRESSURE ALTITUDE", "feet");
+    const high =
+      up > ALTIMETER_STD_FT ||
+      (levelFt > 0 && standard >= levelFt - LEVEL_APART_FT);
     if (
       Math.abs(set - qnh) < ALTIMETER_OFF_HPA - QNH_TOLERANCE_HPA ||
-      (Math.abs(set - STD_HPA) <= QNH_TOLERANCE_HPA && up > ALTIMETER_STD_FT)
+      (Math.abs(set - STD_HPA) <= QNH_TOLERANCE_HPA && high)
     ) {
       return "";
     }
@@ -32106,16 +32139,37 @@
   }
 
   /**
+   * The flight level, in ft, that the leg flown of d by live, or on a diversion
+   * the way to the alternate, is planned at, 0 for none: a leg without an
+   * altitude has that of the leg before.
+   * @param {RouteDetails | null} d
+   * @param {Live} live
+   */
+  function flightLevelFlown(d, live) {
+    if (!d || !logsLive(live, d.route)) {
+      return 0;
+    }
+    const diverts = !!live.alternate && !!live.alternate.to;
+    const points = diverts
+      ? [alternatePoint(d.route)]
+      : d.route.points.slice(1, Number(live.legIndex) + 1).reverse();
+    const p = points.find((to) => !!to && to.levelFt > 0);
+    return p && p.flightLevel ? p.levelFt : 0;
+  }
+
+  /**
    * What metar, the page's, see FieldLooks.metar, warns of in flight, of looks
    * and its route's details d, the most urgent first: near its field, that the
-   * altimeter isn't at its QNH, and, VFR, a ceiling or a visibility below what
-   * that needs, with how the alternate is.
+   * altimeter isn't at its QNH, unless at the flight level levelFt, see
+   * altimeterText, and, VFR, a ceiling or a visibility below what that needs,
+   * with how the alternate is.
    * @param {FieldLooks} looks
    * @param {RouteDetails | null} d
    * @param {NearestMETAR | null} metar
+   * @param {number} levelFt
    * @returns {MetarWarning[]}
    */
-  function metarWarnings(looks, d, metar) {
+  function metarWarnings(looks, d, metar, levelFt) {
     const at = Number(metar && metar.at);
     const p = looks.places[at];
     const of = at > 0 && p && !onGround() ? looks.metarOf(p) : null;
@@ -32124,7 +32178,9 @@
     }
     /** @type {MetarWarning[]} */
     const out = [];
-    const altimeter = looks.near().includes(at) ? altimeterText(p, of) : "";
+    const altimeter = looks.near().includes(at)
+      ? altimeterText(p, of, levelFt)
+      : "";
     if (altimeter) {
       out.push({ text: altimeter, more: altimeter });
     }
@@ -34176,7 +34232,12 @@
             t.live.metar = metar;
             favourRunway(t.live, this.fieldLooks.favourable(metar));
             if (metar) {
-              metar.warns = metarWarnings(this.fieldLooks, d, metar);
+              metar.warns = metarWarnings(
+                this.fieldLooks,
+                d,
+                metar,
+                flightLevelFlown(t.log || d, t.live),
+              );
             }
             t.live.fis = this.watch.fis.here(
               planePosition(),
@@ -34195,6 +34256,7 @@
               t.live,
               SimVar.GetSimVarValue("E:ZULU TIME", "seconds"),
               this.flight,
+              t.times.takeoff,
             );
           }
           this.log.set(t.log);

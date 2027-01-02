@@ -8,7 +8,8 @@
   // as the planner has it.
   const SKY_NEAR_M = 15 * METERS_PER_NM;
   // An altimeter this far off the QNH, in hPa, is told, but not one on STD
-  // from this high above the field on, where a flight level may be flown.
+  // from this high above the field on, where a flight level may be flown, nor
+  // at the one the leg is planned at, see flightLevelFlown.
   const ALTIMETER_OFF_HPA = 2;
   const ALTIMETER_STD_FT = 5000;
   const METERS_PER_SM = 1609.344;
@@ -225,11 +226,13 @@
    * What the page says where the first altimeter is ALTIMETER_OFF_HPA or more
    * off metar's QNH, that of p, a field on the way in, in its unit: e.g.
    * "Altimeter 1015 · EDFE 1021: reads 160 ft low". "" where it isn't, either
-   * isn't known, or the altimeter is on STD still high above p.
+   * isn't known, or the altimeter is on STD still high above p, or not below
+   * levelFt, the flight level to fly, 0 for none.
    * @param {FieldPlace} p
    * @param {FieldMetar} metar
+   * @param {number} levelFt
    */
-  function altimeterText(p, metar) {
+  function altimeterText(p, metar, levelFt) {
     const set = altimeterHpa(1);
     const inHg = inHgAt(ident(p.fac), p.fac, p.fac);
     const shown = inHg ? metar.inHg : metar.qnh === null ? "" : metar.qnh;
@@ -239,9 +242,13 @@
     }
     const up =
       SimVar.GetSimVarValue("PLANE ALTITUDE", "feet") - elevationFt(p.fac);
+    const standard = SimVar.GetSimVarValue("PRESSURE ALTITUDE", "feet");
+    const high =
+      up > ALTIMETER_STD_FT ||
+      (levelFt > 0 && standard >= levelFt - LEVEL_APART_FT);
     if (
       Math.abs(set - qnh) < ALTIMETER_OFF_HPA - QNH_TOLERANCE_HPA ||
-      (Math.abs(set - STD_HPA) <= QNH_TOLERANCE_HPA && up > ALTIMETER_STD_FT)
+      (Math.abs(set - STD_HPA) <= QNH_TOLERANCE_HPA && high)
     ) {
       return "";
     }
@@ -262,16 +269,37 @@
   }
 
   /**
+   * The flight level, in ft, that the leg flown of d by live, or on a diversion
+   * the way to the alternate, is planned at, 0 for none: a leg without an
+   * altitude has that of the leg before.
+   * @param {RouteDetails | null} d
+   * @param {Live} live
+   */
+  function flightLevelFlown(d, live) {
+    if (!d || !logsLive(live, d.route)) {
+      return 0;
+    }
+    const diverts = !!live.alternate && !!live.alternate.to;
+    const points = diverts
+      ? [alternatePoint(d.route)]
+      : d.route.points.slice(1, Number(live.legIndex) + 1).reverse();
+    const p = points.find((to) => !!to && to.levelFt > 0);
+    return p && p.flightLevel ? p.levelFt : 0;
+  }
+
+  /**
    * What metar, the page's, see FieldLooks.metar, warns of in flight, of looks
    * and its route's details d, the most urgent first: near its field, that the
-   * altimeter isn't at its QNH, and, VFR, a ceiling or a visibility below what
-   * that needs, with how the alternate is.
+   * altimeter isn't at its QNH, unless at the flight level levelFt, see
+   * altimeterText, and, VFR, a ceiling or a visibility below what that needs,
+   * with how the alternate is.
    * @param {FieldLooks} looks
    * @param {RouteDetails | null} d
    * @param {NearestMETAR | null} metar
+   * @param {number} levelFt
    * @returns {MetarWarning[]}
    */
-  function metarWarnings(looks, d, metar) {
+  function metarWarnings(looks, d, metar, levelFt) {
     const at = Number(metar && metar.at);
     const p = looks.places[at];
     const of = at > 0 && p && !onGround() ? looks.metarOf(p) : null;
@@ -280,7 +308,9 @@
     }
     /** @type {MetarWarning[]} */
     const out = [];
-    const altimeter = looks.near().includes(at) ? altimeterText(p, of) : "";
+    const altimeter = looks.near().includes(at)
+      ? altimeterText(p, of, levelFt)
+      : "";
     if (altimeter) {
       out.push({ text: altimeter, more: altimeter });
     }

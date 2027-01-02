@@ -5,12 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-
-	"github.com/saschagrunert/skydemon-connect/internal/userwaypoints"
 )
 
 // PageURL is where the planner's page is published.
 const PageURL = "https://saschagrunert.de/skydemon-connect/"
+
+// MaxLink is the longest address LinkTo makes with the aircraft's checklists,
+// and the longest to hand to a browser, far beyond a trip's few thousand
+// characters: it takes an answer's headers of some 256 KB at most.
+const MaxLink = 128 << 10
 
 // openFragment is what link.js reads the files of a link behind, see linkOf
 // there.
@@ -26,12 +29,18 @@ var errNotIn = errors.New("its route isn't in the file any more")
 
 // LinkTo is the address that opens the page with the route numbered number of
 // file, a .flightplan, and the other flights of its trip: what the page itself
-// makes of them as a link, see send. aircraft is the .aircraft file of a route
-// that only names its own, nil for none, and own are the pilot's user waypoints
-// on it, which no other page can name.
-func LinkTo(file File, aircraft *File, number int, own []userwaypoints.Waypoint) (string, error) {
+// makes of them as a link, see send, but with the aircraft's checklists while it
+// is no longer than MaxLink, so that an unchanged flight is the same file again
+// as it goes back into SkyDemon's folder. aircraft is the .aircraft file of a
+// route that only names its own, nil for none, and names are those of its points
+// that the page can't tell by itself.
+func LinkTo(file File, aircraft *File, number int, names []NamedPoint) (string, error) {
 	p := New("")
-	p.known.addOwn(own)
+
+	_, err := p.remember(Names{Names: names})
+	if err != nil {
+		return "", err
+	}
 
 	// First, so that the route has it as it opens. One that can't be read
 	// leaves the route with its name alone, as on the page.
@@ -39,7 +48,7 @@ func LinkTo(file File, aircraft *File, number int, own []userwaypoints.Waypoint)
 		_, _ = p.openData(aircraft.Name, aircraft.Data)
 	}
 
-	_, err := p.openData(file.Name, file.Data)
+	_, err = p.openData(file.Name, file.Data)
 	if err != nil {
 		return "", err
 	}
@@ -49,11 +58,22 @@ func LinkTo(file File, aircraft *File, number int, own []userwaypoints.Waypoint)
 		return "", about(file.Name, err)
 	}
 
-	_, data, err := p.send(arg)
+	link, err := p.addressOf(arg, asItIs)
+	if err == nil && len(link) > MaxLink {
+		link, err = p.addressOf(arg, withoutChecklists)
+	}
+
+	return link, err
+}
+
+// addressOf is the address that opens the page with what arg sends, of its files
+// what less leaves of them: of a trip whose flights may not open as that, see
+// together, the flight alone.
+func (p *Planner) addressOf(arg SendArg, less lessOf) (string, error) {
+	_, data, err := p.sendAs(arg, less)
 	if err != nil && arg.Trip != "" {
-		// Its flights may not open as that trip, see together.
 		arg.Trip = ""
-		_, data, err = p.send(arg)
+		_, data, err = p.sendAs(arg, less)
 	}
 
 	if err != nil {
