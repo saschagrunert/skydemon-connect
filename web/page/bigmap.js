@@ -29,6 +29,7 @@ import { notamsCredit, notamsOnMap, notamsRead } from "./notams.js";
 import { stationPart } from "./onway.js";
 import { nb } from "./parts.js";
 import { routeOf } from "./picks.js";
+import { RainBar, hasRain } from "./rain.js";
 import { canChange, openRoute } from "./routesheet.js";
 import { marksOn } from "./waymarks.js";
 
@@ -59,7 +60,14 @@ export class BigMap {
     this.flight = flight;
     this.plan = plan;
     this.closed = closed;
-    this.view = new MapView(() => this.#tellChart());
+    this.view = new MapView(
+      () => this.#tellChart(),
+      () => this.#drawRain(),
+    );
+    this.rain = new RainBar(
+      () => this.#drawSoon(),
+      () => this.#drawRain(),
+    );
     this.map = this.view.element;
     this.map.tabIndex = 0;
     this.map.setAttribute("role", "img");
@@ -80,6 +88,7 @@ export class BigMap {
       "div",
       { class: "map-tools" },
       ...this.hands.zooms.buttons,
+      this.rain.button,
       this.change,
     );
     this.note = h("p", { class: "chart-note", hidden: true });
@@ -102,6 +111,7 @@ export class BigMap {
         this.note,
         this.station,
       ),
+      this.rain.element,
       this.credit,
       this.whose,
     );
@@ -137,6 +147,8 @@ export class BigMap {
     this.#leaving.abort();
     cancelAnimationFrame(this.#frame);
     this.view.chart.hide();
+    this.rain.close();
+    this.view.rain.hide();
     this.closed();
   }
 
@@ -156,6 +168,8 @@ export class BigMap {
     this.#map = map;
     app.fetchTerrain(map.files);
     this.hands.hold(leastShare(map.world, width));
+    this.rain.offer(hasRain(app, flight, plan, map));
+    this.#drawRain();
     const picked = routeOf(flight, plan).id;
     const names = namesOf(app, flight, plan);
     element.setAttribute("aria-label", labelOf(flight, names.get(picked)));
@@ -190,6 +204,17 @@ export class BigMap {
       },
       () => this.#tellChart(),
     );
+  }
+
+  /** Shows the radar below its lines, where it is on. */
+  #drawRain() {
+    const { rain, view } = this;
+    if (rain.isOn && this.#map) {
+      const { world } = this.#map;
+      rain.tell(view.rain.show(world, this.hands.look, rain.times));
+    } else {
+      view.rain.hide();
+    }
   }
 
   /**
@@ -262,6 +287,7 @@ export class BigMap {
       "online",
       () => {
         this.view.chart.forgive();
+        this.view.rain.forgive();
         this.#drawSoon();
       },
       { signal: this.#leaving.signal },

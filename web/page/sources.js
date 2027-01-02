@@ -13,6 +13,7 @@ import { h } from "./dom.js";
 import { fold } from "./fold.js";
 import { addressOf } from "./load.js";
 import { away, classes, nb } from "./parts.js";
+import { rainCredit } from "./rain.js";
 import { hasReports, whoseReports } from "./reportwords.js";
 import { CC_BY, OPEN_METEO } from "./windsheet.js";
 import { creditWords } from "./windwords.js";
@@ -95,6 +96,7 @@ function rowsOf({ fields, points, onWay }, isWindy, notams) {
       whose: ["© ", away("https://aip.dfs.de/datasets/", "DFS"), byLicence()],
     },
     { what: "Chart", whose: chartOwners(), isPrinted: false },
+    { what: "Rain radar", whose: rainCredit(), isPrinted: false },
     {
       what: "Airfields, runways",
       whose: away("https://ourairports.com", "OurAirports"),

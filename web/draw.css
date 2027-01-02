@@ -567,14 +567,25 @@ path.fd-was {
 .fd-chart,
 .fd-chart div,
 .fd-chart img,
-.fd-chart canvas {
+.fd-chart canvas,
+.fd-rain,
+.fd-rain img {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
 }
-.fd-land {
+.fd-land,
+.fd-rain {
   transform-origin: 0 0;
+}
+/* The chart stays readable through it. */
+.fd-rain {
+  opacity: 0.6;
+  pointer-events: none;
+}
+.fd-rain img:not(.fd-seen) {
+  visibility: hidden;
 }
 .fd-chart {
   overflow: hidden;

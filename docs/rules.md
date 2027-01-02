@@ -1034,6 +1034,11 @@ The legs, alternates nearby and links:
     aircraft where that is open or kept, without its checklists, and no forecast.
     Of a trip too long for one link, over 8,192 characters, only the flight
     shown is sent, and the page says so.
+38. **Rain** is there from 2 hours before the flight leaves until half an
+    hour after it would land, where one of its points is between 46° and 55.9° north and 3.6° and 16.5°
+    east. It has the newest radar, 6 to 11 minutes old, those of the hour before
+    and the DWD's forecast for 2 hours, 5 minutes apart. What the radars don't
+    see is grey.
 
 ## When the cockpit is set up
 

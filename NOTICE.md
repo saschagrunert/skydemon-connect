@@ -167,6 +167,11 @@ Users' License, with the ground of © OpenStreetMap contributors, under the
 data of NASA. It isn't certified, and never a primary source for navigation.
 Neither the page nor the source contains any of it.
 
+On the large one it shows, at a tap, the rain radar of the
+[Deutscher Wetterdienst](https://www.dwd.de) (DWD), under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), see-through, else
+unchanged. Neither the page nor the source contains any of it.
+
 With a forecast it shows METARs and TAFs of the Aviation Weather Center of
 NOAA, which are in the public domain, as [metars.eu](https://metars.eu/)
 gives them. Neither the page nor the source contains any: those of the tests
@@ -180,4 +185,5 @@ contains any, and the page keeps none: those of the tests are made up.
 SkyDemonConnect is not affiliated with or endorsed by Microsoft, SkyDemon
 (Divelements Ltd), ForeFlight, Garmin, Working Title, TDS, Navigraph
 (SimBrief), VATSIM, openAIP, GeoNames, OurAirports, Open-Meteo, NOAA,
-metars.eu, EasyVFR, open flightmaps, OpenStreetMap or the Copernicus programme.
+DWD, metars.eu, EasyVFR, open flightmaps, OpenStreetMap or the Copernicus
+programme.
