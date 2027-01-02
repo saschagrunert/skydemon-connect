@@ -396,6 +396,7 @@
 /* One line, whatever it says, so that nothing below it moves. */
 .reporting {
   display: flex;
+  gap: 12px;
   align-items: center;
   height: 1.5em;
   margin-top: 6px;
@@ -405,8 +406,11 @@
 
 .reporting .link {
   margin: -13px 0;
-  color: var(--ink);
   font-size: inherit;
+}
+
+.reporting .link.goes {
+  color: var(--ink);
 }
 
 /* One airport on the way, in the sheet of all and on the large map. */

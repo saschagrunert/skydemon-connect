@@ -391,7 +391,8 @@ $(PLACES): $$(PLACES_SOURCES)
 
 # With the script of the same Go that starts it: another Go's may not fit.
 # cp -f, as Go's module cache, where it may be of, has it read-only. A
-# package that brings net/http with it would make it twice as large.
+# package that brings net/http with it would make it twice as large. It doesn't
+# hold the version, see cmd/web: the same Go gives the same file.
 .PHONY: web-wasm
 web-wasm: ## Build the Go part of the planner's page, build/planner.wasm
 	@$(call check_go_env,$(WASM_GO))
@@ -399,7 +400,7 @@ web-wasm: ## Build the Go part of the planner's page, build/planner.wasm
 		{ echo "ERROR: net/http is in the page's binary, see go list -deps of cmd/web" >&2; exit 1; }
 	@mkdir -p $(BUILD_DIR)
 	$(WASM_GO) build -trimpath -buildvcs=false \
-		-ldflags "$(filter-out -H windowsgui,$(LDFLAGS))" -o $(PLANNER_WASM) ./cmd/web
+		-ldflags "-s -w -buildid=" -o $(PLANNER_WASM) ./cmd/web
 	cp -f "$$($(GO) env GOROOT)/lib/wasm/wasm_exec.js" $(WASM_EXEC)
 
 .PHONY: web-openaip

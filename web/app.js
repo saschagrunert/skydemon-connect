@@ -6,12 +6,12 @@
  * files and the sums, see page/session.js.
  */
 
-/** @import { Air, Listing } from "./planner.d.ts" */
+/** @import { Listing } from "./planner.d.ts" */
 /** @import { App, FilesOpened, FlightState, LastFlight, Notice, Opening, PageName, State, View } from "./page/types.d.ts" */
 
 import { checkAir, tellLack } from "./page/air.js";
 import { aircraftView } from "./page/aircraft.js";
-import { addByItself } from "./page/byitself.js";
+import { addByItself, agesIn } from "./page/byitself.js";
 import { carryOver, flightBefore, isGone } from "./page/carry.js";
 import {
   afterPaint,
@@ -49,16 +49,16 @@ import {
   openLinked,
   tapLast,
 } from "./page/linked.js";
+import { soundFlights, soundLooks } from "./page/keptstate.js";
 import { LoadError, notLoaded } from "./page/load.js";
 import { drawn, styled } from "./page/pace.js";
 import { takeRoute } from "./page/paste.js";
 import { isBrief, nb, noticeBox } from "./page/parts.js";
-import { flightOf, pickFor, soundPicks } from "./page/picks.js";
+import { flightOf, pickFor } from "./page/picks.js";
 import { planView } from "./page/plan.js";
 import { pickPower } from "./page/powers.js";
 import { Session } from "./page/session.js";
 import { hasLooked } from "./page/since.js";
-import { isLooked } from "./page/sincewords.js";
 import { importLatest, isImporting } from "./page/simbrief.js";
 import { isOpeningExample, startView } from "./page/start.js";
 import {
@@ -319,7 +319,8 @@ const app = {
     });
   },
 
-  takeFlights,
+  takeFlights: (flights) =>
+    void Object.assign(state.flights, soundFlights(flights)),
 
   pick(question, id) {
     if (question === "power") {
@@ -434,6 +435,7 @@ function settle() {
   }
   checkAir(app);
   tellLack(app, addByItself(app), () => addWind(app));
+  waitForAge();
 }
 
 /**
@@ -968,52 +970,10 @@ function takeState(kept) {
     /** @type {Partial<State>} */ (kept);
   state.flight = typeof flight === "string" ? flight : "";
   state.aircraft = typeof aircraft === "string" ? aircraft : "";
-  state.looks = looks ?? {};
+  state.looks = soundLooks(looks);
   state.example = example === true;
-  takeFlights(flights);
+  state.flights = soundFlights(flights);
 }
-
-/**
- * Takes what the pilot did with flights, as it was kept.
- *
- * @param {Record<string, FlightState>} [flights]
- */
-function takeFlights(flights) {
-  for (const [id, did] of Object.entries(flights ?? {})) {
-    if (typeof did !== "object" || did === null) {
-      continue;
-    }
-    /** @type {FlightState} */
-    const { question, picks, power, fields, air, departure, isStill } = did;
-    const { simbrief, skydemon, looked, since } = did;
-    if (typeof picks === "object" && picks !== null) {
-      state.flights[id] = {
-        question: question ?? null,
-        picks: soundPicks(picks),
-        power: power ?? null,
-        fields: fields ?? {},
-        air: isAir(air) ? air : null,
-        departure: typeof departure === "number" ? departure : null,
-        isStill: isStill === true,
-        simbrief: simbrief ?? null,
-        skydemon: skydemon ?? null,
-        looked: isLooked(looked) ? looked : null,
-        since: isLooked(since) ? since : null,
-      };
-    }
-  }
-}
-
-/**
- * @param {unknown} air
- * @returns {air is Air}
- */
-const isAir = (air) =>
-  typeof air === "object" &&
-  air !== null &&
-  "winds" in air &&
-  "departure" in air &&
-  typeof air.departure === "number";
 
 const OPENING = "Opening your files";
 
@@ -1118,7 +1078,10 @@ const notStarted = () =>
  * @returns {never}
  */
 function tellNotStarted(error) {
-  state.notice = notStarted();
+  // Anything else is a mistake of ours, see tellMistake.
+  if (error instanceof LoadError) {
+    state.notice = notStarted();
+  }
   throw error;
 }
 
@@ -1158,6 +1121,18 @@ function showAge() {
     app.draw();
   }
   void recallLast(app);
+}
+
+/** What has showAge called as the page stays in front. */
+let ageing = 0;
+
+/** Has the page say how old all is once that changes, without a tap. */
+function waitForAge() {
+  clearTimeout(ageing);
+  const ms = agesIn(app);
+  if (ms !== null) {
+    ageing = setTimeout(() => unpressed(showAge), ms);
+  }
 }
 
 /** The page's worker, see sw.js. */

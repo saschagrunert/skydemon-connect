@@ -1,9 +1,9 @@
 /**
  * Adds the forecast to the flight shown by itself, where the pilot has that
  * so, see always.js: one that has none, or only for a part of its trip, and
- * one whose forecast is old as the page is looked at again. For the same
- * flights at the same time it asks once in 6 hours at most, whatever came of
- * it, never while nobody looks, and never for the example, nor for a flight
+ * one whose forecast is old as the page is looked at, still or again. For the
+ * same flights at the same time it asks once in 6 hours at most, whatever came
+ * of it, never while nobody looks, and never for the example, nor for a flight
  * the pilot put back to still air.
  */
 
@@ -41,6 +41,34 @@ const PICKED = 1000;
  * long as a small aircraft's fuel lasts.
  */
 const FLOWN = 6 * 60 * 60_000;
+
+const HOUR = 60 * 60_000;
+
+/** At least as long the page stands between two looks at the clock, ms. */
+const LEAST = 1000;
+
+/**
+ * How long until the flight shown has an older forecast to tell of, or leaves,
+ * or is over, ms: null where the clock alone changes nothing.
+ *
+ * @param {App} app
+ */
+export function agesIn(app) {
+  const { page, flight } = app.state;
+  const air = page === "plan" ? app.state.flights[flight]?.air : null;
+  const winds = air && app.winds(air.winds);
+  if (!winds) {
+    return null;
+  }
+  const now = Date.now();
+  // Old it says so by the hour, see shortAge.
+  const hours = Math.floor((now - winds.got) / HOUR) + 1;
+  const older = winds.got + Math.max(OLD, hours * HOUR);
+  const next = [older, air.departure, air.departure + FLOWN].filter(
+    (at) => at > now,
+  );
+  return Math.max(LEAST, Math.min(...next) - now);
+}
 
 /** When it was asked for flights last, by signatureOf. */
 const tried = /** @type {Map<string, { at: number }>} */ (new Map());

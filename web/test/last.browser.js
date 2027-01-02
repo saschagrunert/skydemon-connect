@@ -1286,6 +1286,37 @@ browserTest(
 );
 
 browserTest(
+  "a mistake of the page's as one is opened is said as such",
+  { ...PC, wrong: /Oh no/ },
+  async ({ page, url }) => {
+    await fly(page, url, THERE);
+    await keeps(page, 1);
+    await comeBack(page, url);
+    await flight(page, "EDKB-EDFE").waitFor();
+    await page.evaluate(() => {
+      const { performance } = globalThis;
+      const { now } = performance;
+      // Asked for as files are opened, see pace.js, but by Go's part, too,
+      // which may just be starting.
+      performance.now = () => {
+        if (!new Error().stack.includes("/pace.js")) {
+          return now.call(performance);
+        }
+        performance.now = now;
+        throw new TypeError("Oh no");
+      };
+    });
+    await flight(page, "EDKB-EDFE").click();
+    await notice(page)
+      .getByText("Something on this page went wrong (TypeError: Oh no).")
+      .waitFor();
+    assert.equal(await page.locator(".busy").count(), 0);
+    await flight(page, "EDKB-EDFE").click();
+    await facts(page).waitFor();
+  },
+);
+
+browserTest(
   "a browser that never answers doesn't hold up the page",
   PC,
   async ({ page, url }) => {

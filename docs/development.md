@@ -577,10 +577,12 @@ a browser, where the page itself asks SimBrief.
 `index.html` and the files of its folder in the browser's cache, all but the
 airports, `places.bin.gz`, the ground, the airspace and the mountains' names,
 which it keeps once a flight asked for them, of later versions too, and drops the
-version before only once the new one is there whole. The page comes from the network, as long as
-that answers within 3 seconds, else as kept; a file of a folder, which never
-changes, as kept. It has to stay at its address and to be served by every
-version from now on: to take it back, publish one that unregisters itself, as a
+version before only once the new one is there whole. A file with the same hash in
+both lists of `SHA256SUMS` it takes over and doesn't load again: `planner.wasm`,
+most of it all, so doesn't hold the version, which the page tells it as it
+starts. The page comes from the network, as long as that answers within 3
+seconds, else as kept; a file of a folder, which never changes, as kept. It has
+to stay at its address and to be served by every version from now on: to take it back, publish one that unregisters itself, as a
 browser that has it goes on with it. The tests run without it, but for those of
 `offline.browser.js`, which say so with `serviceWorkers: "allow"`: they switch
 the server off, or publish another version beside it.

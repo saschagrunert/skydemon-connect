@@ -148,6 +148,9 @@ function tooFine(value, at) {
         .flatMap(([key, one]) => tooFine(one, `${at}.${key}`));
 }
 
+/** What the page says it is, see startPlanner in web/page/planner.js. */
+const VERSION = "v1.2.3-4-gabcdef0";
+
 /** planner.wasm, started anew, called as the page calls it. */
 class Desk {
   static #module;
@@ -161,6 +164,7 @@ class Desk {
     const desk = new Desk();
     timed("start", () => {
       const go = new globalThis.Go();
+      go.argv = ["planner.wasm", VERSION];
       // It ends with the test: Go's main waits for calls for good.
       void go.run(new WebAssembly.Instance(Desk.#module, go.importObject));
     });
@@ -1754,7 +1758,7 @@ test("every call says what is wrong with it", () => {
   ]) {
     assert.equal(desk.problem(name, arg, bytes), code, name);
   }
-  assert.ok(desk.ask("version").version);
+  assert.equal(desk.ask("version").version, VERSION);
 });
 
 test("two airfields alone are the direct line between them", () => {
@@ -1923,7 +1927,7 @@ test("nothing nested is too deep for it", () => {
     const { problem } = desk.call("open", { name: "a" }, bytes);
     assert.equal(problem?.code, code, text.slice(0, 80));
   }
-  assert.ok(desk.ask("version").version);
+  assert.equal(desk.ask("version").version, VERSION);
 });
 
 test("no call is left out", (t) => {

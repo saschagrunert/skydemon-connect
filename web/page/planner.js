@@ -15,6 +15,7 @@
  *   NotamSpaces,
  *   PartialPicks,
  *   PeakNames,
+ *   Plan,
  *   Planner as Calling,
  *   Problem,
  *   RouteMap,
@@ -26,9 +27,10 @@
  */
 /** @import { DrawnFlight, DrawnPicks } from "../draw/types.d.ts" */
 
-import { LoadError, addressOf, loaded } from "./load.js";
+import { LoadError, addressOf, loaded, version } from "./load.js";
 import { zulu } from "./text.js";
 
+const MINUTE = 60_000;
 const WASM = "planner.wasm";
 const GO = "wasm_exec.js";
 
@@ -45,6 +47,8 @@ export async function startPlanner(came) {
   const [response] = await Promise.all([loaded(WASM), loadGo()]);
   void count(response, came);
   const go = new Go();
+  // Not built into the file, which so stays the same one in other versions.
+  go.argv = [WASM, version()];
   try {
     const module = await compiled(response);
     const instance = await WebAssembly.instantiate(module, go.importObject);
@@ -126,10 +130,12 @@ export class CallError extends Error {
 }
 
 /**
- * Go's calls with their JSON read and written, and the choices, the ground, the
- * air, the airspace and the map of each flight remembered.
+ * Go's calls with their JSON read and written, and the figures, the choices, the
+ * ground, the air, the airspace and the map of each flight remembered.
  */
 export class Planner {
+  /** The figures by what they are asked with, and for which minute, see plan. */
+  #plans = { minute: 0, by: /** @type {Map<string, Plan>} */ (new Map()) };
   /** The choices by flight, question and the other picks, see choices. */
   #choices = /** @type {Map<string, Choice[]>} */ (new Map());
   /** The ground by flight and route, see ground. */
@@ -190,6 +196,10 @@ export class Planner {
     if (answer.error) {
       throw new CallError(answer.error);
     }
+    // Any file may bring something for them, e.g. the ground.
+    if (bytes || CHANGING.has(name)) {
+      this.#plans.by.clear();
+    }
     if (CHANGING.has(name) && !(name === "mine" && this.#isMine(arg))) {
       this.#choices.clear();
       this.#ground.clear();
@@ -232,6 +242,28 @@ export class Planner {
     const before = this.#mine;
     this.#mine = JSON.stringify({ ...arg, powers: [] });
     return this.#mine === before;
+  }
+
+  /**
+   * The figures of a flight as picked: the same ones for the same picks within a
+   * minute, until what is open changes. The page's parts ask for them each by
+   * itself, those of the trip's other flights too.
+   *
+   * @param {Calls["plan"]["arg"]} arg
+   */
+  plan(arg) {
+    const { now, ...asked } = arg;
+    const minute = Math.floor(now / MINUTE);
+    if (this.#plans.minute !== minute) {
+      this.#plans = { minute, by: new Map() };
+    }
+    const key = JSON.stringify(asked);
+    let plan = this.#plans.by.get(key);
+    if (!plan) {
+      plan = this.ask("plan", arg);
+      this.#plans.by.set(key, plan);
+    }
+    return plan;
   }
 
   /**

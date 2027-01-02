@@ -1827,8 +1827,8 @@ figures. How they are made is in
 - `No METAR or TAF came`, `No other METAR or TAF came`
 
   metars.eu has none within 30 NM of your airfields, or can't be reached.
-  Allow `metars.eu` in an ad blocker, and tap **Forecast** and then **Get the
-  newest** after 10 minutes.
+  Allow `metars.eu` in an ad blocker, and tap **Try again**, or, where that isn't
+  there, **Forecast** and then **Get the newest** after 10 minutes.
 
 - `No METAR on the way came`
 

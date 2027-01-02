@@ -12,7 +12,10 @@ import {
   PC,
   PHONE,
   answered,
+  becomesTrue,
   changed,
+  drop,
+  goTo,
   open,
   settled,
   showReports,
@@ -609,6 +612,75 @@ windTest(
       assert.equal(sky.reports.length, asked, what);
       assert.equal(await page.locator(".told").count(), 0, what);
     }
+  },
+);
+
+windTest(
+  "where none came the page says so, also for a flight opened then, and asks again at a tap",
+  {
+    ...{ ...PHONE, always: true, wrong: FAILED },
+    viewport: { width: 320, height: 700 },
+    begin: (sky) => {
+      sky.report = () => answered("", 503);
+    },
+  },
+  async ({ page, sky }) => {
+    await until(page, "counted");
+    await quiet(page);
+    const missed = line(page).getByText("No METAR or TAF came");
+    await missed.waitFor();
+    // In one line on the narrowest phone, also where some came.
+    const room = await missed.evaluate((one) => {
+      const { firstChild } = one;
+      const said = firstChild.data;
+      firstChild.data = "No other METAR or TAF came";
+      const range = document.createRange();
+      range.selectNodeContents(firstChild);
+      const lines = range.getClientRects().length;
+      const px = one.clientWidth - one.scrollWidth;
+      firstChild.data = said;
+      return [lines, px];
+    });
+    assert.deepEqual(room, [1, 0]);
+    assert.deepEqual(await faults(page), []);
+
+    const { length } = sky.reports;
+    await drop(page, BACK);
+    await page.locator(".leg").nth(1).click();
+    await until(page, "counted");
+    await missed.waitFor();
+    assert.equal(sky.reports.length, length);
+
+    sky.report = reportsOf(REPORTS);
+    await tap(page, "reports-again");
+    await showReports(page);
+    assert.ok(sky.reports.length > length);
+    assert.equal(await missed.count(), 0);
+  },
+);
+
+windTest(
+  "a page made anew after the first one failed doesn't wait for good",
+  { ...PC, wrong: FAILED },
+  async ({ page, sky }) => {
+    const waiting = [];
+    sky.report = () =>
+      sky.reports.length === 1
+        ? answered("", 503)
+        : new Promise((resolve) => {
+            waiting.push(() => resolve(answered("", 503)));
+          });
+    await addWind(page);
+    await becomesTrue(() => waiting.length > 0);
+    await page.waitForTimeout(300);
+    await goTo(page, "aircraft");
+    await goTo(page, "plan");
+    await line(page).getByText("Getting METAR and TAF").waitFor();
+    for (const answer of waiting) {
+      answer();
+    }
+    await line(page).getByText("No METAR or TAF came").waitFor();
+    await page.locator('[data-do="reports-again"]').waitFor();
   },
 );
 

@@ -49,21 +49,28 @@ async function published() {
     folder,
     /**
      * The next version. Its GROUND has more bytes than the first one's, but
-     * its list says so only if asked to: else who has it is to keep that.
+     * its list says so only if asked to: else who has it is to keep that. The
+     * script named has another line, which its list says.
      */
-    async next(newer = "app-0123456789ab", isListed = false) {
-      const [ground, sums] = [GROUND, "SHA256SUMS"].map((name) =>
-        path.join(dir, now, name),
-      );
-      const bytes = gzipSync(gunzipSync(await readFile(ground)), { level: 1 });
-      await writeFile(ground, bytes);
-      if (isListed) {
+    async next(newer = "app-0123456789ab", isListed = false, script = "") {
+      const at = (name) => path.join(dir, now, name);
+      const list = async (name, bytes) => {
         const sum = createHash("sha256").update(bytes).digest("hex");
-        const lines = await readFile(sums, "utf8");
-        await writeFile(
-          sums,
-          lines.replace(new RegExp(`.{64}(?=  ${GROUND}\n)`), sum),
-        );
+        const lines = await readFile(at("SHA256SUMS"), "utf8");
+        const line = new RegExp(`.{64}(?=  ${name}\n)`);
+        assert.match(lines, line);
+        await writeFile(at("SHA256SUMS"), lines.replace(line, sum));
+      };
+      const ground = gunzipSync(await readFile(at(GROUND)));
+      const bytes = gzipSync(ground, { level: 1 });
+      await writeFile(at(GROUND), bytes);
+      if (isListed) {
+        await list(GROUND, bytes);
+      }
+      if (script) {
+        const other = (await readFile(at(script), "utf8")) + "\n// Newer.\n";
+        await writeFile(at(script), other);
+        await list(script, other);
       }
       await rename(path.join(dir, now), path.join(dir, newer));
       await writeFile(index, page.replaceAll(folder, newer));
@@ -188,6 +195,86 @@ browserTest(
     await awake(page);
     await open(page, "EDKB-EDFE.flightplan");
     await hills.waitFor();
+  },
+);
+
+browserTest(
+  "an update loads only the files that are others, and starts as the new version",
+  {
+    ...PHONE,
+    from: published,
+    serviceWorkers: "allow",
+    wrong: /icons|Failed to load resource|Could not connect/,
+  },
+  async ({ page, url, server }) => {
+    await page.goto(url);
+    await awake(page);
+    await kept(page, server.folder);
+    // So that its files are there, too, whose names have spaces.
+    await tap(page, "example");
+    await page.locator(".facts").waitFor();
+
+    server.asked.length = 0;
+    const script = "page/plan.js";
+    const newer = await server.next(undefined, false, script);
+    // At once, as the worker still takes the files over, and after that.
+    for (let i = 0; i < 2; i++) {
+      await page.goto(url);
+      await awake(page);
+      assert.equal(String(await folderOf(page)), newer);
+      await tap(page, "example");
+      await page.locator(".facts").waitFor();
+      await kept(page, newer);
+    }
+    // The ground is asked for as none was kept.
+    const loaded = server.asked.filter(
+      (one) => /^app-/.test(one) && !/\/(terrain|airspace)\//.test(one),
+    );
+    assert.deepEqual([...new Set(loaded)].sort(), [
+      `${newer}/SHA256SUMS`,
+      `${newer}/${script}`,
+    ]);
+    const scripts = await page.evaluate(() =>
+      performance.getEntriesByType("resource").map(({ name }) => name),
+    );
+    const isOld = (one) => /app-/.test(one) && !one.includes(newer);
+    assert.deepEqual(scripts.filter(isOld), []);
+  },
+);
+
+browserTest(
+  "what another site asks for beside the files fills no space",
+  {
+    ...PHONE,
+    from: published,
+    serviceWorkers: "allow",
+    wrong: /icons|404/,
+  },
+  async ({ page, url, server }) => {
+    await page.goto(url);
+    await awake(page);
+    const before = await kept(page, server.folder);
+    await page.reload();
+    await awake(page);
+    server.asked.length = 0;
+    const sizes = await page.evaluate(
+      (names) =>
+        Promise.all(
+          names.map(async (name) => {
+            const response = await fetch(name);
+            return response.ok
+              ? (await response.arrayBuffer()).byteLength
+              : response.status;
+          }),
+        ),
+      ["?junk=1", "?junk=2", "", "/"].map(
+        (end) => `${server.folder}/planner.wasm${end}`,
+      ),
+    );
+    assert.ok(sizes[2] > 1e6);
+    assert.deepEqual(sizes, [sizes[2], sizes[2], sizes[2], 404]);
+    assert.deepEqual(server.asked, [`${server.folder}/planner.wasm/`]);
+    assert.deepEqual(await kept(page, server.folder), before);
   },
 );
 

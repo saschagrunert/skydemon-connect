@@ -185,6 +185,22 @@ browserTest(
 );
 
 browserTest(
+  "ground that is gone tells of a new version of the page",
+  { ...PC, wrong: /404/ },
+  async ({ page, url }) => {
+    const asked = await filesBy(page, (route) =>
+      route.fulfill({ status: 404, body: "" }),
+    );
+    await page.goto(url);
+    await open(page, await exampleFile("EDKB-EDFE.flightplan"));
+    await page.locator(".told").getByText("There is a new version").waitFor();
+    await page.getByRole("button", { name: "Reload the page" }).waitFor();
+    assert.equal(asked.length, 1);
+    assert.equal(await hills(page).count(), 0);
+  },
+);
+
+browserTest(
   "the words of a low flight fit on any screen",
   PHONE,
   async ({ page, url }) => {

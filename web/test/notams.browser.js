@@ -256,6 +256,30 @@ notamTest(
 );
 
 notamTest(
+  "two tabs that renew their access at once both stay signed in",
+  { ...PC, wrong: FAILED },
+  async ({ page, url, easy }) => {
+    await getAll(page);
+    const other = await page.context().newPage();
+    await other.goto(url);
+    await open(other, THERE);
+    // Signed in there, too, it gets them by itself.
+    await part(other).locator(".groups").waitFor();
+    await settled(other);
+    easy.expire();
+    // Long enough that the other tab asks for one, too.
+    easy.takes = 500;
+    await Promise.all([again(page), again(other)]);
+    // What renews it does so once: the second tab took what the first one got.
+    assert.deepEqual(easy.grants, ["authorization_code", "refresh_token"]);
+    for (const one of [page, other]) {
+      assert.equal(await failed(one).count(), 0);
+      assert.ok(await signedIn(one));
+    }
+  },
+);
+
+notamTest(
   "where EasyVFR can't say, the pilot stays signed in",
   { ...PC, wrong: FAILED },
   async ({ page, easy }) => {

@@ -947,11 +947,11 @@ The forecast:
     and low cloud only against a minimum, and low cloud from 94 % on.
 13. After your first **Add forecast** the page asks by itself: for a flight
     without one, for a route, departure or trip changed to one it isn't for,
-    and for one 6 hours old as you come back, but not in the 6 hours after the
-    departure. Where none came, not again within 6 hours, unless there was no
-    connection or the page was left or reloaded. METARs and TAFs come with
-    each, and again after 10 and 30 minutes as you go on. It begins none while
-    the page is hidden.
+    and for one 6 hours old, as you come back or as the page stays in front, but
+    not in the 6 hours after the departure. Where none came, not again within
+    6 hours, unless there was no connection or the page was left or reloaded.
+    METARs and TAFs come with each, and again after 10 and 30 minutes as you go
+    on. It begins none while the page is hidden.
 14. A METAR counts within 90 minutes of the takeoff or landing. One of another
     airport, and its TAF, count within 15 NM and 500 ft of the airfield's
     elevation. A wind from any side counts as none, and gusts are told from 5

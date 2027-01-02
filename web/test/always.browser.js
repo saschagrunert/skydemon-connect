@@ -335,6 +335,37 @@ windTest(
 );
 
 windTest(
+  "a page that stays in front says by itself that its forecast is old, and renews it",
+  { ...PC, now: NOW - 7 * HOUR },
+  async ({ page, sky }) => {
+    await addWind(page);
+    const got = NOW - 7 * HOUR;
+    // The timer is set by what the clock says as the page is drawn last.
+    const turns = async (before, after) => {
+      await dateIs(page.context(), before);
+      await leave(page, true);
+      await leave(page, false);
+      await settled(page);
+      await dateIs(page.context(), after);
+    };
+    await turns(got + 6 * HOUR - 1, got + 6 * HOUR);
+    await becomesTrue(async () => /6 h old/.test(await line(page)));
+    await turns(got + 7 * HOUR - 1, got + 7 * HOUR);
+    await becomesTrue(async () => /7 h old/.test(await line(page)));
+    assert.equal(sky.asked.length, 1);
+
+    // For who has it come by itself a new one does, once.
+    await setAlways(page, true);
+    await turns(got + 7 * HOUR + 1000, got + 7 * HOUR + 2000);
+    await becomesTrue(() => sky.asked.length === 2);
+    await until(page, "counted");
+    assert.doesNotMatch(await line(page), /old/);
+    await page.waitForTimeout(PASSED);
+    assert.equal(sky.asked.length, 2);
+  },
+);
+
+windTest(
   "a narrow phone says it in one line, also where no newer one came",
   {
     ...{ ...PHONE, always: null, wrong: FAILED },

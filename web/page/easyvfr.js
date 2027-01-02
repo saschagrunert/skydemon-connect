@@ -268,6 +268,11 @@ async function grant(given) {
     keep({ access, renew, until: Date.now() + (Number(s) || 0) * SECOND });
     return access;
   }
+  // Another tab may have been faster, where alone couldn't keep them apart.
+  const now = signedIn();
+  if (given.refresh_token && now && now.renew !== given.refresh_token) {
+    return now.access;
+  }
   // Without a word of its own it isn't of EasyVFR, but of what is before it.
   const isOver = typeof said.error === "string";
   if (answer.status === 429 || answer.status >= 500 || !isOver) {
@@ -288,16 +293,70 @@ async function access(refused = "") {
   if (!kept) {
     throw new NotamFailure("signed-out");
   }
-  if (kept.access !== refused && kept.until - MARGIN > Date.now()) {
+  if (isGood(kept, refused)) {
     return kept.access;
   }
-  renewing ??= grant({
-    grant_type: "refresh_token",
-    refresh_token: kept.renew,
-  }).finally(() => {
+  renewing ??= alone(() => renewed(refused)).finally(() => {
     renewing = null;
   });
   return renewing;
+}
+
+/** @type {(kept: SignIn, refused: string) => boolean} */
+const isGood = ({ access, until }, refused) =>
+  access !== refused && until - MARGIN > Date.now();
+
+/**
+ * A new access, or that of another tab which renewed it while this one waited:
+ * what renews it is worth nothing the second time.
+ *
+ * @param {string} refused
+ */
+async function renewed(refused) {
+  const kept = signedIn();
+  if (!kept) {
+    throw new NotamFailure("signed-out");
+  }
+  return isGood(kept, refused)
+    ? kept.access
+    : grant({ grant_type: "refresh_token", refresh_token: kept.renew });
+}
+
+/** The name of the lock that only one tab of the browser has at a time. */
+const LOCK = "skydemonconnect.planner.easyvfr";
+/** How long a tab waits for another one's renewal, ms: as long as that may take. */
+const TURN = 20_000;
+
+/**
+ * Does something while no other tab does, but not for as long as one that the
+ * device put to sleep meanwhile would have it wait.
+ *
+ * @param {() => Promise<string>} act
+ * @returns {Promise<string>}
+ */
+async function alone(act) {
+  const { locks } = navigator;
+  // None on a page without https, as of a PC beside this one.
+  if (!locks) {
+    return act();
+  }
+  const late = new AbortController();
+  const timer = setTimeout(() => late.abort(), TURN);
+  let isMine = false;
+  try {
+    return await locks.request(LOCK, { signal: late.signal }, () => {
+      isMine = true;
+      clearTimeout(timer);
+      return act();
+    });
+  } catch (error) {
+    if (isMine) {
+      throw error;
+    }
+    return act();
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // ---- The briefings, and the areas

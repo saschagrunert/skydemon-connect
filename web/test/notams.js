@@ -248,6 +248,8 @@ export class EasyVFR {
   enter = () => ({ code: "c1" });
   /** What a grant is refused with, null for none. */
   refuse = () => null;
+  /** How long it takes for a grant, ms. */
+  takes = 0;
   #challenge = "";
   #renew = "";
   #access = "";
@@ -262,7 +264,8 @@ export class EasyVFR {
     }
     const sent = request.postData() ?? "";
     if (url === `${AUTH}token`) {
-      return this.#grant(new URLSearchParams(sent));
+      const given = this.#grant(new URLSearchParams(sent));
+      return new Promise((resolve) => setTimeout(resolve, this.takes, given));
     }
     if (url === `${AUTH}revoke`) {
       this.revoked.push(new URLSearchParams(sent).get("token"));

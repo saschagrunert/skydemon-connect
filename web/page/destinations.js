@@ -27,6 +27,7 @@ import { find, h, refill } from "./dom.js";
 import { STOPPED, answerOf } from "./fetch.js";
 import { settleTaps, startSheet } from "./frame.js";
 import { keptLast } from "./lastkept.js";
+import { tellMistake } from "./load.js";
 import {
   craftPicked,
   craftsOf,
@@ -157,7 +158,7 @@ function type(app, text) {
 async function read(app) {
   const text = wanted.from;
   // A failure is told once the pilot looks for some.
-  const planner = await app.named().catch(() => null);
+  const planner = await app.named().catch(tellMistake);
   if (planner && text.trim() !== "" && text === wanted.from && !wrong) {
     const all = planner.ask("routeText", { text });
     say(all.points.length === 1 ? readAs(all) : "");
@@ -203,10 +204,7 @@ export function openDestinations(app) {
   );
   // The pilot's own aircraft, as for a route as text, see paste.js. Where the
   // Go part didn't start app.js says so.
-  void app.own().then(
-    () => app.draw(),
-    () => {},
-  );
+  void app.own().then(() => app.draw(), tellMistake);
   void read(app);
 }
 

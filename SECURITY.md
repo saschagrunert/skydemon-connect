@@ -861,8 +861,9 @@ sends to nobody.
   From the first forecast that came of one on, but for one in the example, the
   page asks by itself for the flight shown and the others of its trip: where it
   has none for their routes and departures, or for another departure you pick, and
-  where the one it has is 6 hours old as you come back or go on. It begins none
-  while it is hidden, nor for the example or a flight you put back to still air.
+  where the one it has is 6 hours old as you come back, go on or leave the page
+  in front. It begins none while it is hidden, nor for the example or a flight
+  you put back to still air.
 - **Again**: what failed it asks for after 6 hours at the earliest, but for want
   of a connection or as the page was left or reloaded meanwhile. Each open page
   asks for about half of what Open-Meteo gives away in a minute and an hour at
@@ -871,9 +872,10 @@ sends to nobody.
   off, as do **Turn off** on the Aircraft page and **Forget everything**.
 - **metars.eu** it asks only for the flight shown: by itself wherever it asks
   Open-Meteo by itself, else in the 10 minutes after a forecast that came by a
-  tap. It asks again for a METAR after 10 minutes, for a TAF after 30 and for one
-  that a station lacks after 60, and for nothing in the 10 minutes after a request
-  that failed, unless the page is loaded anew.
+  tap, or after a tap on **Try again**. It asks again for a METAR after 10
+  minutes, for a TAF after 30 and for one that a station lacks after 60, and for
+  nothing in the 10 minutes after a request that failed, unless the page is
+  loaded anew or you tap **Try again**.
 - **EasyVFR** it asks at a tap and, signed in, by itself for the flight shown:
   for the same route and day once in 6 hours at most, but again for want of a
   connection or once EasyVFR takes more, never while it is hidden nor for the
