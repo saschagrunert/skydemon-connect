@@ -1,0 +1,300 @@
+/* The sheet "Where to?": what is looked for, and what came, see
+   page/destinations.js. The times are laid out as the forecast's in sheet.css. */
+
+.destinations .from {
+  position: relative;
+  display: grid;
+  gap: 4px;
+  margin-top: 14px;
+}
+
+.destinations .from label {
+  color: var(--pale);
+  font-size: var(--t6);
+}
+
+.destinations .from input {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 10px;
+  border: 1px solid var(--outline);
+  border-radius: 12px;
+  background: var(--raised);
+  color: var(--ink);
+  font: inherit;
+  /* Safari zooms the page for a smaller one. */
+  font-size: 1rem;
+}
+
+.destinations .from input[aria-invalid="true"] {
+  border-color: var(--amber);
+}
+
+/* Below the field, whose row is the second. */
+.destinations .from .suggest {
+  top: 4px;
+  grid-area: 3 / 1;
+}
+
+.destinations .from .is {
+  min-height: 1.4em;
+  color: var(--dim);
+  font-size: var(--t6);
+}
+
+.destinations .from .is.wrong {
+  color: inherit;
+  font-weight: 600;
+}
+
+.destinations .from .is.wrong::before {
+  content: "";
+}
+
+.destinations .when {
+  margin: 10px 0;
+}
+
+.destinations .in {
+  margin: 10px 0 14px;
+}
+
+.destinations .in select {
+  font-size: 1rem;
+}
+
+/* What was looked for, and the way back to that. */
+.destinations .asked {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--pale);
+  font-size: var(--t5);
+}
+
+.destinations .homes,
+.destinations .found {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.destinations .homes {
+  gap: 6px;
+  margin-bottom: 10px;
+  color: var(--pale);
+  font-size: var(--t5);
+}
+
+.destinations .homes li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+}
+
+.destinations .homes b {
+  color: var(--ink);
+}
+
+/* The sky of a model, in greys but for the rain and a storm, as it is no
+   report: see weather.css. */
+.sky-sign {
+  display: inline-flex;
+}
+
+.sky-sign svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: var(--pale);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sky-sign .sun,
+.sky-sign .rays {
+  stroke: var(--ink);
+}
+
+.sky-sign .cloud {
+  fill: var(--raised);
+}
+
+.sky-sign .drops {
+  stroke: var(--sky);
+}
+
+.sky-sign .flakes {
+  stroke: var(--ink);
+  stroke-width: 2.4;
+}
+
+.sky-sign .flash {
+  fill: var(--amber);
+  stroke: none;
+}
+
+.around {
+  display: block;
+  width: 100%;
+  margin-bottom: 10px;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+}
+
+.around .ring {
+  fill: none;
+  stroke: var(--idle);
+  stroke-dasharray: 2 4;
+}
+
+.around .way {
+  stroke: var(--idle);
+}
+
+.around .other {
+  fill: var(--idle);
+}
+
+.around .home {
+  fill: var(--ink);
+}
+
+.around text {
+  font-size: 12px;
+  text-anchor: middle;
+}
+
+.around .ring-name {
+  fill: var(--dim);
+  stroke: var(--raised);
+  stroke-width: 3px;
+  paint-order: stroke;
+  font-size: 11px;
+}
+
+.around .spot {
+  cursor: pointer;
+}
+
+.around .spot circle {
+  fill: var(--raised);
+  stroke: var(--sky);
+  stroke-width: 1.5;
+}
+
+.around .spot text {
+  fill: var(--ink);
+  font-weight: 700;
+}
+
+/* One of them, as the row of a flight on the start page: its number, the sky,
+   its name and how long it is there, and below that all else. */
+.destinations .found {
+  gap: 8px;
+}
+
+.destination {
+  display: grid;
+  grid-template-columns: 1.4em auto minmax(0, 1fr) auto;
+  gap: 2px 8px;
+  align-items: center;
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 12px 10px 8px;
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  background: var(--tonal);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.destination .rank {
+  font-style: normal;
+  font-weight: 700;
+  text-align: center;
+}
+
+@media (hover: hover) {
+  .destination:hover {
+    background: var(--press);
+  }
+}
+
+.destination .where {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.destination .time {
+  white-space: nowrap;
+}
+
+.destination .about,
+.destination .judged {
+  color: var(--pale);
+  font-size: var(--t6);
+}
+
+.destination > .about,
+.destination > .judged {
+  grid-column: 3 / -1;
+}
+
+.destination .where.about {
+  grid-column: auto;
+}
+
+/* The flight back has its sign where the number is above. */
+.destination .returns {
+  display: inline-flex;
+  grid-column: 1;
+  justify-content: center;
+}
+
+.destination .returns svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: var(--pale);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.destinations .about,
+.destinations .judged {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 12px;
+}
+
+.destinations .about > span,
+.destinations .judged > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.destinations .about svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  margin: 0;
+}
+
+.destinations .pointer {
+  fill: var(--way);
+}
+
+.destinations .judged .dot {
+  flex: none;
+  margin: 0;
+}

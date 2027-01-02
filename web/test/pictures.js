@@ -116,6 +116,15 @@ const SKY = {
   freezing_level_height: 1500,
 };
 
+/** Rain in the north, clouds on the way to it, and fair in the south. */
+const FAIR_SOUTH = {
+  weather_code: ({ latitude }) =>
+    latitude > 51.3 ? 61 : latitude > 50.6 ? 3 : latitude > 50 ? 2 : 1,
+  precipitation: ({ latitude }) => (latitude > 51.3 ? 0.9 : 0),
+  cloud_cover_low: ({ latitude }) =>
+    latitude > 51.3 ? 90 : latitude > 50.6 ? 50 : 10,
+};
+
 /** The pilot's own flight, as the example's can't be changed. */
 async function openOwn(page) {
   await open(page, "EDKB-EDFE.flightplan");
@@ -224,6 +233,20 @@ const PICTURES = {
       await page.keyboard.type("EDKB TAU ED");
       await page.getByRole("listbox", { name: "Points" }).waitFor();
       await tappable(page);
+    },
+  },
+  [DOCS + "where-to-390.png"]: {
+    ...PHONE,
+    ground: FAIR_SOUTH,
+    act: async (page) => {
+      await openOwn(page);
+      await flightsKept(page, 1);
+      await goTo(page, "");
+      await tap(page, "where-to");
+      await tap(page, "find");
+      await page.locator(".destination").first().waitFor();
+      await tappable(page);
+      await page.evaluate(() => document.activeElement?.blur());
     },
   },
   [DOCS + "change-390.png"]: {

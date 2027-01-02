@@ -1210,6 +1210,29 @@ Heights, weather and mountains, with a forecast:
     where it is within 300 ft of the highest ground there: the highest of each 2
     NM. A pass is up to 1 NM from the way, of each 2 NM the one of most names.
 
+Where to fly to by the weather:
+
+58. An airfield is asked about where the aircraft gets there in 60 to 115 % of
+    the time in still air, and where a paved runway is as long as advised to land
+    on and to take off from, dry, without a wind and on a hot day. Without figures
+    for the aircraft it is as long as the longest of the departure. Left out are
+    closed and military airfields, as 36 has them, and those in Belarus, Russia
+    and Ukraine, unless you leave from there.
+59. Of these up to 39 are asked about, each as far as possible from the others.
+    With the forecast wind a flight may take no longer than you say, each way,
+    and the longer of the two at least two thirds of it.
+60. What counts at the airfield is the weather as you land, and as you leave
+    again, of all models that have it there, and on the way the wind and the sky
+    of GFS alone. Each has points against it, the fewest come first: 100 for a
+    thunderstorm or freezing rain, 80 for fog, 60 for a crosswind over your limit
+    or an airfield closed then, 50 for snow, up to 40 each for low clouds and
+    rain, 30 in the dark, 25 for a tight runway. One within 25 NM of a better one
+    gets 25, and one with a runway of 3,000 m or more 20, as large airports seldom
+    want small aircraft.
+61. Its marks have a ring where a model alone says so, and an amber triangle for a
+    crosswind over your limit, a tight runway, too little fuel, or an airfield
+    that is closed then. METARs, TAFs and your minima count once you open one.
+
 ## When the cockpit is set up
 
 <!-- shared/cockpit.js, power.js, set-again.js, setup-routes.js;

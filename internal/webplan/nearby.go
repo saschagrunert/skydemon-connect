@@ -102,7 +102,7 @@ func (p *Planner) nearby(
 		places[field.ID] = one
 
 		out, err := s.nearbyAt(one, &field,
-			figures.runwayAt(p.endsOf(&field), &field, weightKg, least))
+			figures.runwayAt(distances.Landing, p.endsOf(&field), &field, weightKg, least))
 
 		switch {
 		case err != nil:
@@ -283,18 +283,18 @@ func (p *Planner) leastRunway(s *sums) strip {
 	return out
 }
 
-// runwayAt is the best runway of a field to land on, by what it leaves, nil
-// without one that is long enough, by the aircraft's figures, or, without any, at
+// runwayAt is the best runway of a field to land on, or to take off from, by what it
+// leaves, nil without one that is long enough, by the aircraft's figures, or, without any, at
 // least as least has it. It is counted dry and without a wind, as no forecast is
 // asked for there, and so as on a hot day and in the direction that needs more.
 func (f *craftFigures) runwayAt(
-	ends []distances.End, field *Airfield, weightKg int, least strip,
+	use distances.Op, ends []distances.End, field *Airfield, weightKg int, least strip,
 ) *distances.EndSums {
 	var best *distances.EndSums
 
 	for _, runway := range runwaysIn(ends) {
 		sums := f.Sums(&distances.Field{
-			Op: distances.Landing, Kg: float64(weightKg), State: distances.Dry, Ends: runway,
+			Op: use, Kg: float64(weightKg), State: distances.Dry, Ends: runway,
 			ElevationFt: new(float64(field.elevation())),
 		})
 		if len(sums.Ends) == 0 {

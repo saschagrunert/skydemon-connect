@@ -2011,6 +2011,8 @@ browserTest(
       "the flight plan, not who is aboard",
       "Navigraph Charts",
       "the route",
+      "Open-Meteo",
+      "to find a destination: where you leave from, up to 39 airfields in reach, places on the ways there, and the time",
       "As you open the large map",
       "Deutscher Wetterdienst",
       "for the rain radar, until you switch that off there: the part of the map, so about where the flight goes",

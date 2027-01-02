@@ -187,7 +187,7 @@ func TestNearbyRunways(t *testing.T) {
 	runway := func(code, runways string) *distances.EndSums {
 		field := &Airfield{ID: code, Coded: true, ElevationFt: new(384), Runways: runways}
 
-		return craft.runwayAt(p.endsOf(field), field, 1000, strip{})
+		return craft.runwayAt(distances.Landing, p.endsOf(field), field, 1000, strip{})
 	}
 
 	level, sloped := runway("ONE", "08 1500 asphalt 0 0"), runway("ONE", "08 1500 asphalt 0 30")

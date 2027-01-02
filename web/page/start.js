@@ -8,6 +8,7 @@
 /** @import { App, View } from "./types.d.ts" */
 
 import { fill, find, h, hold, refill } from "./dom.js";
+import { openDestinations } from "./destinations.js";
 import { closeFiles } from "./files.js";
 import { folderPart } from "./folder.js";
 import {
@@ -39,6 +40,7 @@ const places = {
   files: find(".do .file", section),
   import: find(".do [data-do=import]", section),
   example: find("[data-do=example]", section),
+  whereTo: find("[data-do=where-to]", section),
   waits: find(".todo > [role=status]", section),
   text: find(".as-text", section),
 };
@@ -66,7 +68,8 @@ const AGAIN = [places.heard, now, ...first.all.slice(1)];
 export function startView(app) {
   places.import.onclick = () => importLatest(app);
   places.example.onclick = () => void openExample(app);
-  for (const button of [places.import, places.example]) {
+  places.whereTo.onclick = () => openDestinations(app);
+  for (const button of [places.import, places.example, places.whereTo]) {
     button.removeAttribute("disabled");
   }
   let wasAsking = importAsks();

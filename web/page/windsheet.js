@@ -733,7 +733,7 @@ function stop(app, flight) {
  *   for would close its list as it comes
  * @param {(value: number) => void} of.pick
  */
-const select = (name, label, { options, shown, isBusy, pick }) =>
+export const select = (name, label, { options, shown, isBusy, pick }) =>
   h(
     "label",
     null,
