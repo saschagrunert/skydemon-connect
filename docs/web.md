@@ -489,6 +489,10 @@ as SkyDemon's "Minimum Fuel".
 | **without refuelling**                   | of a later flight of a trip: how it is with what the flight before leaves                  |
 | **unclear**, or a ring                   | the page knows less of this choice than of the others, so don't take it for the better one |
 
+An amber triangle also marks less than **the final reserve of EASA's rule**: 30
+minutes for VFR by day, 45 at night and by IFR. It is one reserve more, beside
+your aircraft's own.
+
 The way to the alternate counts with its climb, which SkyDemon leaves out: so
 with an alternate the page mostly wants more fuel than SkyDemon does. A
 SimBrief plan has reserves of its own, so nothing is said of them for it.
@@ -795,6 +799,12 @@ To send a flight without them, change them first, [here](#change-the-loading)
 or in SkyDemon. Nothing is uploaded, so a link can't be taken back either. It
 is long, some 2,000 characters for the example: an app that cuts it breaks it.
 
+**Copy the route link**, or **Send the route**, makes a short one of the route
+and its altitudes alone: no people, no aircraft, no alternate. On a PC it is
+there as a QR code, too, for your phone's camera. It puts the route in the
+[field for a typed one](#type-or-paste-a-route), so whoever opens it flies it in
+an aircraft of their own, or in a [ready-made one](#without-skydemon).
+
 ### File it
 
 - **File on VATSIM** opens VATSIM's form, filled in with the flight as you
@@ -835,6 +845,11 @@ into SkyDemon's folder `Aircraft` and start SkyDemon again. A tablet gets it
 from there: **Save to Cloud** in the aircraft library on the PC, then **Load
 from Cloud** on the tablet.
 
+**Back up**, at the foot, saves one file with your aircraft and
+[what you entered](#what-stays-on-your-device), so with names and weights.
+**Restore** reads it, here or on another device, and asks before it replaces
+something. Your flights aren't in it.
+
 <p>
 <img src="images/web/aircraft-1440.png" width="720"
 alt="The values of a Diamond DA40D in SkyDemon beside those of a SimBrief plan,
@@ -871,7 +886,9 @@ page keeps something only once you tap [**Keep**](#from-the-share-sheet).
 It also keeps itself, some 13 MB, to start without a connection, and the
 ground, the airspace and the places your routes asked for, until you clear the
 browser's data for the site. Safari clears all of this after a week without a
-visit. SkyDemon still has your aircraft and routes.
+visit. SkyDemon still has your aircraft and routes, but not what you entered here:
+[back it up](#aircraft). Once you enter something the page asks the browser to keep
+its data, and Firefox passes that question on to you.
 
 What it sends, and to whom:
 
@@ -887,7 +904,8 @@ What it sends, and to whom:
   with its altitude and first alternate.
 - **AIP** opens the airfield's page of DFS, which then sees which one it is.
 - **Send as a link** and **Copy the link** send nothing themselves: the
-  [link](#send-it-as-a-link) goes where you send it, with who is aboard.
+  [link](#send-it-as-a-link) goes where you send it, with who is aboard, that
+  of the route alone without.
 - **The forecast** is [Open-Meteo](https://open-meteo.com)'s. It gets your
   airfields and alternates, to a tenth of a degree (up to 4 NM off), so **it
   can tell which airfields they are**, and places near your routes, to half a
@@ -920,7 +938,8 @@ What it sends, and to whom:
 
 Each of them sees your IP address, as every website does, and so does GitHub,
 which serves the page. Of a flight GitHub can tell the part of the world, 20°
-by 20°, as the page loads the [ground](#the-highest-ground) there.
+by 20°, as the page loads the [ground](#the-highest-ground) there. What a link
+brings stands behind its `#`, which a browser sends to nobody.
 
 The forecast is first asked for as you tap **Add forecast**. After that the
 page asks Open-Meteo and metars.eu [by itself, too](rules.md#the-web-planner),

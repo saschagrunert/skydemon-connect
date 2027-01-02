@@ -698,6 +698,33 @@ type Kept struct {
 	List     Listing  `json:"list"`
 }
 
+// BackupArg is backup's argument: what the page alone has, and when it is, in ms.
+type BackupArg struct {
+	Saved    int64  `json:"saved"`
+	Currency string `json:"currency"`
+	Mine     Mine   `json:"mine"`
+}
+
+// Backup is what a backup holds.
+type Backup struct {
+	Saved    int64      `json:"saved"`
+	Currency string     `json:"currency"`
+	Mine     Mine       `json:"mine"`
+	Aircraft []BackedUp `json:"aircraft"`
+}
+
+// BackedUp is an aircraft of a backup, and whether the page keeps it now.
+type BackedUp struct {
+	Name         string    `json:"name"`
+	Registration string    `json:"registration"`
+	Kept         KeptState `json:"kept"`
+}
+
+// Restored are the aircraft of a backup, kept again, by Aircraft.ID.
+type Restored struct {
+	Aircraft []string `json:"aircraft"`
+}
+
 // Trip is flights that follow each other.
 type Trip struct {
 	ID      string   `json:"id"`
@@ -874,6 +901,7 @@ type Choice struct {
 	Trip       *float64      `json:"trip"`
 	Left       *float64      `json:"left"`
 	LeftMin    *int          `json:"leftMin"`
+	RuleMin    int           `json:"ruleMin"`
 	Usable     *float64      `json:"usable"`
 	Kt         *int          `json:"kt"`
 	TakeoffKg  *int          `json:"takeoffKg"`
@@ -1275,6 +1303,7 @@ type Nearby struct {
 	Spare   *float64 `json:"spare"`
 	Left    *float64 `json:"left"`
 	LeftMin *int     `json:"leftMin"`
+	RuleMin int      `json:"ruleMin"`
 	// LeftM is nil for an aircraft without figures.
 	LeftM   *int `json:"leftM"`
 	LengthM int  `json:"lengthM"`
@@ -1646,6 +1675,7 @@ type TripTotals struct {
 	Burned  *float64     `json:"burned"`
 	Left    *float64     `json:"left"`
 	LeftMin *int         `json:"leftMin"`
+	RuleMin int          `json:"ruleMin"`
 	Unit    string       `json:"unit"`
 	Wind    bool         `json:"wind"`
 	Cost    *float64     `json:"cost"`
@@ -1844,6 +1874,12 @@ type ChartsRoute struct {
 	URL   string `json:"url"`
 	App   string `json:"app"`
 	Coded bool   `json:"coded"`
+}
+
+// ShortRoute is a flight's route alone as a text that routeText reads, "" where
+// none says it.
+type ShortRoute struct {
+	Text string `json:"text"`
 }
 
 // SentFlight is a flight, or a trip, to send as a link.

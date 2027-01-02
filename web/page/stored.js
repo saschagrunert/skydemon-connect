@@ -9,11 +9,12 @@
 /** @import { App } from "./types.d.ts" */
 
 import { isAlways, setAlways } from "./always.js";
+import { backupButton, canBackUp } from "./backup.js";
 import { h } from "./dom.js";
 import { fold } from "./fold.js";
 import { forgetAircraft, forgetAll, keepAircraft } from "./keep.js";
 import { isInLast, keepsFlights, lastCount } from "./lastkept.js";
-import { button, dot, goes, link, nb } from "./parts.js";
+import { button, dot, fileButton, goes, link, nb } from "./parts.js";
 import { isReadyMade } from "./ready.js";
 import {
   forgetUser,
@@ -104,6 +105,27 @@ function askToForget(app, { id, name, registration }) {
 }
 
 /**
+ * The ways to a backup and back from one: none in the tab of a link, which keeps
+ * nothing.
+ *
+ * @param {App} app
+ */
+function backupPart(app) {
+  if (isByLink()) {
+    return null;
+  }
+  const isThere = canBackUp(app);
+  return h(
+    "div",
+    { class: "backup" },
+    isThere && backupButton(app),
+    fileButton("restore", isThere ? "Restore" : "Restore a backup", {
+      label: "Restore a backup",
+    }),
+  );
+}
+
+/**
  * The foot of the aircraft page.
  *
  * @param {App} app
@@ -114,7 +136,7 @@ export function storedPart(app) {
     h(
       "p",
       { class: "fine" },
-      `${whatStays(app)} Safari clears a page's data after a week without a visit: SkyDemon has the originals.`,
+      `${whatStays(app)} Safari clears a page's data after a week without a visit. SkyDemon has your routes and aircraft, a backup your own figures too.`,
     ),
     user &&
       h(
@@ -139,7 +161,7 @@ export function storedPart(app) {
   return fold(app, "stored", {
     tag: "section",
     of: "stored",
-    head: (open) => h("h2", null, open("On this device")),
+    head: (open) => [h("h2", null, open("On this device")), backupPart(app)],
     more,
   });
 }

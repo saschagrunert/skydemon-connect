@@ -803,7 +803,14 @@ it as any other.
   the names of its waypoints. The page lists the people, their weights and the registration
   before you send it. The link isn't encrypted and has no end: whoever gets it,
   and each service it is sent by, can read the flights. The page itself uploads
-  nothing of it.
+  nothing of it. The link of the route alone, `#route=`, has its points and
+  altitudes as text and nothing else of the flight: opened, it only fills in the
+  field for a typed route.
+- **What a backup holds.** **Back up** saves a zip of the aircraft kept, with the
+  names and weights they have, and of what you entered, unencrypted, where you
+  put it. It has no flight, no SimBrief user and no sign-in. Of one restored the
+  page reads the aircraft and the figures it knows, up to 16 MB in all, and
+  nothing else.
 - **What may run in it.** The page's policy (Content-Security-Policy) lets it
   run only script files of its own site, its service worker among them, none
   written into the page, and load from nowhere but that site,

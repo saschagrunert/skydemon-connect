@@ -909,7 +909,11 @@ What it counts:
    most up to the altitudes flown. The diversion goes to 1,000 ft above the
    first alternate, at its altitude in SkyDemon, else the route's as picked,
    in the forecast wind where that has all of it, else in still air. Where the
-   wind is too strong for it nothing is said of the reserves.
+   wind is too strong for it nothing is said of the reserves. Beside it what is
+   left is held against the final reserve of EASA's AMC1 NCO.OP.125(b), 30
+   minutes for VFR by day, 45 by IFR, also in part, and where any of the flight
+   is at night, each at the burn of the cruise, which is more than that of
+   holding.
 10. On **Aircraft**, full tanks last through climb, cruise and descent from
     and to sea level, and 100 NM are cruise alone. Beyond the altitudes
     SkyDemon has for a power the nearest counts. An airspeed or a burn in cruise
@@ -1038,7 +1042,7 @@ NOTAMs:
     begins with `QF` or `QM`, unless an airfield of yours has no code. Apart are
     those for IFR only, unless a part of your route is IFR, and those that begin
     1,000 ft or more above your highest altitude, for a flight level also above
-    where it really is, see 52. Neither these nor those you pass have a triangle.
+    where it really is, see 54. Neither these nor those you pass have a triangle.
     Of more than eight on the way without one they are sorted by the subject of
     their Q-code: `QR`, `QW`, `QOB` and `QOL`, `QA`, radio and services (`QC`,
     `QG`, `QI`, `QN`, `QS`), airfields (`QF`, `QL`, `QM`), and others.
@@ -1106,46 +1110,53 @@ The legs, alternates nearby and links:
     east. It has the newest radar, 6 to 11 minutes old, those of the hour before
     and the DWD's forecast for 2 hours, 5 minutes apart. What the radars don't
     see is grey.
+39. A link of the route alone has each point by the code or the name that any
+    other page reads as the same one, else by its position, and the altitudes as
+    a flight plan has them, e.g. `#route=EDKB/N0110A045_TAU/N0110A065_EDFE`.
+40. A backup is a zip of the aircraft kept, as `.aircraft` files, and of
+    `figures.json` with what you entered. Restored, each aircraft, airfield and
+    kind of fuel of it takes the place of the same one here, the power you picked
+    last does not.
 
 The GAFOR, which is calculated, not the official one:
 
-39. It is made of the newest run of the DWD's model ICON-D2, every 3 hours, whose
+41. It is made of the newest run of the DWD's model ICON-D2, every 3 hours, whose
     cells are some 2 km wide, in periods of 2 hours that begin at even hours UTC.
     Of a period count its start, its middle and its end.
     It has a switch where some of the flight's way is between 45.7° and 55.2°
     north and 5.5° and 17.3° east, and is on by itself, until it is switched off,
     for a flight that isn't all IFR, leaves within 42 hours and would land no more
     than half an hour ago. For another it can be switched on, for that map alone.
-40. The ceiling is the lowest height where clouds cover more than half of the
+42. The ceiling is the lowest height where clouds cover more than half of the
     sky, above the reference altitude of the area or route, rounded down to
     100 ft. The model has no visibility: it is worked out from the humidity, the
     fog, the rain and the snow near the ground, as far as 10 km.
-41. Of an area count the ceiling and the visibility that three quarters of its
+43. Of an area count the ceiling and the visibility that three quarters of its
     cells reach, each by itself. Of a route count those that half of the cells
     within 2.2 NM reach, where it is worst along the way. Ground above the
     reference altitude is left out, as its summits are in clouds more often.
-42. The classes are those of each country, as the legend has them. Of the
+44. The classes are those of each country, as the legend has them. Of the
     weather the worst counts that a tenth of the cells have: isolated is less
     than half, occasional up to three quarters, widespread more.
-43. Against the DWD's own GAFOR of one day in January, 204 periods of areas,
+45. Against the DWD's own GAFOR of one day in January, 204 periods of areas,
     two thirds had the same class, and 95 % one no further than the next.
 
 Which areas are active:
 
-44. With EasyVFR Live the page asks along with the NOTAMs, see 24, for the
+46. With EasyVFR Live the page asks along with the NOTAMs, see 24, for the
     prohibited, restricted, danger and reserved areas (TRA and TSA) below FL195
     that the legs go through, not for those around the alternate: from the start
     of the day, or an hour before that of a later one, until 12 hours after its
     end.
-45. One is active where a time EasyVFR has for it is at most an hour from when
+47. One is active where a time EasyVFR has for it is at most an hour from when
     the flight is there, at the levels of that time where it has its own. It is
     not where EasyVFR says so, where it has other times alone, or where a NOTAM
     takes it back for all of that. Else it may be: without an exact answer, past
     a NOTAM's estimated end, or outside the time asked for. Where nobody knows
     when the flight is there, all times asked for count.
-46. The list has none that begins 1,000 ft or more above your highest altitude.
+48. The list has none that begins 1,000 ft or more above your highest altitude.
     The triangle and the ring are for those you are in at yours.
-47. In the drawing an area of openAIP's is the same as one of EasyVFR's where
+49. In the drawing an area of openAIP's is the same as one of EasyVFR's where
     both begin and end within 0.5 NM of each other on the way, with limits
     within 100 ft. Several alike aren't active only where none is. A prohibited
     area keeps its mark. An active one that openAIP doesn't have there is drawn,
@@ -1154,41 +1165,41 @@ Which areas are active:
 
 What there is to know of an airfield:
 
-48. Its hours are DFS's, for Germany. Of several that are of one time the
+50. Its hours are DFS's, for Germany. Of several that are of one time the
     shortest counts, as that of a part of a day beside one of all of it. They are
     those of the day in UTC on which the flight is there, without a forecast by
     the route's own time. Summer time is Europe's, sunset and sunrise are the
     airfield's, and holidays are those of all of Germany: a state's own count as
     any other day.
-49. Outside of them is an amber triangle where the airfield opens at some time of
+51. Outside of them is an amber triangle where the airfield opens at some time of
     that season without asking, or where it is closed. One that always wants to be
     asked has an open ring. Hours that DFS has only in words are `Hours in the AIP`.
-50. Without DFS's hours PPR is openAIP's, as are fuel, circuits, parachutes and
+52. Without DFS's hours PPR is openAIP's, as are fuel, circuits, parachutes and
     winches. Avgas will do for an aircraft that burns mogas, but not the other way
     round, and Jet A or A-1 for a diesel. Of circuits only those on the right are
     told, as that on the left is the usual one, and openAIP has neither for most of
     Europe. Runway lights are those of OurAirports and openAIP, which lack some.
-51. Less runway than OurAirports has counts where at least 10 m less is declared,
+53. Less runway than OurAirports has counts where at least 10 m less is declared,
     the takeoff run or the landing distance available: by DFS, and where it has
     nothing by openAIP, for a runway of about the same length. A runway of your own
     counts as you typed it in.
 
 Heights, weather and mountains, with a forecast:
 
-52. A flight level is higher or lower than it says by 27 ft for each hPa that
+54. A flight level is higher or lower than it says by 27 ft for each hPa that
     the lowest QNH along the flight, in whole hPa, is off 1013, rounded to 50
     ft. It is one for all of the flight. So the ground, the airspace and the
     drawing have it, and likewise the limits of airspace and NOTAMs that are
     flight levels. Time, fuel and wind are those of the level itself.
-53. A flight is in clouds where a pressure level near its altitude has clouds
+55. A flight is in clouds where a pressure level near its altitude has clouds
     over half of the sky, as the grey bands. They are icy from 0 °C to 10,000 ft
     above that height. Clouds alone have no sign for a flight by IFR.
-54. Showers are those of the model's weather codes 80 to 82, 85 and 86, at any
+56. Showers are those of the model's weather codes 80 to 82, 85 and 86, at any
     altitude. They count as thunderstorms with a CAPE of 1,000 J/kg or more, as
     do the codes from 95 on. An altitude has the sign of the worst:
     thunderstorms, ice, showers, clouds. At the line stretches less than 56 px
     apart share one.
-55. Names of mountains and passes are GeoNames', from 200 m up. A mountain is
+57. Names of mountains and passes are GeoNames', from 200 m up. A mountain is
     named up to 8 NM from the way, as the ground of 17 is of cells of 3 NM,
     where it is within 300 ft of the highest ground there: the highest of each 2
     NM. A pass is up to 1 NM from the way, of each 2 NM the one of most names.

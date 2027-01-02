@@ -2,7 +2,9 @@
  * Files in the page's address, #open= and a zip of them in Base64: an iPhone
  * or iPad has no other way for its share sheet to open them in a page. A
  * Shortcut makes it, see docs/web.md, and so does the page itself of a flight
- * to send, see send.js. What stands behind the # isn't sent to the server.
+ * to send, see send.js. Of that it also makes one of the route alone, #route=
+ * and it as text, short enough for a QR code. What stands behind the # isn't
+ * sent to the server.
  */
 
 /** @import { Notice, Source } from "./types.d.ts" */
@@ -12,6 +14,10 @@ import { toBase64 } from "./store.js";
 import { number } from "./text.js";
 
 const OPEN = "#open=";
+const ROUTE = "#route=";
+
+/** The most letters of a route that are taken, as a name may be long. */
+const LETTERS = 4000;
 
 /** The Shortcut's steps, for a pilot whose own lacks one. */
 const STEPS =
@@ -49,6 +55,51 @@ export const linkOf = (zip) =>
   location.pathname +
   OPEN +
   toBase64(zip).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+
+/** @param {string} hash that of an address */
+export const hasRoute = (hash) => hash.startsWith(ROUTE);
+
+/**
+ * The address of this page with a route as text, see ShortRoute, which stays to
+ * be read in it: a space is a _, as no route has one.
+ *
+ * @param {string} text
+ */
+export const routeLinkOf = (text) =>
+  location.origin +
+  location.pathname +
+  ROUTE +
+  encodeURIComponent(text.replaceAll(" ", "_")).replaceAll("%2F", "/");
+
+/**
+ * The route of an address, as it is typed.
+ *
+ * @param {string} hash
+ */
+export function routeOf(hash) {
+  const written = hash.slice(ROUTE.length);
+  let text = written;
+  try {
+    text = decodeURIComponent(written);
+  } catch {
+    // Not whole, or typed by hand: what can be read of it is seen.
+  }
+  return text
+    .slice(0, LETTERS)
+    .replace(/[_+\s]+/g, " ")
+    .trim();
+}
+
+/**
+ * From where to where a route as text may be, as nothing has read it yet.
+ *
+ * @param {string} text
+ */
+export function endsOf(text) {
+  const words = text.split(" ").map((word) => word.replace(/\/.*/, ""));
+  const last = words.pop() ?? "";
+  return words.length > 0 ? `${words[0]} to ${last}` : last;
+}
 
 /**
  * The files of an address. It throws where that isn't whole.

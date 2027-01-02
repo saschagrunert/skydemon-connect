@@ -1,7 +1,17 @@
 /** The files of an address, see page/link.js. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { filesOf, hasFiles, linkOf, notWhole, shownIn } from "../page/link.js";
+import {
+  endsOf,
+  filesOf,
+  hasFiles,
+  hasRoute,
+  linkOf,
+  notWhole,
+  routeLinkOf,
+  routeOf,
+  shownIn,
+} from "../page/link.js";
 import { linkTo, zipOf } from "./zip.js";
 
 const ROUTE = {
@@ -24,6 +34,37 @@ test("only an address with files has some", () => {
   for (const hash of ["", "#plan", "#open"]) {
     assert.ok(!hasFiles(hash), hash);
   }
+});
+
+test("a route alone stands in its link as it can be read", () => {
+  globalThis.location = { origin: "https://a.b", pathname: "/planner/" };
+  const text = "EDKB/N0109A045 SGB 502703N0074818E EDFE";
+  const link = routeLinkOf(text);
+  assert.equal(
+    link,
+    "https://a.b/planner/#route=EDKB/N0109A045_SGB_502703N0074818E_EDFE",
+  );
+  const { hash } = new URL(link);
+  assert.ok(hasRoute(hash) && !hasFiles(hash));
+  assert.equal(routeOf(hash), text);
+  assert.equal(
+    routeOf(new URL(routeLinkOf("Köln #1 & Bonn")).hash),
+    "Köln #1 & Bonn",
+  );
+  delete globalThis.location;
+  // As another program or a hand may write it.
+  for (const written of [
+    "EDKB%20SGB%20EDFE",
+    "EDKB+SGB+EDFE",
+    "EDKB SGB EDFE_",
+  ]) {
+    assert.equal(routeOf(`#route=${written}`), "EDKB SGB EDFE", written);
+  }
+  assert.equal(routeOf("#route=EDKB_100%"), "EDKB 100%");
+  assert.equal(routeOf(`#route=${"A".repeat(9999)}`).length, 4000);
+  assert.ok(!hasRoute("#plan"));
+  assert.equal(endsOf(text), "EDKB to EDFE");
+  assert.equal(endsOf("EDKB"), "EDKB");
 });
 
 test("the files come as they were, packed or not", async () => {

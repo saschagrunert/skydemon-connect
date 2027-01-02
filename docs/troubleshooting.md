@@ -1790,6 +1790,13 @@ figures. How they are made is in
   What it didn't keep is still in the tab: make room, and tap **Keep** again
   before you close it.
 
+- `The backup can't be read: …`,
+  `No backup of this page is in ….`,
+  `A backup can't be restored in the tab of a link.`
+
+  Open the `.zip` that **Back up** saved, as it was, on the page itself: a zip of
+  SkyDemon's files has to be unpacked first.
+
 - `The files in this link can't be read.`,
   `No files came with this link.`,
   `This browser can't open the files in a link.`

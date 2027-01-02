@@ -90,6 +90,22 @@ export interface Calls {
    * damaged.
    */
   restore: { arg: RestoreArg; answer: Kept };
+  /**
+   * A zip of the aircraft kept and of what the pilot typed in, bytes out: what
+   * isn't valid of that is left out.
+   */
+  backup: { arg: BackupArg; answer: Backup };
+  /**
+   * What a backup holds, bytes in: nothing changes. Problems: not-skydemon for
+   * another file, too-large, and damaged, also for a backup of a later page.
+   */
+  readBackup: { arg: None; answer: Backup };
+  /**
+   * Keeps the aircraft of a backup, bytes in, each in the place of its other
+   * version, as restore does: the page stores them, as keep gives them. What the
+   * pilot typed in it leaves to the page. Problems: as readBackup's.
+   */
+  restoreBackup: { arg: None; answer: Restored };
   /** Forgets a kept aircraft: the page removes its bytes. Problem: gone. */
   forget: { arg: AircraftArg; answer: Listing };
   /**
@@ -255,6 +271,8 @@ export interface Calls {
   flightPlan: { arg: SimBriefLinkArg; answer: FlightPlan };
   /** The flight's route for Navigraph Charts. Problem: gone. */
   chartsRoute: { arg: GroundArg; answer: ChartsRoute };
+  /** The flight's route alone, as a text for routeText. Problem: gone. */
+  shortRoute: { arg: GroundArg; answer: ShortRoute };
   /**
    * Reads a file of airports, bytes in, see internal/webplan's
    * airports.go: the page's own after the first drawing, or the example's
@@ -644,6 +662,38 @@ export interface NamedPoint {
    * reporting point's number, e.g. VP205, which SimBrief knows too.
    */
   fix: boolean;
+}
+
+/** What the page alone has, for a backup. */
+export interface BackupArg {
+  /** When it is, in ms. */
+  saved: number;
+  /** The pilot's, "" for none. */
+  currency: string;
+  mine: Mine;
+}
+
+/** What a backup holds. */
+export interface Backup {
+  saved: number;
+  /** Which nobody checked. */
+  currency: string;
+  mine: Mine;
+  aircraft: BackedUp[];
+}
+
+/** An aircraft of a backup. */
+export interface BackedUp {
+  name: string;
+  registration: string;
+  /** Whether the page keeps it, as Aircraft.kept: "other" for another version. */
+  kept: "no" | "same" | "other";
+}
+
+/** The aircraft of a backup that are kept again. */
+export interface Restored {
+  /** Aircraft.id of each. */
+  aircraft: string[];
 }
 
 /** What the page keeps of the pilot's own, see Calls.mine. */
@@ -1316,6 +1366,11 @@ export interface Choice {
   /** How long left lasts in cruise: below 0 as left is. */
   leftMin: number | null;
   /**
+   * How long it is to last at least, by the rule for the final reserve: 30 min
+   * for VFR by day, 45 at night and by IFR. Without a time it is by day.
+   */
+  ruleMin: number;
+  /**
    * The usable fuel at the takeoff: Fuel.usable less Fuel.taxi. Less what
    * is burned up to a place of path it is what is left there. Below 0 where
    * taxiing takes more than there is.
@@ -1693,6 +1748,8 @@ export interface Nearby {
    */
   left: number | null;
   leftMin: number | null;
+  /** As Choice.ruleMin, on the way there, too. */
+  ruleMin: number;
   /**
    * How much of its best runway is left, dry, without a wind and on a hot day,
    * null for an aircraft without figures. lengthM is how much there is to land
@@ -3103,6 +3160,8 @@ export interface TripTotals {
    */
   left: number | null;
   leftMin: number | null;
+  /** The Choice.ruleMin of the last. */
+  ruleMin: number;
   unit: FuelUnit;
   /** Whether all flights are in their wind, else all are in still air. */
   wind: boolean;
@@ -3315,6 +3374,16 @@ export interface FlightPlan {
    */
   enduranceMin: number | null;
   aboard: number | null;
+}
+
+/** A flight's route and its altitudes, without the aircraft and its people. */
+export interface ShortRoute {
+  /**
+   * Its points and altitudes as a text that routeText of another pilot's page
+   * reads as the same ones, by what that page knows, e.g. "EDKB/N0110A045 SGB
+   * EDFE": "" where there is none.
+   */
+  text: string;
 }
 
 /** A flight's route for Navigraph Charts. */

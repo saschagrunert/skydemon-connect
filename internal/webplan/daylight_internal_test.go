@@ -100,6 +100,53 @@ func TestNoteOfDaylight(t *testing.T) {
 	}
 }
 
+// The rule asks for 30 minutes by day, and for 45 at night, which begins on the
+// way here, and by IFR.
+func TestRuleMin(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		off    *int64
+		rules  Rules
+		want   int
+		nearby int
+	}{
+		"by day":               {new(exampleAt(14, 0).UnixMilli()), RulesVFR, 30, 30},
+		"in the twilight":      {new(exampleAt(19, 41).UnixMilli()), RulesVFR, 30, 45},
+		"at night":             {new(exampleAt(19, 42).UnixMilli()), RulesVFR, 45, 45},
+		"in the early morning": {new(exampleAt(2, 0).UnixMilli()), RulesVFR, 45, 45},
+		"without a time":       {nil, RulesVFR, 30, 30},
+		"by IFR":               {nil, RulesIFR, 45, 45},
+		"by IFR in part":       {new(exampleAt(14, 0).UnixMilli()), RulesMixed, 45, 45},
+	} {
+		p := openedPlanner(t, opening{Name: exampleFile})
+
+		f := p.flights[0]
+		for _, r := range f.Routes {
+			r.Head.OffBlocks, r.Head.Rules = tc.off, tc.rules
+		}
+
+		picked, err := p.pickOf(f.Head.ID, Picks{}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		s, err := sumsOf(picked)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got := s.ruleMin(); got != tc.want {
+			t.Errorf("%s: %d", name, got)
+		}
+
+		// A landing on from there a few minutes later.
+		if got := s.ruleMinAt(f.Routes[0].end(), 5); got != tc.nearby {
+			t.Errorf("%s, nearby: %d", name, got)
+		}
+	}
+}
+
 // With a forecast its own departure counts, and its wind.
 func TestNoteOfDaylightInWind(t *testing.T) {
 	t.Parallel()
@@ -210,7 +257,7 @@ func TestDarkAt(t *testing.T) {
 
 // Far enough north all of a short night may be on the way, with the takeoff and
 // the landing in the twilight.
-func TestPlanAtNight(t *testing.T) {
+func TestNightBetween(t *testing.T) {
 	t.Parallel()
 
 	// Stockholm and Turku.
@@ -219,21 +266,21 @@ func TestPlanAtNight(t *testing.T) {
 
 	for _, tc := range []struct {
 		off, long int
-		want      string
+		want      bool
 	}{
-		{21, 0, ""},
-		{21, 180, nightPlan},
-		{23, 0, nightPlan},
-		{24, 0, ""},
-		{24, 180, ""},
+		{21, 0, false},
+		{21, 180, true},
+		{23, 0, true},
+		{24, 0, false},
+		{24, 180, false},
 	} {
 		off := exampleAt(tc.off, 0)
-		if got := planAtNight(from, last, off, exampleAt(tc.off, tc.long)); got != tc.want {
-			t.Errorf("%d min from %v: %q", tc.long, off, got)
+		if got := nightBetween(from, last, off, exampleAt(tc.off, tc.long)); got != tc.want {
+			t.Errorf("%d min from %v: %v", tc.long, off, got)
 		}
 	}
 
-	if lands := exampleAt(24, 0); planAtNight(last, last, lands, lands) != "" {
+	if lands := exampleAt(24, 0); nightBetween(last, last, lands, lands) {
 		t.Error("the landing is at night, too")
 	}
 }

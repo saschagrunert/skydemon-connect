@@ -199,7 +199,7 @@ func (p *Planner) choiceOf(s *sums) Choice {
 		QNH:        s.QNH,
 		Top:        whole(s.topFt()),
 		Reached:    true,
-		Limit:      s.Limit,
+		Limit:      s.Limit, RuleMin: s.ruleMin(),
 	}
 
 	air := s.groundAir()

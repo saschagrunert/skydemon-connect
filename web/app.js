@@ -42,7 +42,7 @@ import {
 import { keepOpen, outdate, recallLast, reopenLast } from "./page/last.js";
 import { hasLast, keptOf, lastWith, readOnce } from "./page/lastkept.js";
 import { titleOf } from "./page/lastwords.js";
-import { hasFiles } from "./page/link.js";
+import { hasFiles, hasRoute, routeOf } from "./page/link.js";
 import {
   isLinkComing,
   linkNotice,
@@ -51,6 +51,7 @@ import {
 } from "./page/linked.js";
 import { LoadError, notLoaded } from "./page/load.js";
 import { drawn, styled } from "./page/pace.js";
+import { takeRoute } from "./page/paste.js";
 import { isBrief, nb, noticeBox } from "./page/parts.js";
 import { flightOf, pickFor, soundPicks } from "./page/picks.js";
 import { planView } from "./page/plan.js";
@@ -882,14 +883,17 @@ function showStep(event, isOpen = false, notice = null) {
   }
 }
 
+/** Whether the page's address brings something. */
+const isLink = () => hasFiles(location.hash) || hasRoute(location.hash);
+
 /**
- * Takes the files out of the page's address, "" for none: they are in it but
- * once, so that a reload, Back or a bookmark doesn't open them again, nor
- * shows the address whom they name.
+ * Takes the files or the route out of the page's address, "" for none: they are
+ * in it but once, so that a reload, Back or a bookmark doesn't open them again,
+ * nor shows the address whom they name.
  */
 function takeLinked() {
   const { hash } = location;
-  if (!hasFiles(hash)) {
+  if (!isLink()) {
     return "";
   }
   try {
@@ -901,18 +905,22 @@ function takeLinked() {
   return hash;
 }
 
+/** @param {string} hash what takeLinked took */
+const openAddress = (hash) =>
+  hasRoute(hash) ? takeRoute(app, routeOf(hash)) : openLinked(app, hash);
+
 /**
- * Goes a step back or forward, or opens the files of a link that came while
- * the page is open.
+ * Goes a step back or forward, or opens what a link brought that came while the
+ * page is open.
  *
  * @param {PopStateEvent} event
  */
 function followAddress(event) {
-  if (hasFiles(location.hash)) {
+  if (isLink()) {
     // The browser made a step of its own for it, which is no sheet's.
     step++;
     atSheet = false;
-    openLinked(app, takeLinked());
+    void openAddress(takeLinked());
   } else if (!steppedBySheet(event)) {
     showStep(event);
   }
@@ -1286,7 +1294,7 @@ async function start() {
   // What was picked so far waits for what is opened again.
   void apart(() => watchPicks(app, fields));
   if (linked) {
-    void apart(() => openLinked(app, linked));
+    void apart(() => openAddress(linked));
   }
   await reopening;
   haveReopened();

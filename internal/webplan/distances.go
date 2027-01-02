@@ -33,14 +33,22 @@ const (
 	heavierText = "heavier without refuelling, %s kg at takeoff counted"
 )
 
-// takeMine answers mine: what isn't valid is left out, as one kept by another
-// version of the page mustn't stop it.
+// takeMine answers mine.
 func (p *Planner) takeMine(mine Mine) (None, error) { //nolint:gocritic // as all calls take theirs
-	mine.Distances = slices.DeleteFunc(mine.Distances, func(o OwnOf) bool { return !o.valid() })
+	mine.clean()
+	p.mine = mine
 
-	valid := make([]MyRunway, 0, len(mine.Runways))
+	return None{}, nil
+}
 
-	for _, one := range mine.Runways {
+// clean leaves out what isn't valid, as one kept by another version of the page
+// mustn't stop it.
+func (m *Mine) clean() {
+	m.Distances = slices.DeleteFunc(m.Distances, func(o OwnOf) bool { return !o.valid() })
+
+	valid := make([]MyRunway, 0, len(m.Runways))
+
+	for _, one := range m.Runways {
 		number, side, ok := runwayNumber(strings.ToUpper(one.Name))
 
 		switch {
@@ -59,18 +67,15 @@ func (p *Planner) takeMine(mine Mine) (None, error) { //nolint:gocritic // as al
 		}
 	}
 
-	mine.Runways = valid
-	mine.Rates = slices.DeleteFunc(mine.Rates, func(r MyRate) bool { return !r.valid() })
-	mine.Prices = slices.DeleteFunc(mine.Prices, func(f FuelPrice) bool { return !f.valid() })
-	mine.Powers = slices.DeleteFunc(mine.Powers, func(m MyPower) bool { return !m.valid() })
-	mine.Minima = slices.DeleteFunc(mine.Minima, func(m Minima) bool { return !m.valid() })
-	p.mine = mine
-
-	return None{}, nil
+	m.Runways = valid
+	m.Rates = slices.DeleteFunc(m.Rates, func(r MyRate) bool { return !r.valid() })
+	m.Prices = slices.DeleteFunc(m.Prices, func(f FuelPrice) bool { return !f.valid() })
+	m.Powers = slices.DeleteFunc(m.Powers, func(o MyPower) bool { return !o.valid() })
+	m.Minima = slices.DeleteFunc(m.Minima, func(o Minima) bool { return !o.valid() })
 }
 
 // UnmarshalJSON reads m, but for the entries that aren't of their type, for
-// the same reason as takeMine.
+// the same reason as clean.
 func (m *Mine) UnmarshalJSON(data []byte) error {
 	var all struct {
 		Distances []jsontext.Value `json:"distances"`

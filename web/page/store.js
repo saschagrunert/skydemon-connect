@@ -631,6 +631,27 @@ export const keepCurrency = (currency) =>
 /** The currency kept, which nobody checked, null where none was picked. */
 export const keptCurrency = () => get(browserStorage, CURRENCY);
 
+/** Whether the browser was asked since the page is open. */
+let isAsked = false;
+
+/**
+ * Asks the browser not to clear what the page keeps when it needs room, in a tap
+ * of the pilot's that has it keep what SkyDemon lacks, and once: Firefox asks the
+ * pilot then. Most decide by themselves, and Safari doesn't say that it clears
+ * nothing after a week, so nobody is promised anything.
+ */
+export function askToStay() {
+  if (isAsked) {
+    return;
+  }
+  isAsked = true;
+  void quietly(
+    async () => navigator.storage.persist(),
+    false,
+    () => true,
+  );
+}
+
 // ---- The browser: whether each flight gets its forecast by itself
 
 const ALWAYS = "forecast";

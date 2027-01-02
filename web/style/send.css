@@ -58,3 +58,22 @@
   background: var(--seg);
   overflow-wrap: anywhere;
 }
+
+/* The route's QR code, dark on white in both looks, as a camera wants it. */
+.sending .code {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 12px;
+  font-size: var(--t5);
+  color: var(--dim);
+}
+
+.code svg {
+  flex: none;
+  width: 11.5rem;
+  border-radius: 8px;
+  background: #fff;
+  fill: #000;
+  shape-rendering: crispedges;
+}
