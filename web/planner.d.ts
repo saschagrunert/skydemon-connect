@@ -1738,7 +1738,7 @@ export interface NotamPoint {
   lon: number;
 }
 
-/** A flight as picked, and areas of NOTAMs. */
+/** A flight as picked, and areas of NOTAMs, or others the page got. */
 export interface NotamSpacesArg {
   flight: string;
   picks: PartialPicks;
@@ -1769,6 +1769,8 @@ export interface NotamLimit {
  */
 export interface NotamSpaces {
   spaces: NotamSpace[];
+  /** Those that are missing, by their number in NotamSpacesArg.areas. */
+  lacks: number[];
 }
 
 /** Where the way goes through an area, as Space has it. */
@@ -1776,6 +1778,11 @@ export interface NotamSpace {
   /** Its number in NotamSpacesArg.areas, from 0 on. */
   area: number;
   nm: number[];
+  /**
+   * The minutes the flight is there at the first and the last of them: null
+   * where nobody knows how the aircraft flies.
+   */
+  min: [number, number] | null;
   low: number[];
   high: number[];
   in: [number, number][];

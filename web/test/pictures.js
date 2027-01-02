@@ -14,7 +14,16 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { withAirspace } from "./airspaces.js";
 import { asksForTile } from "./charts.js";
 import { dateIs } from "./date.js";
-import { AREAS, EasyVFR, SOME, briefing } from "./notams.js";
+import {
+  AREAS,
+  EasyVFR,
+  SOME,
+  briefing,
+  found,
+  level,
+  outline,
+  restricted,
+} from "./notams.js";
 import {
   CESSNA,
   DA40,
@@ -263,6 +272,16 @@ const PICTURES = {
   },
 };
 
+/** Which areas on the example's way are active, and when. */
+const ACTIVE = [
+  restricted("ED-D 98", 2, outline(7.6, 49, 7.7, 52), {
+    ...{ high: level(60), status: "active-aup", hours: ["13:00-16:00"] },
+  }),
+  restricted("ED-R 97", 1, outline(8.1, 49, 8.3, 52), {
+    ...{ high: level(70), status: "active-aup", hours: ["18:00-20:00"] },
+  }),
+];
+
 /** Has a PNG lose what its pixels don't need. */
 async function optimiser() {
   const dir = "@jsquash/oxipng/codec/pkg/squoosh_oxipng";
@@ -280,7 +299,9 @@ async function pictureOf(browser, url, picture) {
   const { width, height, scale = 1, act, part } = picture;
   const { before, report = reportsOf(REPORTS), ground = SKY } = picture;
   const easy = new EasyVFR();
-  easy.brief = () => briefing([...SOME, ...AREAS.slice(0, 2)]);
+  const scope = "dynam";
+  easy.brief = () => briefing([...SOME, ...AREAS.slice(0, 2)], { scope });
+  easy.find = () => found(ACTIVE);
   const context = await browser.newContext({
     viewport: { width, height },
     deviceScaleFactor: scale,

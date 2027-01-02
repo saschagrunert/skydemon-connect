@@ -559,7 +559,8 @@ class View {
       (choice) =>
         scene.question === "departure"
           ? null
-          : flight.spaces(picksOf(choice)).worst,
+          : // What is active is only known of the route picked.
+            flight.spaces(picksOf(choice), scene.question === "route").worst,
     );
   }
 

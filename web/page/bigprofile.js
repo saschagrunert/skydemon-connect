@@ -124,11 +124,12 @@ export class BigProfile {
   #label({ spaces: { spaces } }) {
     const all = spaces
       .filter((space) => space.in.length > 0)
-      .map(({ kind, name, floor, ceiling }) =>
+      .map(({ kind, name, floor, ceiling, told }) =>
         [
           ...[KINDS[kind], name],
           floor && `from ${floor}`,
           ceiling && `${floor ? "to" : "up to"} ${ceiling}`,
+          told && `(${told})`,
         ]
           .filter(Boolean)
           .join(" "),
@@ -175,7 +176,8 @@ export class BigProfile {
  */
 function creditOf({ spaces: { known, gaps, spaces } }) {
   const notams = spaces.filter(({ kind }) => kind === "NOTAM").length;
-  const credit = notams > 0 && [" ", notamsCredit(), "."];
+  const isTold = spaces.some(({ told }) => told);
+  const credit = (notams > 0 || isTold) && [" ", notamsCredit(isTold), "."];
   if (!known || (spaces.length === notams && gaps.length > 0)) {
     return ["No airspace data here.", credit];
   }
@@ -184,7 +186,9 @@ function creditOf({ spaces: { known, gaps, spaces } }) {
     away(OPENAIP, "openAIP"),
     ", ",
     away(LICENCE, "CC BY-NC 4.0"),
-    `. A hint: not when it is active${notams > 0 ? "" : ", and no NOTAM"}. Not to navigate by.`,
+    isTold
+      ? ". A hint. Not to navigate by."
+      : `. A hint: not when it is active${notams > 0 ? "" : ", and no NOTAM"}. Not to navigate by.`,
     credit,
   ];
 }

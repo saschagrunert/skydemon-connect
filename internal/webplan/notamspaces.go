@@ -23,7 +23,8 @@ var limitsOf = map[LimitOf]airspace.Above{
 }
 
 // notamSpaces answers notamSpaces: what the page asks for is as the airspace on
-// the way is, see spacesOf. One whose ground isn't read is left out as long.
+// the way is, see spacesOf. One whose ground isn't read is left out as long, and
+// told.
 func (p *Planner) notamSpaces(arg NotamSpacesArg) (NotamSpaces, error) {
 	picked, err := p.pickOf(arg.Flight, arg.Picks, arg.Air)
 	if err != nil {
@@ -35,14 +36,14 @@ func (p *Planner) notamSpaces(arg NotamSpacesArg) (NotamSpaces, error) {
 		return NotamSpaces{}, err
 	}
 
-	out := NotamSpaces{Spaces: nil}
+	out := NotamSpaces{Spaces: nil, Lacks: nil}
 
 	along, _ := picked.Route.lengths()
 	if along[len(along)-1] > mostGroundNM {
 		return out, nil
 	}
 
-	line, path := picked.Route.straights(), s.heights()
+	line, path, passes := picked.Route.straights(), s.heights(), s.passes()
 
 	for i := range arg.Areas {
 		space := arg.Areas[i].space()
@@ -50,16 +51,20 @@ func (p *Planner) notamSpaces(arg NotamSpacesArg) (NotamSpaces, error) {
 			continue
 		}
 
-		for _, at := range line.in(space.Ring, space.Ring.Box()) {
+		for _, part := range line.in(space.Ring, space.Ring.Box()) {
 			var lacks lackedTiles
 
-			c := p.crossingOf(space, at, line, lacks.add)
+			c := p.crossingOf(space, part, line, lacks.add)
 			if len(lacks) > 0 {
+				out.Lacks = append(out.Lacks, i)
+
 				continue
 			}
 
 			told := c.told()
-			one := NotamSpace{Area: i, NM: told.NM, Low: told.Low, High: told.High, In: nil}
+			one := NotamSpace{
+				Area: i, NM: told.NM, Min: passes(part), Low: told.Low, High: told.High, In: nil,
+			}
 
 			for _, in := range c.within(path) {
 				one.In = append(one.In, in.rounded())
@@ -70,6 +75,23 @@ func (p *Planner) notamSpaces(arg NotamSpacesArg) (NotamSpaces, error) {
 	}
 
 	return out, nil
+}
+
+// passes tells the whole minutes a part of the way of s is flown in, nil where
+// nobody knows how the aircraft flies.
+func (s *sums) passes() func(span) *[2]int {
+	if s.Flown == nil {
+		return func(span) *[2]int { return nil }
+	}
+
+	moments := s.Flown.moments()
+
+	return func(part span) *[2]int {
+		return &[2]int{
+			int(math.Floor(minuteAt(moments, part.From))),
+			int(math.Ceil(minuteAt(moments, part.To))),
+		}
+	}
 }
 
 // space is a as an airspace, nil for an outline that is none. Without a limit

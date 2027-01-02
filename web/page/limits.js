@@ -16,7 +16,7 @@ import { fold } from "./fold.js";
 import { forSimBrief } from "./handover.js";
 import { nb } from "./parts.js";
 import { isCounted, picksOf, routeOf } from "./picks.js";
-import { cut } from "./text.js";
+import { cut, zuluOfDay } from "./text.js";
 
 /**
  * Whether what is said of a flight is that of one with a forecast: also while
@@ -38,14 +38,26 @@ export const hasWindWords = (app, flight) =>
  * @param {Spaces | null} spaces
  * @param {boolean} hasNotams whether its NOTAMs came, whose areas the drawing
  *   has then
+ * @param {number | null} activeAt as of when it has which areas are active, as
+ *   paper doesn't get that again
  */
-export const limitsPart = (app, flight, plan, spaces, hasNotams) =>
+export const limitsPart = (app, flight, plan, spaces, hasNotams, activeAt) =>
   fold(app, "limits", {
     tag: "div",
     of: "limits",
     head: (open) =>
       !app.room.big && open(uncheckedWords(app, flight, plan, spaces)),
-    more: limitsWords(app, flight, plan, spaces, hasNotams),
+    more: limitsWords(
+      app,
+      flight,
+      plan,
+      spaces,
+      activeAt !== null
+        ? ` Active areas as of ${zuluOfDay(activeAt, Date.now())}.`
+        : !hasNotams && spaces?.spaces.length
+          ? BARE
+          : "",
+    ),
   });
 
 /**
@@ -86,10 +98,10 @@ const BARE = " The airspace is without NOTAMs.";
  * @param {Flight} flight
  * @param {Plan} plan
  * @param {Spaces | null} spaces
- * @param {boolean} hasNotams
+ * @param {string} sky what there is to say of the airspace drawn
  * @returns {Child}
  */
-function limitsWords(app, flight, plan, spaces, hasNotams) {
+function limitsWords(app, flight, plan, spaces, sky) {
   // With the reserves the alternate is counted, too, or a note tells of it.
   const isNeeded = plan.flown.needed !== null;
   const route = routeOf(flight, plan);
@@ -98,7 +110,6 @@ function limitsWords(app, flight, plan, spaces, hasNotams) {
   const unchecked = app.room.big
     ? uncheckedWords(app, flight, plan, spaces)
     : "";
-  const isBare = !hasNotams && Boolean(spaces?.spaces.length);
   const isWindyNext = hasWindWords(app, flight);
   const left = [
     !isNeeded && "reserve",
@@ -113,10 +124,10 @@ function limitsWords(app, flight, plan, spaces, hasNotams) {
           alternate && [", alternate ", nb(alternateName(alternate))],
         ". ",
         unchecked,
-        isBare && BARE,
+        sky,
         " SkyDemon's own figures decide.",
       ]
-    : [unchecked, isBare && BARE];
+    : [unchecked, sky];
   // A big screen has it at the button.
   const others = app.room.big
     ? ""

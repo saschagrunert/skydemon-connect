@@ -58,17 +58,18 @@ import { zuluOfDay } from "./text.js";
 const SITE = "https://notambriefing.com/";
 
 /** @param {unknown} value */
-const textOf = (value) => (typeof value === "string" ? value.trim() : "");
+export const textOf = (value) =>
+  typeof value === "string" ? value.trim() : "";
 
 /** @param {unknown} value */
-const timeOf = (value) => Date.parse(textOf(value));
+export const timeOf = (value) => Date.parse(textOf(value));
 
 /**
  * An address on NOTAMbriefing.com, "" for any other.
  *
  * @param {unknown} value
  */
-const linkOf = (value) => {
+export const linkOf = (value) => {
   const link = textOf(value);
   return link === SITE.slice(0, -1) || link.startsWith(SITE) ? link : "";
 };
@@ -345,7 +346,9 @@ export function groupsOf(all, plan, isVFR, times = UNKNOWN) {
     }));
 }
 
-const [WAY, PASSED, APART] = ["way", "passed", "apart"];
+/** The id of the group of those on the way. */
+export const WAY = "way";
+const [PASSED, APART] = ["passed", "apart"];
 const NAMES = new Map([
   [WAY, "On the way"],
   [PASSED, "Airfields you pass"],

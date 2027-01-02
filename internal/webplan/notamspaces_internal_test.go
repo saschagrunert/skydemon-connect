@@ -33,6 +33,10 @@ func notamSpaceText(tb testing.TB, p *Planner, picks Picks, areas ...NotamArea) 
 			fmt.Sprintf("%d: %d-%d in %d", one.Area, one.Low[0], one.High[0], len(one.In)))
 	}
 
+	for _, area := range got.Lacks {
+		out = append(out, fmt.Sprintf("%d lacks", area))
+	}
+
 	return strings.Join(out, ", ")
 }
 
@@ -100,7 +104,7 @@ func TestNotamSpacesOverGround(t *testing.T) {
 		areaOver(7.6, 7.9, nil, nil),
 	}
 
-	if got := notamSpaceText(t, p, Picks{}, areas...); got != "1: -2000-66000 in 1" {
+	if got := notamSpaceText(t, p, Picks{}, areas...); got != "1: -2000-66000 in 1, 0 lacks" {
 		t.Error(got)
 	}
 
@@ -112,6 +116,27 @@ func TestNotamSpacesOverGround(t *testing.T) {
 	if got := notamSpaceText(t, p, Picks{}, areas...); !strings.HasPrefix(got, "0: -2000-") ||
 		!strings.HasSuffix(got, " in 0, 1: -2000-66000 in 1") {
 		t.Error(got)
+	}
+}
+
+// The page gets when the flight is there, by its time to each place.
+func TestNotamSpacesWhen(t *testing.T) {
+	t.Parallel()
+
+	p := steppedPlanner(t, evenLevels)
+
+	got, err := p.notamSpaces(NotamSpacesArg{
+		Flight: p.flights[0].Head.ID,
+		Areas:  []NotamArea{areaOver(0, 20, nil, nil), areaOver(7.6, 7.9, nil, nil)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	all, part := got.Spaces[0].Min, got.Spaces[1].Min
+	if all == nil || part == nil || all[0] != 0 || part[0] <= 0 || part[1] <= part[0] ||
+		all[1] <= part[1] {
+		t.Errorf("%v of %v", part, all)
 	}
 }
 
