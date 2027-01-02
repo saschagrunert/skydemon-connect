@@ -37,46 +37,19 @@ const (
 	sharedLetters = 2
 )
 
-// match is how well a point is what is typed, the best first.
-type match int
-
-const (
-	matchCode match = iota
-	matchName
-	matchCodeStart
-	matchNameStart
-	matchWordStart
-	noMatch
-)
-
-// from is m of a point that is nm off, or makes the way so much longer: a code
-// that many share is as the start of one there, unless it is near.
-func (m match) from(isShared bool, nm float64) match {
-	if isShared && nm > sharedWithinNM {
-		return max(m, matchCodeStart)
-	}
-
-	return m
-}
-
 // candidate is a point that may be what is typed.
 type candidate struct {
+	// likely has as Off how much longer it makes the way, of a text see away.
+	likely
+
 	Point *flightplan.Point
 	Kind  PointKind
 	// Ident is what it is called where pointOf has nothing for it.
 	Ident string
-	Match match
-	// Small is whether it is an airfield without runways, which comes after the
-	// others that match as well.
-	Small bool
-	// Shared is whether its code is what is typed, and many points have that.
-	Shared bool
 	// Fields are as in place.
 	Fields string
-	// At, MoreNM and Here are as in FoundPoint.
-	At     int
-	MoreNM float64
-	Here   bool
+	// At is as in FoundPoint.
+	At int
 }
 
 // find answers find.
@@ -85,24 +58,11 @@ func (p *Planner) find(arg FindPointsArg) (FoundPoints, error) {
 		return FoundPoints{}, problem(ProblemBadCall, strconv.Itoa(len(arg.Points))+" points")
 	}
 
-	all := p.candidates(arg.Text)
-	for i := range all {
-		one := &all[i]
-		one.At, one.MoreNM = leastDetour(one.Point, arg.Points)
-		one.Match = one.Match.from(one.Shared, one.MoreNM)
-		one.Here = isAmong(arg.Points, &RoutePoint{
-			Own: nil, Lat: one.Point.Lat, Lon: one.Point.Lon, Kind: one.Kind,
-			ID: one.Ident, Coded: true, Name: "",
-			LevelFt: 0, FlightLevel: false, LevelAtEnd: false, NM: 0,
-		})
-	}
+	all := p.candidates(arg.Text, arg.Points)
+	near := nearNM(all, func(one *candidate) *likely { return &one.likely })
 
 	slices.SortStableFunc(all, func(a, b candidate) int {
-		return cmp.Or(
-			cmp.Compare(a.Match, b.Match), compareBools(a.Small, b.Small),
-			compareBools(a.Here, b.Here),
-			cmp.Compare(a.MoreNM, b.MoreNM),
-		)
+		return compareLikely(&a.likely, &b.likely, near)
 	})
 
 	out := FoundPoints{Found: nil}
@@ -113,9 +73,8 @@ func (p *Planner) find(arg FindPointsArg) (FoundPoints, error) {
 		}
 
 		one, ok := p.foundPoint(&all[i], arg.Points)
-		// A file opened may have a point that the file of airports has as well.
 		if !ok || slices.ContainsFunc(out.Found, func(o FoundPoint) bool {
-			return o.Point.isSame(&one.Point)
+			return o.Point.hides(&one.Point)
 		}) {
 			continue
 		}
@@ -184,7 +143,7 @@ func (p *Planner) pointAt(arg PointAtArg) (RoutePoint, error) {
 // put into, and whether it is to be offered.
 func (p *Planner) foundPoint(c *candidate, points []RoutePoint) (FoundPoint, bool) {
 	name := p.pointOf(c.Point)
-	if c.MoreNM > farthestNM || c.Small && name.ID != c.Ident {
+	if c.Off > farthestNM || c.Small && name.ID != c.Ident {
 		// A heliport on an airfield is called by that, see places.at.
 		return FoundPoint{}, false
 	}
@@ -197,7 +156,7 @@ func (p *Planner) foundPoint(c *candidate, points []RoutePoint) (FoundPoint, boo
 			LevelFt: leg.LevelFt, FlightLevel: leg.FlightLevel, LevelAtEnd: leg.LevelAtEnd,
 			NM: 0,
 		},
-		At: c.At, MoreNM: tenth(c.MoreNM), Here: false,
+		At: c.At, MoreNM: tenth(c.Off), Here: false,
 	}
 
 	out.Here = isAmong(points, &out.Point)
@@ -210,6 +169,15 @@ func isAmong(points []RoutePoint, one *RoutePoint) bool {
 	return slices.ContainsFunc(points, func(o RoutePoint) bool { return o.isSame(one) })
 }
 
+// isAmong reports whether a is a point of points already.
+func (a *place) isAmong(points []RoutePoint) bool {
+	return isAmong(points, &RoutePoint{
+		Own: nil, Lat: a.Lat, Lon: a.Lon, Kind: a.Kind,
+		ID: cmp.Or(a.Code, a.Name), Coded: true, Name: "",
+		LevelFt: 0, FlightLevel: false, LevelAtEnd: false, NM: 0,
+	})
+}
+
 // isSame reports whether two points are one: of the same name about there, as
 // SkyDemon and the file of airports have each a little elsewhere, or at the same
 // place.
@@ -218,6 +186,13 @@ func (p *RoutePoint) isSame(other *RoutePoint) bool {
 
 	return away <= atPointM || p.Coded && other.Coded && p.ID == other.ID && p.Kind == other.Kind &&
 		away <= airfieldWithinM
+}
+
+// hides reports whether the other needs no row of its own behind p, as it is the
+// same: a file opened may have a point that the file of airports has as well. An
+// airfield has one behind the radio aid on it.
+func (p *RoutePoint) hides(other *RoutePoint) bool {
+	return p.isSame(other) && (other.Kind != PointAerodrome || p.Kind == PointAerodrome)
 }
 
 // leastDetour is before which of points one is put in for the least way more,
@@ -241,16 +216,26 @@ func leastDetour(one *flightplan.Point, points []RoutePoint) (int, float64) {
 	return best, max(least, 0) / position.MetersPerNM
 }
 
-// candidates are the points that may be what is typed: of a position that alone.
-func (p *Planner) candidates(text string) []candidate {
+// candidates are the points that may be what is typed, to be put between the
+// points of a route: of a position that alone.
+func (p *Planner) candidates(text string, points []RoutePoint) []candidate {
 	text = strings.Join(strings.Fields(text), " ")
 
 	lat, lon, ok := positionOf(text)
 	if ok {
-		return []candidate{{
-			Point: filePoint(lat, lon, PointWaypoint), Kind: PointWaypoint,
-			Ident: strings.ToUpper(text), Match: matchCode,
-		}}
+		point := filePoint(lat, lon, PointWaypoint)
+		before, more := leastDetour(point, points)
+
+		return []candidate{
+			{
+				Match: matchCode,
+				Off:   more,
+				Point: point,
+				Kind:  PointWaypoint,
+				Ident: strings.ToUpper(text),
+				At:    before,
+			},
+		}
 	}
 
 	want := newSought(text)
@@ -266,11 +251,16 @@ func (p *Planner) candidates(text string) []candidate {
 			return
 		}
 
-		out = append(out, candidate{
-			Point: filePoint(one.Lat, one.Lon, one.Kind), Kind: one.Kind,
-			Ident: cmp.Or(one.Code, one.Name), Match: how, Small: one.Small,
-			Shared: one.sharesCode() && strings.EqualFold(one.Code, want.Code),
-		})
+		point, called := filePoint(one.Lat, one.Lon, one.Kind), cmp.Or(one.Code, one.Name)
+		at, more := leastDetour(point, points)
+		isShared := one.sharesCode() && strings.EqualFold(one.Code, want.Code)
+
+		c := candidate{
+			likely: likelyOf(one, how, isShared, more),
+			Point:  point, Kind: one.Kind, Ident: called, At: at,
+		}
+		c.Here = one.isAmong(points)
+		out = append(out, c)
 	})
 
 	return out
@@ -288,6 +278,7 @@ func (p *Planner) eachPoint(take func(one *place)) {
 			Lon:         lon,
 			Small:       false,
 			Reports:     false,
+			Served:      true, // or SkyDemon wouldn't have it
 			Fix:         false,
 			ElevationFt: nil,
 			Runways:     "",

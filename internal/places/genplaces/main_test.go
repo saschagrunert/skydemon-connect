@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/enough"
 	"github.com/saschagrunert/skydemon-connect/internal/geonames"
 	"github.com/saschagrunert/skydemon-connect/internal/places"
 )
@@ -84,7 +85,7 @@ func TestRun(t *testing.T) {
 	writeZip(t, input, "cities500.txt", strings.Join(lines, "\n")+"\n",
 		time.Date(2026, 11, 29, 4, 35, 0, 0, time.UTC))
 
-	got, err := run(input, out)
+	got, err := run(input, out, nil)
 	if err != nil || got.places != 5 || got.skipped != 6 {
 		t.Fatalf("%+v: %v", got, err)
 	}
@@ -188,7 +189,7 @@ func TestRunFails(t *testing.T) {
 	other := filepath.Join(dir, "cities500.zip")
 	writeZip(t, other, "readme.txt", "no places", time.Now())
 
-	_, err := run(other, out)
+	_, err := run(other, out, nil)
 	if !errors.Is(err, geonames.ErrNoText) {
 		t.Errorf("no text: %v", err)
 	}
@@ -196,14 +197,40 @@ func TestRunFails(t *testing.T) {
 	empty := filepath.Join(dir, "cities1000.zip")
 	writeZip(t, empty, "cities1000.txt", "1\tKurz\n", time.Now())
 
-	_, err = run(empty, out)
+	_, err = run(empty, out, nil)
 	if !errors.Is(err, errNoPlaces) {
 		t.Errorf("no places: %v", err)
 	}
 
-	_, err = run(filepath.Join(dir, "missing.zip"), out)
+	_, err = run(filepath.Join(dir, "missing.zip"), out, nil)
 	if err == nil {
 		t.Error("no error without the zip")
+	}
+
+	// The world has more places than a country, and each is in one.
+	few := filepath.Join(dir, "few", "cities500.zip")
+
+	err = os.Mkdir(filepath.Dir(few), 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	writeZip(t, few, "cities500.txt", strings.Replace(
+		geoNamesLine("Testhausen", "", "50", "8"), "QQ", "", 1)+"\n", time.Now())
+
+	_, err = run(few, out, leastOf("cities500"))
+	if !errors.Is(err, enough.ErrTooFew) {
+		t.Errorf("too few: %v", err)
+	}
+
+	_, err = run(few, out, map[string]int{allPlaces: 1, withCountry: 1})
+	if !errors.Is(err, enough.ErrTooFew) || !strings.HasSuffix(err.Error(),
+		": 0 places with a country, not 1") {
+		t.Errorf("no country: %v", err)
+	}
+
+	if leastOf("AT") != nil {
+		t.Error("a country has a least")
 	}
 
 	_, err = os.Stat(out)

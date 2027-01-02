@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/saschagrunert/skydemon-connect/internal/airspace"
+	"github.com/saschagrunert/skydemon-connect/internal/enough"
 	"github.com/saschagrunert/skydemon-connect/internal/terrain"
 )
 
@@ -45,7 +47,7 @@ func generated(t *testing.T, items ...string) (*airspace.Tile, string) {
 		}
 	}
 
-	told, err := run(from, out)
+	told, err := run(from, out, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,9 +159,44 @@ func TestRunDamaged(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		_, err = run(from, t.TempDir())
+		_, err = run(from, t.TempDir(), nil)
 		if err == nil {
 			t.Errorf("%s: made", name)
+		}
+	}
+}
+
+// Far fewer of a kind than there were are as good as damaged: each kind has a least,
+// and without a file none is asked for.
+func TestRunTooFew(t *testing.T) {
+	t.Parallel()
+
+	from, out := filepath.Join(t.TempDir(), "airspaces.json"), filepath.Join(t.TempDir(), "out")
+
+	_, err := run(from, out, least())
+	if err != nil {
+		t.Error(err)
+	}
+
+	err = os.WriteFile(from, []byte(`{"fetched": "2027-01-01", "items": [`+
+		made("ED-R 1", 1, 8, ground, fl100, square)+`]}`), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = run(from, out, map[string]int{"R": 1, named: 1})
+	if err != nil {
+		t.Error(err)
+	}
+
+	_, err = run(from, out, map[string]int{"R": 1, named: 1, "CTR": 2})
+	if !errors.Is(err, enough.ErrTooFew) || !strings.Contains(err.Error(), ": 0 CTR, not 2") {
+		t.Errorf("%v", err)
+	}
+
+	for kind := range countsOf(nil) {
+		if least()[kind] < 1 {
+			t.Errorf("no least for %s", kind)
 		}
 	}
 }

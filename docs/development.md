@@ -99,6 +99,9 @@ wiring of the packages below into the tray's run and the console's.
   `src/efb/window.js` and of `tapNames`; a click on the page's own pin to
   `cmd/skydemon-connect/efbwindowpin.go`. `make screenshots` checks that
   the window shows each screenshot's page as the EFB does.
+- `internal/enough`: stops a build whose data has far less of something
+  than it had, as where a source calls a field otherwise, for `genairports`,
+  `genairspace` and `genplaces`.
 - `internal/exexml`: adds or removes SkyDemonConnect in MSFS's exe.xml.
 - `internal/feed`: sends the newest position to the outputs, keeps the
   sim's METARs the EFB app hands over and sends them as FIS-B, and tells
@@ -654,7 +657,10 @@ fetches [DFS's data sets](https://aip.dfs.de/datasets/) of Germany's waypoints,
 radio aids and obstacles, with `internal/webplan/fetchdfs`, into `build/dfs`.
 Where it can't get all of one of them, `tools/ci/fetch.sh` takes what it got up to a week
 before, and the run warns. Without that, as after a change of the fetching, the
-run fails, and the page published before stays. openAIP's API key is the
+run fails, and the page published before stays. So it does where a source has
+less than about half of what it had of airfields, frequencies, airspaces of a
+kind or the like, as after a change of its form: the tools that read it name what
+is missing, and `least` in each has the numbers. openAIP's API key is the
 repository's secret `OPENAIP_API_KEY`: that step alone gets it, and sends it in a
 request's header. DFS needs none. Without the folders, as in CI, `make web` makes
 the page without any of them, and with no radio aid known to be in service. To

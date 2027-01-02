@@ -981,14 +981,20 @@ The ground:
 
 A point to put into a route:
 
-19. It is found by its code first, then by its whole name, the start of its
-    code, the start of its name, and that of a later word in it. Of those alike
-    airfields without runways come last, then what the route has, then the
-    longer way. The code of an airfield is as a whole name of its reporting
-    points, and with one of theirs, e.g. `E EDFE`, as their code.
-    Many share the code of a reporting point, or one of two letters of a radio
-    aid: where such a point makes the way over 50 NM longer, its code counts as
-    the start of one.
+19. It is found by its code first, then by its whole name, then by the start of
+    its code, of its name or of a later word in it. In each of these three
+    airfields without runways come last, and what the route has before them. Of
+    the others found by a start, those that make the way at most 50 NM longer
+    than the nearest of them does come first. Among these, and among the rest,
+    radio aids not known to be in service come last, and the start of the code
+    counts before that of the name, and that before a later word's. Of those
+    alike the shorter way is first, that of an airfield found by its name taken
+    as 5 NM shorter, as a radio aid beside it may have that name, too. The
+    whole name of a radio aid not known to be in service counts as the start of
+    it. The code of an airfield is as a whole name of its reporting points, and
+    with one of theirs, e.g. `E EDFE`, as their code. Many share the code of a
+    reporting point, or one of two letters of a radio aid: where such a point
+    makes the way over 50 NM longer, its code counts as the start of one.
 20. Five are offered, none of which makes the way over 500 NM longer. It goes
     in where the way gets least longer, at the altitude of the leg there. On
     the map one dragged goes to the nearest point up to 24 px from the finger,
@@ -997,17 +1003,18 @@ A point to put into a route:
 
 A route typed or pasted:
 
-21. A word is a position, a code, or a whole name, also of up to three words. Of
-    those alike airfields without runways come last. Then a reporting point for
-    an airfield in the text is before other points, and one for other airfields
-    behind them. Then the shorter way counts: from the point before, with what
-    it adds from there to the destination. One that adds over 500 NM is none.
-    The two ends are airfields where there are some of that code.
-    Of a word being typed, from two characters of a code or three of a name on,
-    four at most are suggested that the text is read with then: as the first
-    point airfields first, then those that add at most 500 NM, then by rule 19,
-    the shorter way first: with its 50 NM from the point before, and what it
-    adds from there. Of those further off only codes are.
+21. A word is a position, a code, or a whole name, also of up to three words.
+    Of those alike airfields without runways come last. Then a reporting point
+    for an airfield in the text is before other points, and one for other
+    airfields behind them. Then the shorter way counts: from the point before,
+    with what it adds from there to the destination, as in rule 19. One that
+    adds over 500 NM is none. The two ends are airfields where there are some
+    of that code. The name of a radio aid within 2 NM of an airfield that has
+    it in its name is that airfield's. Of a word being typed, from two
+    characters of a code or three of a name on, four at most are suggested that
+    the text is read with then: as the first point airfields first, then those
+    that add at most 500 NM, then by rule 19, with the way from the point
+    before, and what it adds from there. Of those further off only codes are.
 22. What looks like an airway, e.g. `Z850`, is none but for a reporting point of
     an airfield in the text. `DCT`, `VFR`, `IFR`, speeds and the runway behind
     an airfield are passed over.

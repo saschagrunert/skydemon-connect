@@ -1,6 +1,9 @@
 package position
 
-import "math"
+import (
+	"math"
+	"slices"
+)
 
 // Ring is a ring of a polygon: its corners, each its latitude, then its
 // longitude, in degrees. The last may repeat the first, as GeoJSON's
@@ -131,4 +134,61 @@ func AreaKm2(rings []Ring) float64 {
 	}
 
 	return area * kmPerDeg * kmPerDeg
+}
+
+// Thinned is a ring without the corners that are at most withinM metres
+// off the line between those kept, and without a last that repeats the
+// first: its first corner always stays. Fewer than MinRing are left of
+// one that covers next to nothing, and none of one of fewer.
+func (r Ring) Thinned(withinM float64) Ring {
+	if len(r) < MinRing {
+		return nil
+	}
+
+	// Both ends are one corner: the farthest from it parts the ring.
+	if r[0] != r[len(r)-1] {
+		r = append(slices.Clip(r), r[0])
+	}
+
+	kept := make([]bool, len(r))
+	kept[0] = true
+	r.keepBetween(kept, 0, len(r)-1, withinM)
+
+	out := make(Ring, 0, len(r))
+
+	for i, corner := range r {
+		if kept[i] {
+			out = append(out, corner)
+		}
+	}
+
+	return out
+}
+
+// keepBetween keeps the corner farthest from the line between two kept,
+// where it is too far to go without, and then those between it and each
+// of them.
+func (r Ring) keepBetween(kept []bool, from, until int, withinM float64) {
+	farthest, most := -1, withinM
+
+	for i := from + 1; i < until; i++ {
+		if m := lineM(r[i], r[from], r[until]); m > most {
+			farthest, most = i, m
+		}
+	}
+
+	if farthest < 0 {
+		return
+	}
+
+	kept[farthest] = true
+	r.keepBetween(kept, from, farthest, withinM)
+	r.keepBetween(kept, farthest, until, withinM)
+}
+
+// lineM is about how many metres a position is from the line between two
+// others, as EdgeM has it.
+func lineM(p, a, b [2]float64) float64 {
+	return segmentDeg(p[0], 0, a[0], Norm180(a[1]-p[1]), b[0], Norm180(b[1]-p[1]),
+		math.Cos(p[0]/DegPerRad)) / DegPerRad * earthRadius
 }

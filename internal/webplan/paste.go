@@ -314,8 +314,13 @@ func (t *textReader) takePoint(text string, i, n int) bool {
 	}
 
 	if n := len(t.Out.Points); n > 0 {
-		if t.Out.Points[n-1].isSame(&out) {
-			// EDKB EDKB/29.
+		if last := &t.Out.Points[n-1]; last.isSame(&out) {
+			// EDKB EDKB/29, or an airfield behind the radio aid on it.
+			if !last.hides(&out) {
+				out.LevelFt, out.FlightLevel = last.LevelFt, last.FlightLevel
+				*last = out
+			}
+
 			return true
 		}
 
@@ -334,32 +339,47 @@ func (t *textReader) pointAt(text string, i, n int) *candidate {
 	if ok {
 		return &candidate{
 			Point: filePoint(lat, lon, PointWaypoint), Kind: PointWaypoint, Ident: text,
-			Match: matchCode, Small: false, Shared: false,
-			Fields: "", At: 0, MoreNM: 0, Here: false,
 		}
 	}
 
 	if field := t.endAt(i, n); field != nil {
-		return &candidate{
-			Point: field.point(), Kind: PointAerodrome, Ident: field.Code,
-			Match: matchCode, Small: field.Small, Shared: false,
-			Fields: "", At: 0, MoreNM: 0, Here: false,
-		}
+		return field.candidate()
 	}
 
 	isEnd := i == t.First || i+n-1 == t.Last
 
-	return t.nearest(t.Named[text], !isEnd && airwayRE.MatchString(text))
+	one := t.nearest(t.Named[text], !isEnd && airwayRE.MatchString(text))
+	if one != nil && one.Match == matchName && one.Kind == PointRadioAid {
+		return t.orItsField(one, text)
+	}
+
+	return one
+}
+
+// orItsField is the airfield that one, a radio aid of the name, is beside, if it
+// has that in its name, else one: only the radio aid of "Frankfurt-Hahn" is called
+// "Hahn" alone, but who types that means the airfield.
+func (t *textReader) orItsField(one *candidate, name string) *candidate {
+	field := t.places.at(one.Point.Lat, one.Point.Lon, PointAerodrome)
+	if want := newSought(name); field == nil || field.Small ||
+		want.matchesName(field.Name) == noMatch {
+		return one
+	}
+
+	return field.candidate()
+}
+
+// candidate is the airfield a as what its code is typed for.
+func (a *place) candidate() *candidate {
+	return &candidate{Point: a.point(), Kind: a.Kind, Ident: a.Code}
 }
 
 // nearest is the one of several that is meant, nil for none: the nearest, see
 // away, but a reporting point for an airfield of the text before others,
-// as each airfield has an E. What looks like an airway is one but for these.
+// as each airfield has an E, and an airfield before the radio aid of its name. What
+// looks like an airway is one but for reporting points for one of the text.
 func (t *textReader) nearest(all []candidate, isAirway bool) *candidate {
-	var (
-		best  *candidate
-		least float64
-	)
+	var best *candidate
 
 	for i := range all {
 		one := &all[i]
@@ -368,11 +388,13 @@ func (t *textReader) nearest(all []candidate, isAirway bool) *candidate {
 		}
 
 		away, ok := t.away(one.Point)
+		one.Off = away
+
 		if ok && (best == nil || cmp.Or(cmp.Compare(one.Match, best.Match),
 			compareBools(one.Small, best.Small),
 			cmp.Compare(t.fieldsOf(one), t.fieldsOf(best)),
-			cmp.Compare(away, least)) < 0) {
-			best, least = one, away
+			cmp.Compare(one.off(), best.off())) < 0) {
+			best = one
 		}
 	}
 
@@ -518,8 +540,8 @@ func (w *wantedTexts) want(text string) {
 // take notes a point with the texts that are it.
 func (w *wantedTexts) take(point *place) {
 	one := candidate{
-		Point: nil, Kind: point.Kind, Ident: cmp.Or(point.Code, point.Name), Match: matchCode,
-		Small: point.Small, Shared: false, Fields: point.Fields, At: 0, MoreNM: 0, Here: false,
+		likely: likelyOf(point, matchCode, false, 0), Point: nil, Kind: point.Kind,
+		Ident: cmp.Or(point.Code, point.Name), Fields: point.Fields, At: 0,
 	}
 
 	code := strings.ToUpper(point.Code)
@@ -543,7 +565,10 @@ func (w *wantedTexts) take(point *place) {
 	for _, text := range w.Names[[2]byte{capital(name[0]), capital(name[1])}] {
 		word, whole := wordAt(name, ident.Plain(text, ident.MaxName))
 		if text != code && word == 0 && whole {
-			one.Point, one.Match = filePoint(point.Lat, point.Lon, point.Kind), matchName
+			one.Point = filePoint(point.Lat, point.Lon, point.Kind)
+			// Also of a radio aid that may be no more: another of its name far off is
+			// less likely to be meant.
+			one.Match = matchName
 			w.Found[text] = append(w.Found[text], one)
 		}
 	}

@@ -26,19 +26,22 @@ const (
 
 // suggestion is a point that a word may become.
 type suggestion struct {
+	// likely has as Off how far it is from the point before with how much longer it
+	// makes the way to the next.
+	likely
+
 	Point *flightplan.Point
-	// Ident, Match and Small are as in candidate.
+	// Ident is as in candidate.
 	Ident string
-	Match match
-	Small bool
-	// NM is how far it is from the point before, 0 without one, and Away that with
-	// how much longer it makes the way to the next, by which the nearest is the
-	// likeliest.
-	NM, Away float64
-	// IsFar is whether it is further off than most are meant, and IsField whether it
+	// NM is how far it is from the point before, 0 without one.
+	NM float64
+	// IsFar is whether it is further off than most are meant, and IsStart whether it
 	// is an airfield for the first point.
-	IsFar, IsField bool
+	IsFar, IsStart bool
 }
+
+// group is which of those that are told apart first s is of.
+func (s *suggestion) group() [2]bool { return [2]bool{s.IsStart, s.IsFar} }
 
 // suggest answers suggest.
 func (p *Planner) suggest(arg SuggestArg) (Suggestions, error) {
@@ -116,7 +119,7 @@ func (p *Planner) readable(
 
 		one, ok := p.suggestedPoint(&all[i])
 		if !ok || slices.ContainsFunc(out, func(o Suggestion) bool {
-			return o.Point.isSame(&one.Point)
+			return o.Point.hides(&one.Point)
 		}) || !isNew(p.readWords(routes[i], named).Points, first, &one.Point) {
 			continue
 		}
@@ -150,10 +153,13 @@ func (p *Planner) suggestedPoint(s *suggestion) (Suggestion, bool) {
 
 // likeliest are the points that want may begin, between those from before it and
 // those onward behind it: an airfield as the first point, then those near the
-// way, then as of a search, and the nearest of those alike. Of those far off only
-// a code is meant.
+// way, then as of a search. Of those far off only a code is meant.
 func (p *Planner) likeliest(want *sought, from, onward []RoutePoint) []suggestion {
 	var all []suggestion
+
+	// Those beside the word aren't meant again, but one before may be, as of a round
+	// trip.
+	beside := slices.Concat(from[max(len(from)-1, 0):], onward[:min(len(onward), 1)])
 
 	p.eachPoint(func(one *place) {
 		how := want.matches(one.Code, one.Name)
@@ -162,24 +168,35 @@ func (p *Planner) likeliest(want *sought, from, onward []RoutePoint) []suggestio
 		}
 
 		s := suggestion{
-			Point: filePoint(one.Lat, one.Lon, one.Kind),
-			Ident: cmp.Or(one.Code, one.Name), Match: how, Small: one.Small,
-			NM: 0, Away: 0, IsFar: false,
-			IsField: len(from) == 0 && one.Kind == PointAerodrome,
+			Point: filePoint(one.Lat, one.Lon, one.Kind), Ident: cmp.Or(one.Code, one.Name),
+			NM: 0, IsFar: false, IsStart: len(from) == 0 && one.Kind == PointAerodrome,
 		}
-		p.place(&s, from, onward)
-		s.Match = how.from(how == matchCode && one.sharesCode(), s.Away)
+		s.likely = likelyOf(one, how, how == matchCode && one.sharesCode(),
+			p.place(&s, from, onward))
+		s.Here = one.isAmong(beside)
 
 		if !s.IsFar || how == matchCode || how == matchCodeStart {
 			all = append(all, s)
 		}
 	})
 
+	// The airfields for the first point come before all others, however near these
+	// are, and those far off behind, however near to the point before.
+	near := map[[2]bool]float64{}
+	for _, group := range [][2]bool{{false, false}, {false, true}, {true, false}, {true, true}} {
+		near[group] = nearNM(all, func(one *suggestion) *likely {
+			if one.group() != group {
+				return nil
+			}
+
+			return &one.likely
+		})
+	}
+
 	slices.SortStableFunc(all, func(a, b suggestion) int {
 		return cmp.Or(
-			compareBools(b.IsField, a.IsField), compareBools(a.IsFar, b.IsFar),
-			cmp.Compare(a.Match, b.Match), compareBools(a.Small, b.Small),
-			cmp.Compare(a.Away, b.Away),
+			compareBools(b.IsStart, a.IsStart), compareBools(a.IsFar, b.IsFar),
+			compareLikely(&a.likely, &b.likely, near[a.group()]),
 		)
 	})
 
@@ -188,8 +205,8 @@ func (p *Planner) likeliest(want *sought, from, onward []RoutePoint) []suggestio
 
 // place says how far s is from the way, which has the points from before it and
 // the points onward behind it, and without any from the start of the last
-// flight.
-func (p *Planner) place(s *suggestion, from, onward []RoutePoint) {
+// flight. It returns what s has as Off.
+func (p *Planner) place(s *suggestion, from, onward []RoutePoint) float64 {
 	between := slices.Clone(from[max(len(from)-1, 0):])
 	between = append(between, onward[:min(len(onward), 1)]...)
 
@@ -199,20 +216,23 @@ func (p *Planner) place(s *suggestion, from, onward []RoutePoint) {
 	}
 
 	if len(between) == 0 {
-		return
+		return 0
 	}
 
-	s.Away = position.DistanceM(between[0].Lat, between[0].Lon, s.Point.Lat, s.Point.Lon) /
+	away := position.DistanceM(between[0].Lat, between[0].Lon, s.Point.Lat, s.Point.Lon) /
 		position.MetersPerNM
-	s.IsFar = s.Away > farthestNM
+	s.IsFar = away > farthestNM
 
 	if len(from) > 0 {
-		s.NM = s.Away
+		s.NM = away
 	}
 
 	if len(between) == minPoints {
 		_, more := leastDetour(s.Point, between)
-		s.Away += more
 		s.IsFar = more > farthestNM
+
+		return away + more
 	}
+
+	return away
 }
