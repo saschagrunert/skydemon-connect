@@ -300,7 +300,8 @@ accounts. It sends only this, for the features you use:
 - **Open in Navigraph Charts…** opens [Navigraph](https://navigraph.com)'s
   page in your browser, once clicked, with the route, its altitude and its
   first alternate. **Open in the planner…** opens this project's own page with
-  the route, which stays in your browser.
+  the route, which GitHub doesn't get. What the page then asks other sites for is
+  told below.
 - **File on VATSIM…** and **Plan in SimBrief…** open VATSIM's form or
   SimBrief's dispatch page in your browser, once clicked, with the route
   and the aircraft's type and registration; VATSIM's also with its

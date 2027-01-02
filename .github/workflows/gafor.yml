@@ -8,15 +8,20 @@ name: gafor
 # has the one before, which reaches two days ahead.
 on:
   # DWD's model begins every 3 hours from 00 UTC on, and is there some 65
-  # minutes later.
+  # minutes later. But GitHub starts a scheduled run late, by hours at times, or
+  # never: so it is tried every quarter of an hour, and ends at once where the
+  # branch has the GAFOR of the newest run already.
   schedule:
-    - cron: "25 1-22/3 * * *"
+    - cron: "9,24,39,54 * * * *"
+  # By hand it makes one in any case, e.g. after a change of the areas.
   workflow_dispatch:
 
 permissions: {}
 
+# Of those waiting GitHub keeps the newest alone: so a scheduled one, which may
+# have nothing to do, doesn't take the place of one by hand.
 concurrency:
-  group: gafor
+  group: gafor-${{ github.event_name }}
 
 defaults:
   run:
@@ -31,8 +36,9 @@ jobs:
     permissions:
       contents: read
     outputs:
-      # Of this attempt, also where publish alone is run again.
-      artifact: gafor-${{ github.run_attempt }}
+      # Of this attempt, also where publish alone is run again, and empty where
+      # there is nothing new.
+      artifact: ${{ steps.make.outputs.artifact }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,10 +47,30 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - run: make gafor
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      # What fails is tried again soon, so a scheduled run fails, which GitHub
+      # sends a mail of, only once the GAFOR there is of a run 12 hours ago.
+      - id: make
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          has=
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            has=$(gh api "repos/$GITHUB_REPOSITORY/commits/gafor" \
+              --jq '.commit.message | ltrimstr("GAFOR of ")') || has=
+          fi
+          if ! GAFOR_HAS=$has make gafor; then
+            [[ -n "$has" ]] || exit 1
+            began=$(date -d "$has" +%s)
+            (($(date +%s) - began < 12 * 3600)) || exit 1
+            echo "::warning::no GAFOR this time, the one of $has stays"
+          elif [[ -f build/gafor.json ]]; then
+            echo "artifact=gafor-$ATTEMPT" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.make.outputs.artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: gafor-${{ github.run_attempt }}
+          name: ${{ steps.make.outputs.artifact }}
           path: build/gafor.json
           if-no-files-found: error
           retention-days: 1
@@ -52,8 +78,11 @@ jobs:
   # It runs no code of the repository, as it may write to it.
   publish:
     needs: make
+    if: needs.make.outputs.artifact
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    concurrency:
+      group: gafor-publish
     permissions:
       contents: write # the branch gafor
     steps:

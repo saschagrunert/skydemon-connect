@@ -28,8 +28,9 @@ const (
 	// reportSavedText tells of the zip, its folder, and where the facts are,
 	// see reportCopiedText and reportInZipText.
 	reportSavedText = "Saved %s in %s. Attach it to your bug report on GitHub%s\n\n" +
-		"The logs name your routes, your aircraft, your SimBrief plans and your tablets' " +
-		"addresses. Anyone can read a bug report, so look through them first."
+		"The logs name your routes, your aircraft, your SimBrief plans, your tablets' " +
+		"addresses and folders, which may have your name. Anyone can read a bug report, " +
+		"so look through them first."
 	reportCopiedText = ": what its form asks of your PC is copied, to paste there."
 	reportInZipText  = "; " + reportFacts + " in it has what its form asks of your PC."
 	reportFailedText = "Couldn't save the problem report: "

@@ -104,8 +104,8 @@ release, so please check with the latest one.
   there too, in `cockpit-setup.txt`, `cockpit-loads.txt`,
   `cockpit-refuel.txt`, `cockpit-next.txt` and `cockpit-bug.txt`, and the cruise
   measured in your flights, by the aircraft's name in the sim, in
-  `measured.json`, your own takeoff and landing distances, by SkyDemon's
-  aircraft, in `distances.json`, when the MSFS started that the EFB page's
+  `measured.json`, your own takeoff and landing distances and crosswind
+  limit, by SkyDemon's aircraft, in `distances.json`, when the MSFS started that the EFB page's
   window last opened for, in `efb-window.txt`, and whether its pin is on, in
   `efb-window-pin.txt`. So are the paths of routes dated ahead of the PC's
   clock, in `routes-dated-ahead.json`, and what it couldn't tell you before
@@ -251,8 +251,9 @@ when ticked in such a folder.
 Windows, MSFS, options and settings you have. It sends nothing: you attach it to
 a report yourself, where anyone can read it. Your openAIP key, your SimBrief
 user and the names of your user folders are taken out of all of it, as far as
-they stand there as set up now. Your routes, aircraft, SimBrief plans and
-tablets' addresses stay in: look through it first.
+they stand there as set up now. Your routes, aircraft, SimBrief plans, tablets'
+addresses and other folders, e.g. `D:\OneDrive\Your Name`, stay in: look
+through it first.
 
 ## The route server
 
@@ -333,9 +334,11 @@ come within 5 seconds.
   and 80 runway ends each, the aircraft of a route served needs, by the
   weight, wind and temperature sent, each checked to be within bounds. Only
   with figures of your own for the takeoff and the landing, whole metres
-  within bounds, does it write: they take the place of those kept for that
-  aircraft in `distances.json`, of 200 aircraft at most, and of the
-  handbook's from then on. A package could so change them: what counts
+  within bounds, or the most crosswind you want, 0 to 99 kt, does it write:
+  they take the place of those kept for that aircraft in `distances.json`,
+  of 200 aircraft at most, and the distances of the handbook's from then on.
+  A package could so change them, and when the EFB app warns of a crosswind:
+  what counts
   stands on the EFB app's page, and each change in the log.
 - `/simbrief-import` does what the tray's **Import latest SimBrief plan**
   does, and nothing else. Where you changed the plan it imported before,
@@ -432,8 +435,8 @@ headers the plugins read and its body. See
   nor one SkyDemonConnect refuses, e.g. a web page's or one to another
   host name.
 - **Another program on this PC**, and any MSFS package, can read the
-  route and ask SkyDemonConnect to open VATSIM's form or SimBrief's
-  dispatch page, to make an aircraft in `SkyDemonConnect\Aircraft`, to
+  route and ask SkyDemonConnect to open VATSIM's form, SimBrief's
+  dispatch page or Navigraph Charts, to make an aircraft in `SkyDemonConnect\Aircraft`, to
   hand over a cruise it didn't measure, for the next one made, to hand
   over METARs of its own, which GDL90 sends out over the network, to have
   openAIP asked with your key for the FIS at a position, though the
@@ -778,8 +781,9 @@ it as any other.
 
 A file you open is read in the browser, by Go code built as WebAssembly, and not
 uploaded. This is what goes out, by who gets it. Each of them sees your IP
-address. SimBrief, Open-Meteo, metars.eu, EasyVFR and open flightmaps also see
-the site that asks, `https://saschagrunert.de`, but none the page's address.
+address. SimBrief, Open-Meteo, metars.eu, EasyVFR, open flightmaps and GitHub's
+`raw.githubusercontent.com` also see the site that asks,
+`https://saschagrunert.de`, but none the page's address.
 
 Only as you tap:
 
@@ -895,6 +899,10 @@ The access reads NOTAMs and airspace, and nothing of your account. It lasts up t
 an hour, and what renews it until you sign out or EasyVFR ends it. Both are sent
 to EasyVFR alone. Before the sign-in the page asks it for nothing. **Sign out of
 EasyVFR** and **Forget everything** delete both here, and ask EasyVFR to end them.
+
+Signed in, a flight of a link (`#open=`) counts as any you open: the page asks
+EasyVFR for its NOTAMs by your account without a tap, on purpose. So whoever has
+you open such a link has you ask for their route, and sees nothing of the answer.
 
 ### What the planner keeps
 

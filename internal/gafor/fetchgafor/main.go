@@ -1,13 +1,15 @@
 // Command fetchgafor works out a GAFOR of the newest run of ICON-D2, the
 // weather model of DWD, the German weather service, for the next two days:
 //
-//	fetchgafor <places.json> <gafor.json>
+//	fetchgafor <places.json> <gafor.json> [<run>]
 //
 // It reads the areas and routes from the first file, web/gafor/places.json,
 // fetches some 130 MB from https://opendata.dwd.de/, and writes the second one,
 // which the planner's page shows, see internal/gafor. A run comes every three
 // hours, and its last file about an hour after it began: until then the run
-// before counts. If a part of it can't be had, nothing is written.
+// before counts. If a part of it can't be had, nothing is written. Nor is it
+// where none is newer than the third argument, when the run began of which there
+// is a GAFOR already, e.g. 2027-01-02T15:00:00Z.
 //
 // The model's data is under CC BY 4.0, see NOTICE.md.
 package main
@@ -32,9 +34,9 @@ import (
 )
 
 const (
-	// args is the program's name and the two files.
+	// args is the program's name and the two files, and mostArgs has the run.
 	args      = 3
-	exitUsage = 2
+	mostArgs  = 4
 	model     = "https://opendata.dwd.de/weather/nwp/v1/m/icon-d2/p/"
 	userAgent = "SkyDemonConnect"
 	// timeout bounds a request, its answer included.
@@ -55,9 +57,11 @@ const (
 )
 
 var (
+	errUsage  = errors.New("usage: fetchgafor <places.json> <gafor.json> [<run>]")
 	errStatus = errors.New("DWD answered")
 	errNone   = errors.New("not there")
 	errNoRun  = errors.New("no whole run")
+	errOld    = errors.New("no run is newer")
 	errSize   = errors.New("larger than it may be")
 	errCells  = errors.New("another number of cells")
 )
@@ -77,22 +81,39 @@ const (
 )
 
 func main() {
-	if len(os.Args) != args {
-		_, _ = fmt.Fprintln(os.Stderr, "usage: fetchgafor <places.json> <gafor.json>")
-
-		os.Exit(exitUsage)
-	}
-
 	asks := &client{
 		URL: model, Wait: firstWait, http: fetch.NewClient(timeout, 0, fetch.NoRedirects),
 	}
 
-	err := run(context.Background(), asks, time.Now(), os.Args[1], os.Args[2])
+	has, err := hasOf(os.Args)
+	if err == nil {
+		err = run(context.Background(), asks, time.Now(), has, os.Args[1], os.Args[2])
+	}
+
 	if err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, "fetchgafor:", err)
 
 		os.Exit(1)
 	}
+}
+
+// hasOf is when the run began that the program's arguments say there is a GAFOR
+// of, zero for none, also where it is empty, as the Makefile gives it.
+func hasOf(all []string) (time.Time, error) {
+	if len(all) < args || len(all) > mostArgs {
+		return time.Time{}, errUsage
+	}
+
+	if len(all) == args || all[args] == "" {
+		return time.Time{}, nil
+	}
+
+	has, err := time.Parse(time.RFC3339, all[args])
+	if err != nil {
+		return time.Time{}, fmt.Errorf("the run: %w", err)
+	}
+
+	return has, nil
 }
 
 // forecast is what the page reads.
@@ -106,8 +127,9 @@ type forecast struct {
 	Places map[string][]gafor.Outlook `json:"places"`
 }
 
-// run works out the forecast for the places in the file from, and writes it.
-func run(ctx context.Context, c *client, now time.Time, from, file string) error {
+// run works out the forecast for the places in the file from, and writes it,
+// unless none is newer than the run that began at has, zero for none.
+func run(ctx context.Context, c *client, now, has time.Time, from, file string) error {
 	data, err := fileio.ReadFileAtMost(from, maxFile)
 	if err != nil {
 		return fmt.Errorf("read: %w", err)
@@ -118,7 +140,14 @@ func run(ctx context.Context, c *client, now time.Time, from, file string) error
 		return fmt.Errorf("%s: %w", from, err)
 	}
 
-	began, err := c.newest(ctx, now)
+	began, err := c.newest(ctx, now, has)
+	if errors.Is(err, errOld) {
+		_, _ = fmt.Fprintf(os.Stdout, "fetchgafor: %v than that of %s\n",
+			err, has.Format(time.RFC3339))
+
+		return nil
+	}
+
 	if err != nil {
 		return err
 	}
@@ -158,12 +187,17 @@ type client struct {
 }
 
 // newest is when the newest run began that is there as a whole: one whose last
-// hour has each field.
-func (c *client) newest(ctx context.Context, now time.Time) (time.Time, error) {
+// hour has each field. It asks for none that isn't newer than has, and fails
+// with errOld once it gets there. One of has too long ago is no reason to be
+// silent: the runs tried are all newer then, and none there is an error.
+func (c *client) newest(ctx context.Context, now, has time.Time) (time.Time, error) {
 	first := now.UTC().Truncate(every)
 
 	for i := range runs {
 		began := first.Add(-time.Duration(i) * every)
+		if !began.After(has) {
+			return time.Time{}, errOld
+		}
 
 		_, err := c.hour(ctx, began, lastHour)
 		if err == nil || !errors.Is(err, errNone) {

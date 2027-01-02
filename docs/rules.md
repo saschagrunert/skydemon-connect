@@ -416,7 +416,7 @@ Guide: [The EFB app](efb.md).
    fuel at the destination, a takeoff weight above the maximum, the takeoff or
    the landing at the destination too short, the balance outside; else in
    amber on the page **Plan**, also of the alternate and the crosswind; what
-   differs before takeoff. By [rules 13 to 15 there](#the-pilot-log) the
+   differs before takeoff. By [rules 16 to 18 there](#the-pilot-log) the
    altimeter, the METAR and the crosswind come right after the fuel in flight,
    the crosswind with an engine running also before the takeoff, but not over
    what there is still to do. No card repeats what the line says of the route.
@@ -1087,10 +1087,10 @@ The airspace:
     classes A to D, control zones, RMZ, TMZ and areas reserved at times. Class
     E to G, sectors, gliders' or parachutists' own areas and limits to flying
     over nature reserves are left out. One only by NOTAM is in it, and says
-    so.
+    so, and the outline of one reserved at times is dashed.
 32. A limit above the ground is above the highest place of the cell below the
     way, see 17, and one as a flight level is that altitude at 1013 hPa, or as
-    52 has it, also for a flight at altitudes. At a limit the flight isn't in
+    54 has it, also for a flight at altitudes. At a limit the flight isn't in
     it, and less than 100 m of the way don't count.
 33. There is a letter for what the flight is in on its way, climb and descent
     included, but for what reaches down to the ground around its own
@@ -1098,7 +1098,7 @@ The airspace:
 34. A place has data where openAIP has any airspace within a degree of it. A
     way longer than 12,000 NM has none.
 
-The legs, alternates nearby and links:
+The legs, alternates nearby, links, the rain and the backup:
 
 35. A station of the flight information service is that of openAIP's sector the
     leg is in, at its altitude above the sea. One of less than 3 NM of the
@@ -1172,8 +1172,8 @@ Which areas are active:
 49. In the drawing an area of openAIP's is the same as one of EasyVFR's where
     both begin and end within 0.5 NM of each other on the way, with limits
     within 100 ft. Several alike aren't active only where none is. A prohibited
-    area keeps its mark. An active one that openAIP doesn't have there is drawn,
-    too, where the flight is in it. For IFR none stands out, and routes compared
+    area keeps its mark. An active danger or reserved area is amber. An active one
+    that openAIP doesn't have there is drawn, too, where the flight is in it. For IFR none stands out, and routes compared
     with each other are marked without it, as only the one picked is asked for.
 
 What there is to know of an airfield:
@@ -1199,11 +1199,12 @@ What there is to know of an airfield:
 
 Heights, weather and mountains, with a forecast:
 
-54. A flight level is higher or lower than it says by 27 ft for each hPa that
-    the lowest QNH along the flight, in whole hPa, is off 1013, rounded to 50
-    ft. It is one for all of the flight. So the ground, the airspace and the
-    drawing have it, and likewise the limits of airspace and NOTAMs that are
-    flight levels. Time, fuel and wind are those of the level itself.
+54. A flight level is higher or lower than it says by what the standard
+    atmosphere has between 1013 hPa and the lowest QNH along the flight, in
+    whole hPa, some 28 ft for each, rounded to 50 ft. It is one for all of the
+    flight. So the ground, the airspace and the drawing have it, and likewise
+    the limits of airspace and NOTAMs that are flight levels. Time, fuel and
+    wind are those of the level itself.
 55. A flight is in clouds where a pressure level near its altitude has clouds
     over half of the sky, as the grey bands. They are icy from 0 °C to 10,000 ft
     above that height. Clouds alone have no sign for a flight by IFR.
@@ -1220,11 +1221,11 @@ Heights, weather and mountains, with a forecast:
 Where to fly to by the weather:
 
 58. An airfield is asked about where the aircraft gets there in 60 to 115 % of
-    the time in still air, and where a paved runway is as long as advised to land
-    on and to take off from, dry, without a wind and on a hot day. Without figures
-    for the aircraft it is as long as the longest of the departure. Left out are
-    closed and military airfields, as 36 has them, and those in Belarus, Russia
-    and Ukraine, unless you leave from there.
+    the time in still air, and where a paved runway is as long as advised to
+    land on and to take off from, dry, without a wind and on a hot day. Without
+    figures for the aircraft it is as long as the longest of the departure, or
+    2,000 m. Left out are closed and military airfields, as 36 has them, and
+    those in Belarus, Russia and Ukraine, unless you leave from there.
 59. Of these up to 39 are asked about, each as far as possible from the others.
     With the forecast wind a flight may take no longer than you say, each way,
     and the longer of the two at least two thirds of it.
@@ -1238,11 +1239,14 @@ Where to fly to by the weather:
     80 for fog, 60 for a crosswind over your limit, a runway too short or an
     airfield closed then, 50 for snow, up to 40 each for low clouds and rain, 40
     for less fuel left than your reserves or the final reserve of 9, 30 in the
-    dark, 25 for a tight runway, 5 where you have to refuel there for the way
-    back. A runway counts as wet in rain of 0.1 mm an hour and more, while the
-    flight's page counts it dry until you pick wet. One within 25 NM of a better
-    one gets 25, once, and one with a runway of 3,000 m or more 20, as large
-    airports seldom want small aircraft.
+    dark, 25 for a tight runway, 5 for PPR, 5 where you have to refuel there for
+    the way back, and some for each knot across over 8 and of gusts over 20. On
+    the way it is 60 for a thunderstorm, up to 30 for low clouds, 10 for fog, and
+    30 where the ground takes the flight above 10,000 ft. A flight that takes less
+    than the time you have gets up to 30. A runway counts as wet in rain of 0.1 mm
+    an hour and more, while the flight's page counts it dry until you pick wet.
+    One within 25 NM of a better one gets 25, once, and one with a runway of 3,000
+    m or more 20, as large airports seldom want small aircraft.
 61. Its marks have a ring where a model alone says so, a red dot for a runway too
     short, and an amber triangle for a crosswind over your limit, a tight runway,
     too little fuel, refuelling there, or an airfield that is closed then. What

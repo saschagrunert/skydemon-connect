@@ -881,7 +881,7 @@ shows too are under [balloons](#in-balloons-and-the-trays-boxes).
 - `No distances known for a …: enter your own`
 
   There is no handbook's figure for the aircraft: tap **Your own
-  distances**. [Which are known](distances.md#the-handbooks)
+  figures**. [Which are known](distances.md#the-handbooks)
 
 - `No figure`, with e.g. `Above the handbook's table: 1,500 kg`,
   `Tailwind beyond the handbook` or `4.7 % up: too steep for a figure`
