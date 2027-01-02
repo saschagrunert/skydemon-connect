@@ -10,6 +10,7 @@
 
 /** @import { Destination, Destinations, DestinationsArg } from "../planner.d.ts" */
 /** @import { Failure } from "./air.js" */
+/** @import { City } from "./destinationwords.js" */
 /** @import { Child } from "./dom.js" */
 /** @import { App } from "./types.d.ts" */
 
@@ -18,16 +19,18 @@ import { limit, spend } from "./budget.js";
 import { foundPart, uncertain } from "./destinationlist.js";
 import {
   TIMES,
+  citiesOf,
   foundWords,
   searchWords,
   timeText,
   whyWords,
 } from "./destinationwords.js";
+import { unpressed } from "./device.js";
 import { find, h, refill } from "./dom.js";
 import { STOPPED, answerOf } from "./fetch.js";
 import { settleTaps, startSheet } from "./frame.js";
 import { keptLast } from "./lastkept.js";
-import { tellMistake } from "./load.js";
+import { load, tellMistake } from "./load.js";
 import {
   craftPicked,
   craftsOf,
@@ -90,6 +93,8 @@ let failure = /** @type {Omit<Failure, "departure"> | null} */ (null);
 let last = /** @type {{ arg: DestinationsArg, got: Destinations } | null} */ (
   null
 );
+/** Those to name on the map, the largest first, none until they are there. */
+let cities = /** @type {City[]} */ ([]);
 /** Whether the sheet has the form, and not what came. */
 let isForm = true;
 
@@ -252,6 +257,7 @@ function foundOf(app, { arg, got }) {
       app,
       got,
       back !== null && back >= sureUntil(now),
+      cities,
       (one) => void take(app, arg, got, one),
     ),
   ];
@@ -541,6 +547,7 @@ async function ask(app, mine) {
     return null;
   }
   mine.signal.throwIfAborted();
+  void nameCities(app);
   const [fields, way] = await Promise.all([
     answerTo(fieldsUrl, mine),
     // Without it the flights are counted in still air.
@@ -559,6 +566,23 @@ async function ask(app, mine) {
     bytes,
   );
   return { arg, got };
+}
+
+/**
+ * Has the cities on the map. What was found doesn't wait for them, and is as
+ * well without them.
+ *
+ * @param {App} app
+ */
+async function nameCities(app) {
+  if (cities.length > 0) {
+    return;
+  }
+  const bytes = await load("cities.txt").catch(tellMistake);
+  if (bytes) {
+    cities = citiesOf(new TextDecoder().decode(bytes));
+    unpressed(() => last && !isForm && app.draw());
+  }
 }
 
 /**

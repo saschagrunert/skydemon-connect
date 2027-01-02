@@ -5,14 +5,17 @@
 
 /** @import { Destination, DestinationPlace, Destinations, DestinationSky, DestinationWeather, Mark } from "../planner.d.ts" */
 /** @import { Child } from "./dom.js" */
+/** @import { City } from "./destinationwords.js" */
 /** @import { App } from "./types.d.ts" */
 
 import { isGusty } from "../draw/words.js";
 import {
   MAP,
   checkWords,
+  groundOf,
   laidOut,
   markWords,
+  named,
   skyWords,
   spread,
   timeText,
@@ -30,6 +33,10 @@ const FIRST = 6;
 /** How large the number of one is on the map. */
 const DISC = 10;
 
+/** The ground of a search's map, which stays as the map is made anew. */
+let ground =
+  /** @type {{ got: Destinations, element: SVGImageElement } | null} */ (null);
+
 /** Of which search all are shown. */
 let all = /** @type {Destinations | null} */ (null);
 
@@ -38,10 +45,11 @@ let all = /** @type {Destinations | null} */ (null);
  * @param {Destinations} got
  * @param {boolean} isFar whether the flight back is too far ahead to be sure of its
  *   weather
+ * @param {City[]} cities those to name on the map, the largest first
  * @param {(one: Destination) => void} take
  * @returns {Child}
  */
-export function foundPart(app, got, isFar, take) {
+export function foundPart(app, got, isFar, cities, take) {
   const { home, back, found, by, wind } = got;
   const shown = all === got ? found : found.slice(0, FIRST);
   const more = found.length - shown.length;
@@ -63,7 +71,7 @@ export function foundPart(app, got, isFar, take) {
             "None can be reached in that time and has a runway long enough in the weather then.",
           ),
         )
-      : mapOf(got, shown),
+      : mapOf(got, shown, cities),
     found.length > 0 &&
       h(
         "ol",
@@ -82,6 +90,12 @@ export function foundPart(app, got, isFar, take) {
       { class: "fine" },
       "Weather data by ",
       away(OPEN_METEO, "Open-Meteo.com"),
+      found.length > 0 && [
+        ", map by ",
+        away("https://www.dwd.de", "Deutscher Wetterdienst"),
+        ", made with Natural Earth, cities by ",
+        away("https://www.geonames.org", "GeoNames"),
+      ],
       ", ",
       away(CC_BY, "CC\u00a0BY\u00a04.0"),
       ".",
@@ -293,12 +307,20 @@ const returns = () =>
  *
  * @param {Destinations} got
  * @param {Destination[]} shown
+ * @param {City[]} cities
  */
-function mapOf({ home, found, others }, shown) {
+function mapOf(got, shown, cities) {
+  const { home, found, others } = got;
   const places = [...found.map(({ place }) => place), ...others];
-  const { home: at, spots: all, ring } = laidOut(home, places);
+  const { home: at, spots: all, ring, sides } = laidOut(home, places);
   const spots = spread(all.slice(0, shown.length), 2 * DISC + 1);
   const { width, height } = MAP;
+  const names = named(cities, sides, [
+    ...spots.map((spot) => ({ ...spot, wide: DISC, high: DISC })),
+    ...all.slice(shown.length).map((spot) => ({ ...spot, wide: 3, high: 3 })),
+    { ...at, wide: 5, high: 5 },
+    { ...ring, wide: 22, high: 6 },
+  ]);
   return s(
     "svg",
     {
@@ -306,12 +328,20 @@ function mapOf({ home, found, others }, shown) {
       viewBox: `0 0 ${width} ${height}`,
       "aria-hidden": "true",
     },
-    s("circle", { class: "ring", cx: at.x, cy: at.y, r: ring.r }),
+    groundFor(got, sides),
+    s("rect", { class: "veil", width, height }),
+    // Light below the lines, for the rivers and borders on the ground.
+    ["edge", ""].map((edge) => [
+      s("circle", { class: `ring ${edge}`, cx: at.x, cy: at.y, r: ring.r }),
+      spots.map(({ x, y }) =>
+        s("line", { class: `way ${edge}`, x1: at.x, y1: at.y, x2: x, y2: y }),
+      ),
+    ]),
     all
       .slice(shown.length)
       .map(({ x, y }) => s("circle", { class: "other", cx: x, cy: y, r: 2.5 })),
-    spots.map(({ x, y }) =>
-      s("line", { class: "way", x1: at.x, y1: at.y, x2: x, y2: y }),
+    names.map(({ name, x, y }) =>
+      s("text", { class: "city", x, y: y + 4 }, name),
     ),
     s("circle", { class: "home", cx: at.x, cy: at.y, r: 4 }),
     s(
@@ -331,6 +361,24 @@ function mapOf({ home, found, others }, shown) {
       // The best lies on top.
       .reverse(),
   );
+}
+
+/**
+ * What is below the places: the map is as well without it, where it doesn't come.
+ *
+ * @param {Destinations} got
+ * @param {number[]} sides as laidOut has them
+ */
+function groundFor(got, sides) {
+  if (ground?.got !== got) {
+    const element = s("image", {
+      ...{ href: groundOf(sides), width: MAP.width, height: MAP.height },
+      preserveAspectRatio: "none",
+      onload: () => element.classList.add("there"),
+    });
+    ground = { got, element };
+  }
+  return ground.element;
 }
 
 /** @param {Destination} one */

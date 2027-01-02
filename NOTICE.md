@@ -49,6 +49,9 @@ Apache License 2.0 either. It is modified: reduced to the passes and the
 highest mountain of each cell of a twentieth of a degree, to each one's name,
 its position, rounded to a tenth of a minute of arc, its height and how many
 names it has, in a format of SkyDemonConnect's own.
+So is `web/cities.txt`, the names of larger cities, made from GeoNames'
+`cities5000` data: reduced to the two largest cities of each degree by
+degree, to each one's name and its position, rounded to 0.01 degrees.
 
 GeoNames provides its data "as is", without warranty or any
 representation of accuracy, timeliness or completeness.
@@ -184,6 +187,13 @@ On the large one it shows the rain radar of the
 [Deutscher Wetterdienst](https://www.dwd.de) (DWD), under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), see-through, else
 unchanged. Neither the page nor the source contains any of it.
+
+On its map of destinations it shows a map of the
+[Deutscher Wetterdienst](https://www.dwd.de) (DWD), made with
+[Natural Earth](https://www.naturalearthdata.com/), under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), darker at night, else
+unchanged. The page contains none of it, the source a part, in
+`docs/images/web/where-to-390.png`.
 
 Its GAFOR there is calculated by SkyDemonConnect, and no official one, from data
 of the weather model ICON-D2 of the

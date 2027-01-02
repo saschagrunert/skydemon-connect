@@ -189,12 +189,12 @@ between them, and [what the page knows](#airspace) is a hint.
 
 ### Where to?
 
-To find somewhere to fly to by the weather, tap **Where to?** on the start
-page. Say from where and when you leave, today or on the next three days, how
-long you want to fly at most, and, if you like, when to fly back, up to a week
-from now. Beyond those three days the weather is marked as uncertain. **Find
-destinations** has the page look at up to 39 airfields in reach, each with a
-paved runway long enough for your aircraft, and shows the best 12.
+To find a destination by the weather, tap **Where to?** on the start page. Say
+from where and when you leave, today or on the next three days, how long you
+want to fly at most, and, if you like, when to fly back, up to a week from now.
+Beyond three days the weather is marked uncertain. **Find destinations** looks at
+up to 39 airfields in reach, each with a paved runway long enough for your
+aircraft, and shows the best 12, also on a map.
 
 Each has its weather as you land, and as you leave again for home, with the
 flying time in the forecast wind and the runway left. The first has the best

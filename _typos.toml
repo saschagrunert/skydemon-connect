@@ -10,8 +10,8 @@ extend-ignore-re = [
 ]
 
 [files]
-# A line for each country, by its ISO code, e.g. FO, and the towns of routes.
-extend-exclude = ["internal/webplan/countries.txt", "web/gafor/places.json"]
+# A line for each country, by its ISO code, e.g. FO, the towns of routes, and cities.
+extend-exclude = ["internal/webplan/countries.txt", "web/gafor/places.json", "web/cities.txt"]
 
 [default.extend-words]
 # VOR, the VHF omnidirectional range, and the SDK's FacilitySearchType.Vor.

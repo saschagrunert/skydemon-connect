@@ -108,8 +108,11 @@ const RINGS = [10, 25, 50, 100, 200, 500];
  *
  * @param {Pick<DestinationPlace, "lat" | "lon">} home
  * @param {Pick<DestinationPlace, "lat" | "lon">[]} places
- * @returns {{ home: Spot, spots: Spot[], ring: Spot & { nm: number, r: number } }}
- *   the ring with where its name stands
+ * @returns {{
+ *   home: Spot, spots: Spot[], ring: Spot & { nm: number, r: number },
+ *   sides: number[],
+ * }} the ring with where its name stands, and the map's west, south, east and
+ *   north, in degrees: beyond 180 for one across that
  */
 export function laidOut(home, places) {
   const wide = Math.cos((home.lat * Math.PI) / 180);
@@ -137,8 +140,116 @@ export function laidOut(home, places) {
   const middle = at({ x: 0, y: 0 });
   const spots = away.map(at);
   const r = nm * scale;
-  return { home: middle, spots, ring: { nm, r, ...roomOn(middle, r, spots) } };
+  const lon = (/** @type {number} */ x) =>
+    home.lon + (x - middle.x) / scale / 60 / wide;
+  const lat = (/** @type {number} */ y) =>
+    home.lat - (y - middle.y) / scale / 60;
+  const sides = [lon(0), lat(height), lon(width), lat(0)];
+  return {
+    sides,
+    home: middle,
+    spots,
+    ring: { nm, r, ...roomOn(middle, r, spots) },
+  };
 }
+
+/**
+ * The address of a picture of a map's ground: the sea, rivers and mountains of
+ * Natural Earth with the borders on it, by Germany's weather service.
+ *
+ * @param {number[]} sides as laidOut has them
+ */
+export const groundOf = (sides) =>
+  `https://maps.dwd.de/geoserver/dwd/wms?${new URLSearchParams({
+    service: "WMS",
+    version: "1.3.0",
+    request: "GetMap",
+    layers: "dwd:Natural_Earth_Map,dwd:Laender",
+    styles: ",Laender_schwarz",
+    // Or a small map is of squares.
+    interpolations: "bicubic",
+    format: "image/jpeg",
+    crs: "CRS:84",
+    bbox: sides.map((side) => side.toFixed(4)).join(),
+    width: String(2 * MAP.width),
+    height: String(2 * MAP.height),
+  })}`;
+
+/** How many cities are named at most. */
+const CITIES = 8;
+/** How wide a letter of a city's name is about, and how high, see .city. */
+const LETTER = { width: 6, height: 11 };
+
+/** @typedef {{ name: string, lat: number, lon: number }} City */
+/** @typedef {{ x: number, y: number, wide: number, high: number }} Box its middle, and half its sides */
+
+/**
+ * The cities of web/cities.txt, the largest first.
+ *
+ * @param {string} text
+ * @returns {City[]}
+ */
+export const citiesOf = (text) =>
+  text
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => {
+      const [name, lat, lon] = line.split("\t");
+      return { name, lat: Number(lat), lon: Number(lon) };
+    });
+
+/**
+ * Where the names of the largest cities of a map stand: each at its place, or right
+ * below or above that, clear of all else.
+ *
+ * @param {City[]} cities the largest first
+ * @param {number[]} sides as laidOut has them
+ * @param {Box[]} taken
+ * @returns {(Spot & { name: string })[]}
+ */
+export function named(cities, [west, south, east, north], taken) {
+  const { width, height } = MAP;
+  const boxes = [...taken];
+  const out = [];
+  for (const { name, lat, lon } of cities) {
+    // Once around, for a map across 180°.
+    const turned = (((lon - west) % 360) + 360) % 360;
+    const x = (turned / (east - west)) * width;
+    const y = ((north - lat) / (north - south)) * height;
+    if (x > width || y < 0 || y > height) {
+      continue;
+    }
+    const wide = (name.length * LETTER.width) / 2;
+    const high = LETTER.height / 2;
+    const line = LETTER.height + 2;
+    const box = [0, line, -line]
+      .map((by) => ({ x, y: y + by, wide, high }))
+      .find(
+        (one) =>
+          one.x - wide > 4 &&
+          one.x + wide < width - 4 &&
+          one.y - high > 4 &&
+          one.y + high < height - 4 &&
+          !boxes.some((other) => overlap(one, other)),
+      );
+    if (box) {
+      boxes.push(box);
+      out.push({ name, x: box.x, y: box.y });
+    }
+    if (out.length === CITIES) {
+      break;
+    }
+  }
+  return out;
+}
+
+/**
+ * @param {Box} a
+ * @param {Box} b
+ */
+const overlap = (a, b) =>
+  Math.abs(a.x - b.x) < a.wide + b.wide + 2 &&
+  Math.abs(a.y - b.y) < a.high + b.high + 2;
 
 /**
  * Moves those apart that are nearer to each other than they may be.

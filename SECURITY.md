@@ -743,19 +743,19 @@ it as any other.
   `www.simbrief.com`, `api.open-meteo.com`, `metars.eu`, `dynam.easyvfr.stream`,
   `auth.easyvfr.app` and, for the GAFOR, `raw.githubusercontent.com`, and
   pictures, for the chart, from `nwy-tiles-api.prod.newaydata.com`, and for the
-  rain radar from `maps.dwd.de`. Of a forecast only numbers are read, up to a
-  size; why Open-Meteo refused one is shown as plain text, 200 letters of it at
-  most; of a METAR or TAF only its text, printable ASCII up to 400 and 1,600
-  characters, is read, group by group, and shown as plain text; a NOTAM is shown
-  as plain text, with links to `notambriefing.com` alone; of the GAFOR only
-  numbers, classes and a word or two of weather are read, and shown as plain
-  text. No redirect is followed but SimBrief's and those of the pictures, which
-  the policy keeps to the addresses above. So text in a file, e.g. a route's
-  name, that got into the page as markup could neither run a script nor load
-  anything from elsewhere. A browser that knows Trusted Types is told more: to
-  take no text for markup at all, and none for the address of a script but the
-  service worker's, by the page's one rule for it. The page uses no code of
-  others but Go's.
+  rain radar and the map of destinations from `maps.dwd.de`. Of a forecast only
+  numbers are read, up to a size; why Open-Meteo refused one is shown as plain
+  text, 200 letters of it at most; of a METAR or TAF only its text, printable
+  ASCII up to 400 and 1,600 characters, is read, group by group, and shown as
+  plain text; a NOTAM is shown as plain text, with links to `notambriefing.com`
+  alone; of the GAFOR only numbers, classes and a word or two of weather are
+  read, and shown as plain text. No redirect is followed but SimBrief's and
+  those of the pictures, which the policy keeps to the addresses above. So text
+  in a file, e.g. a route's name, that got into the page as markup could neither
+  run a script nor load anything from elsewhere. A browser that knows Trusted
+  Types is told more: to take no text for markup at all, and none for the
+  address of a script but the service worker's, by the page's one rule for it.
+  The page uses no code of others but Go's.
 - **What it keeps**, and where: see
   [What the planner keeps](#what-the-planner-keeps).
 - **What a policy in the page can't do.** GitHub Pages lets a page send
@@ -801,6 +801,9 @@ Only as you tap:
 - **Open-Meteo** (`api.open-meteo.com`), with **Find destinations**: the airfield
   you leave from and up to 39 in reach, to a tenth of a degree, places on the ways
   there, on a grid of a degree or more, and the hours.
+- **the Deutscher Wetterdienst** (`maps.dwd.de`), once that found some: the area of
+  their map, for the ground of it. So it can tell about where you leave
+  from, and nothing else.
 
 With each flight you open:
 

@@ -19,6 +19,7 @@ import {
   tap,
   textOf,
 } from "./pilot.js";
+import { asksForRain } from "./rains.js";
 import { asksForWind, windOf } from "./weather.js";
 
 const FLIGHT = "EDKB-EDFE.flightplan";
@@ -50,9 +51,14 @@ const weather = windOf(() => [260, 9], GROUND);
 /** What was asked, and the answers of the weather. */
 function asking() {
   const urls = [];
+  const pictures = [];
   return {
     urls,
+    pictures,
     answer: (request) => {
+      if (asksForRain(request)) {
+        pictures.push(request.url());
+      }
       if (asksForWind(request)) {
         urls.push(request.url());
       }
@@ -88,18 +94,19 @@ async function find(page) {
 }
 
 for (const [device, options] of Object.entries({ PC, phone: PHONE })) {
-  const { urls, answer } = asking();
+  const { urls, pictures, answer } = asking();
   browserTest(
     `the best weather comes first, and a tap flies there, on a ${device}`,
     { ...options, answer },
     async ({ page, url }) => {
       urls.length = 0;
+      pictures.length = 0;
       const touch = device === "phone";
       await whereTo(page, url);
       assert.equal(await from(page).inputValue(), "EDKB");
       assert.deepEqual(await faults(page, { touch }), []);
       // Nothing is sent before the tap.
-      assert.deepEqual(urls, []);
+      assert.deepEqual([...urls, ...pictures], []);
 
       await pick(page, "day").selectOption("Tomorrow");
       await pick(page, "time").focus();
@@ -127,6 +134,18 @@ for (const [device, options] of Object.entries({ PC, phone: PHONE })) {
       assert.match(all[at("EDQS")], /thunderstorms, EDQS .* Thunderstorms/);
       assert.ok(at("EBQW") < at("EDQS"));
       await page.getByText("EDKB, Wed 10:00Z, up to 1 h 00").waitFor();
+
+      // The ground is below the places, asked for once, and cities are named.
+      await page.locator(".around image.there").waitFor();
+      await tap(page, "close");
+      await tap(page, "where-to");
+      await page.locator(".around image.there").waitFor();
+      assert.equal(pictures.length, 1);
+      assert.match(
+        pictures[0],
+        /layers=dwd%3ANatural_Earth_Map%2Cdwd%3ALaender&/,
+      );
+      await page.locator(".around .city", { hasText: "Bonn" }).waitFor();
 
       // A place on the map leads to its row.
       await page.locator(".around .spot").last().click();

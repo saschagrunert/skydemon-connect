@@ -43,6 +43,7 @@ import {
   tap,
   tappable,
 } from "./pilot.js";
+import { asksForRain } from "./rains.js";
 import { serve } from "./serve.js";
 import {
   LOW,
@@ -356,6 +357,11 @@ async function pictureOf(browser, url, picture) {
     async (route) => {
       // The chart isn't the project's own: it is on its way in each picture.
       if (asksForTile(route.request())) {
+        return;
+      }
+      // The ground there is free for all, and the same each time.
+      if (asksForRain(route.request())) {
+        await route.continue();
         return;
       }
       await route.fulfill(
