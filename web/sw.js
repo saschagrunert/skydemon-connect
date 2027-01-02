@@ -19,7 +19,7 @@ const SUMS = "SHA256SUMS";
  * asked for it, and of the versions after that too.
  */
 const LATER =
-  /^(?:airports\.txt$|places\.bin\.gz$|(?:terrain|airspace|gafor|peaks)\/)/;
+  /^(?:airports\.txt$|cities\.txt$|places\.bin\.gz$|(?:terrain|airspace|gafor|peaks)\/)/;
 
 /** The page's address, and that of its folders. */
 const PAGE = new URL("./", worker.location.href).href;

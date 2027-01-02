@@ -167,6 +167,8 @@ wiring of the packages below into the tray's run and the console's.
   committed, too. `genpeaks` in it made them of GeoNames'
   [`allCountries.zip`](https://download.geonames.org/export/dump/), about
   400 MB: `go run ./internal/peaks/genpeaks allCountries.zip web/peaks`.
+  Likewise `gencities` in `internal/places` made `web/cities.txt`, the cities on
+  the map of destinations, of `cities5000.zip`.
 - `internal/pln`: writes the route as an MSFS `.pln` flight plan.
 - `internal/plugin`: installs the MSFS plugin into the Community
   folders, keeps it current over a run, an update waiting for MSFS to
@@ -575,9 +577,9 @@ a browser, where the page itself asks SimBrief.
 
 `web/sw.js`, a service worker, has the page start without a connection. It keeps
 `index.html` and the files of its folder in the browser's cache, all but the
-airports, `places.bin.gz`, the ground, the airspace and the mountains' names,
-which it keeps once a flight asked for them, of later versions too, and drops the
-version before only once the new one is there whole. A file with the same hash in
+airports, the cities, `places.bin.gz`, the ground, the airspace and the
+mountains' names, which it keeps once asked for them, of later versions too, and
+drops the version before only once the new one is there whole. A file with the same hash in
 both lists of `SHA256SUMS` it takes over and doesn't load again: `planner.wasm`,
 most of it all, so doesn't hold the version, which the page tells it as it
 starts. The page comes from the network, as long as that answers within 3

@@ -180,6 +180,22 @@
   border-radius: 12px;
 }
 
+/* The ground is there at once or not at all. */
+.around :is(image:not(.there), image:not(.there) ~ :is(.veil, .edge)) {
+  visibility: hidden;
+}
+
+/* It is bright, as the chart of a flight's map is, but not at night. */
+.around .veil {
+  opacity: 0.22;
+}
+
+@media (prefers-color-scheme: light) {
+  .around .veil {
+    opacity: 0;
+  }
+}
+
 .around .ring {
   fill: none;
   stroke: var(--idle);
@@ -203,12 +219,37 @@
   text-anchor: middle;
 }
 
-.around .ring-name {
+.around :is(.ring-name, .city) {
   fill: var(--dim);
   stroke: var(--raised);
   stroke-width: 3px;
+  stroke-linejoin: round;
   paint-order: stroke;
   font-size: 11px;
+}
+
+.around .city {
+  font-weight: 600;
+}
+
+/* On that the marks are dark, in light and dark alike. */
+.around .there ~ :is(.ring, .way) {
+  stroke: #12161c;
+}
+
+.around .there ~ .edge {
+  stroke: rgb(255 255 255 / 70%);
+  stroke-width: 3;
+}
+
+.around .there ~ :is(.other, .home) {
+  fill: #12161c;
+  stroke: #fff;
+}
+
+.around .there ~ :is(.ring-name, .city) {
+  fill: #12161c;
+  stroke: #fff;
 }
 
 .around .spot {

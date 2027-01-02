@@ -7,9 +7,12 @@ import { test } from "node:test";
 import {
   MAP,
   checkWords,
+  citiesOf,
   foundWords,
+  groundOf,
   laidOut,
   markWords,
+  named,
   searchWords,
   skyWords,
   spread,
@@ -76,6 +79,56 @@ test("the map has all places, north up", () => {
   for (const { x, y } of [at, ring, ...spots]) {
     assert.ok(x >= 0 && x <= MAP.width && y >= 0 && y <= MAP.height);
   }
+});
+
+test("the ground is of all of the map, and of nothing else", () => {
+  const home = { lat: 50, lon: 179.5 };
+  const east = { lat: 50, lon: -178.5 };
+  const { home: at, spots, sides } = laidOut(home, [east]);
+  const [west, south, right, north] = sides;
+  // Where the map has each, the picture has it, too, beyond 180° as well.
+  const where = (lat, lon) => [
+    ((lon - west) / (right - west)) * MAP.width,
+    ((north - lat) / (north - south)) * MAP.height,
+  ];
+  for (const [{ x, y }, [u, v]] of [
+    [at, where(home.lat, home.lon)],
+    [spots[0], where(east.lat, east.lon + 360)],
+  ]) {
+    assert.ok(Math.abs(x - u) < 0.01 && Math.abs(y - v) < 0.01);
+  }
+  const { origin, searchParams } = new URL(groundOf(sides));
+  assert.equal(origin, "https://maps.dwd.de");
+  assert.deepEqual(
+    searchParams.get("bbox").split(",").map(Number),
+    sides.map((side) => Number(side.toFixed(4))),
+  );
+  assert.equal(searchParams.get("layers"), "dwd:Natural_Earth_Map,dwd:Laender");
+});
+
+test("the largest cities are named, clear of all else and of each other", () => {
+  const cities = citiesOf(
+    [
+      "Far\t10\t10",
+      "Across\t0.5\t-179.5",
+      "Beside\t0.52\t-179.45",
+      "Home\t0\t179",
+      "Edge\t0\t178.01",
+      ...Array.from({ length: 9 }, (_, i) => `C${i}\t-0.5\t${178.2 + i / 5}`),
+      "",
+    ].join("\n"),
+  );
+  const sides = [178, -1, 181, 1];
+  const home = { x: MAP.width / 3, y: MAP.height / 2, wide: 5, high: 5 };
+  const all = named(cities, sides, [home]);
+  const at = (name) => all.find((one) => one.name === name);
+  assert.equal(at("Far"), undefined);
+  assert.ok(Math.abs(at("Across").x - (MAP.width * 2.5) / 3) < 0.01);
+  // Above the one that is larger, and below the airfield.
+  assert.ok(at("Beside").y < at("Across").y - 12);
+  assert.equal(at("Home").y, home.y + 13);
+  assert.equal(at("Edge"), undefined);
+  assert.equal(all.length, 8);
 });
 
 test("places beside each other are moved apart, and no others", () => {
