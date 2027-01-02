@@ -6,6 +6,8 @@
 
 /** @import { FuelPrice, Rate } from "../planner.d.ts" */
 
+import { usualCountry } from "./country.js";
+
 /** Those to pick: the ones asked for most first. */
 export const CURRENCIES = [
   ...["EUR", "GBP", "USD", "CHF"],
@@ -20,34 +22,27 @@ export const CURRENCIES = [
 export const isCurrency = (value) =>
   value === "" || CURRENCIES.includes(/** @type {string} */ (value));
 
-/**
- * The time zones of a currency, by their cities: a browser's language may be
- * English anywhere, but its clock is that of where it is.
- */
-const ZONES = {
+/** The countries of a currency. */
+const COUNTRIES = {
   EUR:
-    "Amsterdam Andorra Athens Berlin Bratislava Brussels Dublin Helsinki " +
-    "Lisbon Ljubljana Luxembourg Madrid Malta Monaco Paris Riga Rome " +
-    "San_Marino Sofia Tallinn Vatican Vienna Vilnius Zagreb Canary Madeira " +
-    "Azores Nicosia",
-  GBP: "London Belfast Guernsey Jersey Isle_of_Man",
-  USD:
-    "New_York Chicago Denver Phoenix Los_Angeles Detroit Boise Anchorage " +
-    "Honolulu",
-  CHF: "Zurich Vaduz",
-  CZK: "Prague",
-  DKK: "Copenhagen",
-  HUF: "Budapest",
-  NOK: "Oslo",
-  PLN: "Warsaw",
-  RON: "Bucharest",
-  SEK: "Stockholm",
-  AUD: "Sydney Melbourne Brisbane Perth Adelaide Hobart Darwin",
-  CAD: "Toronto Montreal Vancouver Edmonton Winnipeg Halifax Regina",
-  ISK: "Reykjavik",
-  NZD: "Auckland",
-  TRY: "Istanbul",
-  ZAR: "Johannesburg",
+    "AD AT BE BG CY DE EE ES FI FR GR HR IE IT LT LU LV MC MT NL PT SI SK " +
+    "SM VA",
+  GBP: "GB GG IM JE",
+  USD: "US",
+  CHF: "CH LI",
+  CZK: "CZ",
+  DKK: "DK",
+  HUF: "HU",
+  NOK: "NO",
+  PLN: "PL",
+  RON: "RO",
+  SEK: "SE",
+  AUD: "AU",
+  CAD: "CA",
+  ISK: "IS",
+  NZD: "NZ",
+  TRY: "TR",
+  ZAR: "ZA",
 };
 
 /**
@@ -55,13 +50,11 @@ const ZONES = {
  *
  * @param {string} [zone]
  */
-export function usualCurrency(
-  zone = Intl.DateTimeFormat().resolvedOptions().timeZone,
-) {
-  const city = (zone ?? "").split("/").pop();
+export function usualCurrency(zone) {
+  const country = usualCountry(zone);
   return (
-    Object.entries(ZONES).find(([, cities]) =>
-      cities.split(" ").some((one) => one === city),
+    Object.entries(COUNTRIES).find(
+      ([, countries]) => country && countries.split(" ").includes(country),
     )?.[0] ?? ""
   );
 }

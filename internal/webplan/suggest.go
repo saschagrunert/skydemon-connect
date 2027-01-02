@@ -2,6 +2,7 @@ package webplan
 
 import (
 	"cmp"
+	"math"
 	"slices"
 	"strings"
 
@@ -60,7 +61,7 @@ func (p *Planner) suggest(arg SuggestArg) (Suggestions, error) {
 		word := strings.TrimLeft(arg.Before[from:], "-.:/")
 		from = len(arg.Before) - len(word)
 
-		out.Found = p.suggested(arg.Before[:from], word, arg.After)
+		out.Found = p.suggested(arg.Before[:from], word, arg.After, arg.Country)
 
 		// EDKB-EDFE.
 		next := strings.IndexByte(word, '-')
@@ -80,8 +81,9 @@ func endsWord(text string) bool {
 }
 
 // suggested are the points that word may become between the texts, the likeliest
-// first, none where it is the only one already.
-func (p *Planner) suggested(before, word, after string) []Suggestion {
+// first for a pilot in the country, "" for not known, none where it is the only one
+// already.
+func (p *Planner) suggested(before, word, after, country string) []Suggestion {
 	want := newSought(word)
 	if len(want.Code) < leastCode || strings.HasPrefix(typedDirect, want.Code) ||
 		plainRE.MatchString(want.Code) {
@@ -90,7 +92,7 @@ func (p *Planner) suggested(before, word, after string) []Suggestion {
 
 	from, onward := p.readText(before).Points, p.readText(after).Points
 
-	out := p.readable(p.likeliest(&want, from, onward), before, after, len(from))
+	out := p.readable(p.likeliest(&want, from, onward, country), before, after, len(from))
 	if len(out) == 1 && strings.EqualFold(out[0].Before, before+word) {
 		return nil
 	}
@@ -153,16 +155,26 @@ func (p *Planner) suggestedPoint(s *suggestion) (Suggestion, bool) {
 
 // likeliest are the points that want may begin, between those from before it and
 // those onward behind it: an airfield as the first point, then those near the
-// way, then as of a search. Of those far off only a code is meant.
-func (p *Planner) likeliest(want *sought, from, onward []RoutePoint) []suggestion {
+// way, then as of a search. Of those far off only a code is meant. Where nothing
+// says what is near, those of the country come first.
+func (p *Planner) likeliest(
+	want *sought, from, onward []RoutePoint, country string,
+) []suggestion {
 	var all []suggestion
+
+	around, isAsked := p.nearWord(from, onward)
+
+	var home *RoutePoint
+	if len(around) == 0 {
+		home = p.places.middleOf(country)
+	}
 
 	// Those beside the word aren't meant again, but one before may be, as of a round
 	// trip.
 	beside := slices.Concat(from[max(len(from)-1, 0):], onward[:min(len(onward), 1)])
 
 	p.eachPoint(func(one *place) {
-		how := want.matches(one.Code, one.Name)
+		how := want.matches(one)
 		if how == noMatch {
 			return
 		}
@@ -172,18 +184,38 @@ func (p *Planner) likeliest(want *sought, from, onward []RoutePoint) []suggestio
 			NM: 0, IsFar: false, IsStart: len(from) == 0 && one.Kind == PointAerodrome,
 		}
 		s.likely = likelyOf(one, how, how == matchCode && one.sharesCode(),
-			p.place(&s, from, onward))
+			s.place(around, len(from) > 0))
+		// Another day's flight says what is near, but not that nothing else is meant.
+		s.IsFar = s.IsFar && isAsked
 		s.Here = one.isAmong(beside)
+
+		if len(around) == 0 {
+			s.anywhere(one, country, home)
+		}
 
 		if !s.IsFar || how == matchCode || how == matchCodeStart {
 			all = append(all, s)
 		}
 	})
 
-	// The airfields for the first point come before all others, however near these
-	// are, and those far off behind, however near to the point before.
+	sortLikeliest(all, len(around) > 0)
+
+	return all[:min(len(all), maxTried)]
+}
+
+// sortLikeliest puts the likeliest first. The airfields for the first point come
+// before all others, however near these are, and those far off behind, however near
+// to the point before; isNear is whether anything says what is near.
+func sortLikeliest(all []suggestion, isNear bool) {
 	near := map[[2]bool]float64{}
+
 	for _, group := range [][2]bool{{false, false}, {false, true}, {true, false}, {true, true}} {
+		if !isNear {
+			near[group] = math.Inf(1)
+
+			continue
+		}
+
 		near[group] = nearNM(all, func(one *suggestion) *likely {
 			if one.group() != group {
 				return nil
@@ -199,36 +231,115 @@ func (p *Planner) likeliest(want *sought, from, onward []RoutePoint) []suggestio
 			compareLikely(&a.likely, &b.likely, near[a.group()]),
 		)
 	})
-
-	return all[:min(len(all), maxTried)]
 }
 
-// place says how far s is from the way, which has the points from before it and
-// the points onward behind it, and without any from the start of the last
-// flight. It returns what s has as Off.
-func (p *Planner) place(s *suggestion, from, onward []RoutePoint) float64 {
-	between := slices.Clone(from[max(len(from)-1, 0):])
-	between = append(between, onward[:min(len(onward), 1)]...)
-
-	if n := len(p.flights); len(between) == 0 && n > 0 {
-		start := p.flights[n-1].Routes[0].start()
-		between = []RoutePoint{{Lat: start.Lat, Lon: start.Lon}}
+// middleOf is where about the middle of a country is, by the medians of its airfields,
+// nil for one without any.
+func (a *places) middleOf(country string) *RoutePoint {
+	if a == nil || country == "" {
+		return nil
 	}
 
-	if len(between) == 0 {
+	var lats, lons []float64
+
+	for i := range a.All {
+		if one := &a.All[i]; one.Country == country {
+			lats, lons = append(lats, one.Lat), append(lons, one.Lon)
+		}
+	}
+
+	if len(lats) == 0 {
+		return nil
+	}
+
+	slices.Sort(lats)
+	slices.Sort(lons)
+
+	return &RoutePoint{Lat: lats[len(lats)/2], Lon: lons[len(lons)/2]}
+}
+
+// anywhere says how likely a field is meant by a pilot in a country, "" for not
+// known, with its middle, where nothing says what is near: most are at home, then
+// within a flight of that, and elsewhere those of an airport with reports. Even the
+// whole code of one abroad may be the start of a name at home, e.g. SIEG, in Brazil,
+// that of Siegerland.
+func (l *likely) anywhere(field *place, country string, home *RoutePoint) {
+	const abroad, farOff = 1, 2
+
+	if !l.IsField {
+		return
+	}
+
+	l.Minor = !field.Reports
+
+	if home == nil {
+		if l.Minor {
+			l.Strange = abroad
+		}
+
+		return
+	}
+
+	l.Off = position.DistanceM(home.Lat, home.Lon, field.Lat, field.Lon) / position.MetersPerNM
+
+	if field.Country == country {
+		return
+	}
+
+	l.Match = max(l.Match, matchCodeStart)
+	l.Strange = abroad
+
+	if l.Off > farthestNM {
+		l.Strange += farOff
+	}
+
+	if l.Minor {
+		l.Strange++
+	}
+}
+
+// nearWord are the points that a word is near to between the points from before it and
+// those onward behind it: the one before and the next. Without any it is where the
+// last flight open leaves from, else the last airfield of the files opened on
+// another day, for which it isn't true, and none for neither.
+func (p *Planner) nearWord(from, onward []RoutePoint) ([]RoutePoint, bool) {
+	between := slices.Concat(from[max(len(from)-1, 0):], onward[:min(len(onward), 1)])
+	if len(between) > 0 {
+		return between, true
+	}
+
+	if n := len(p.flights); n > 0 {
+		start := p.flights[n-1].Routes[0].start()
+
+		return []RoutePoint{{Lat: start.Lat, Lon: start.Lon}}, true
+	}
+
+	for _, one := range slices.Backward(p.known.Points) {
+		if one.Kind == PointAerodrome {
+			return []RoutePoint{{Lat: one.Lat, Lon: one.Lon}}, false
+		}
+	}
+
+	return nil, false
+}
+
+// place says how far s is from the way around it, which has a point before it or
+// not. It returns what s has as Off.
+func (s *suggestion) place(around []RoutePoint, hasBefore bool) float64 {
+	if len(around) == 0 {
 		return 0
 	}
 
-	away := position.DistanceM(between[0].Lat, between[0].Lon, s.Point.Lat, s.Point.Lon) /
+	away := position.DistanceM(around[0].Lat, around[0].Lon, s.Point.Lat, s.Point.Lon) /
 		position.MetersPerNM
 	s.IsFar = away > farthestNM
 
-	if len(from) > 0 {
+	if hasBefore {
 		s.NM = away
 	}
 
-	if len(between) == minPoints {
-		_, more := leastDetour(s.Point, between)
+	if len(around) == minPoints {
+		_, more := leastDetour(s.Point, around)
 		s.IsFar = more > farthestNM
 
 		return away + more

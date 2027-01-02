@@ -603,15 +603,15 @@ made-up storm, the METAR and the TAF">
   the wind, all true. The figures count the wind, not the gusts. Before, they
   are without a wind and for 15 to 30 °C.
 - **Tap the runway**, e.g. **Runway 29**, to take another one, the **best** in
-  this wind marked, to enter one that isn't listed, to set its condition, from
+  this wind marked, to enter an unlisted one, to set its condition, from
   dry to snow, and to see how its figure comes about. Until you set the
   condition the figures are for a dry one, also where rain is forecast.
 - **Your own figures**, there, takes the distances of your aircraft's
   handbook, for aircraft the page has none of, and in place of one it has.
 
-The runways are OurAirports': check them in the AIP. What counts, and by which
-handbooks: [Takeoff and landing distances](distances.md). It is a guide: your
-handbook and the AIP decide.
+The runways are OurAirports' and DFS's: check them in the AIP. What counts,
+and by which handbooks: [Takeoff and landing distances](distances.md). It
+is a guide: your handbook and AIP decide.
 
 ### About the airfield
 

@@ -2,15 +2,15 @@
 // see internal/webplan's airports.go, of OurAirports' airports.csv,
 // navaids.csv and runways.csv, which are in the public domain, from
 // github.com/davidmegginson/ourairports-data, of openAIP's reporting points and
-// radio aids, in the folder that fetchopenaip fills, and of DFS's waypoints and
-// radio aids, in that of fetchdfs, if they did:
+// radio aids, in the folder that fetchopenaip fills, and of DFS's waypoints, radio
+// aids and runways, in that of fetchdfs, if they did:
 //
 //	genairports <airports.csv> <navaids.csv> <runways.csv> <openaip> <dfs> <airports.txt>
 //
 // SkyDemon's files name none of a route's points, only where they are and
 // whether one is an airfield or a radio aid. Of each airfield in use it
 // keeps the code, the name, the position, the elevation, the runways, see
-// runways.go, and the country, of each radio aid the first three. An airfield without a code is
+// runways.go and german.go, and the country, of each radio aid the first three. An airfield without a code is
 // left out, as there is nothing to show it by, and so are balloons' and, of
 // the heliports and the water aerodromes, those without an ICAO code: there
 // are more hospital roofs than airfields. Of two in one place, the bigger one
@@ -113,6 +113,7 @@ func run(from *lists, out string, day time.Time, least map[string]int) (string, 
 		return "", err
 	}
 
+	paired := withGerman(fields.kept, runways, german)
 	single := airfieldsWith(fields.kept, runways.kept)
 	heard := withRadio(single, theirs.Airports)
 	known := withFacts(single, runways.kept, theirs.Airports, german)
@@ -131,7 +132,7 @@ func run(from *lists, out string, day time.Time, least map[string]int) (string, 
 	return fmt.Sprintf(
 		"genairports: %d airfields, %d of them likely to have METARs, and "+
 			"%d radio aids, %d of them in service, of %s, %d lines left out; "+
-			"%d runways, %d left out; %s; %d IFR waypoints; %s; "+
+			"%d runways, %d left out, %s; %s; %d IFR waypoints; %s; "+
 			"airports.csv SHA-256 %x, navaids.csv SHA-256 %x, runways.csv SHA-256 %x",
 		len(single),
 		ofKind(kept, "M"),
@@ -141,6 +142,7 @@ func run(from *lists, out string, day time.Time, least map[string]int) (string, 
 		fields.skipped+aids.skipped+len(fields.kept)-len(single),
 		len(runways.kept),
 		runways.skipped,
+		paired.told(),
 		theirs.told(heard),
 		len(fixes),
 		known.told(),

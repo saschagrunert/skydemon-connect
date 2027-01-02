@@ -416,6 +416,11 @@ export interface SuggestArg {
   /** What of the text is before the cursor, and what is behind it. */
   before: string;
   after: string;
+  /**
+   * The country the browser is in, as ISO 3166-1 has it, "" for not known: for the
+   * first point where no flight says what is near.
+   */
+  country: string;
 }
 
 export interface PasteArg {

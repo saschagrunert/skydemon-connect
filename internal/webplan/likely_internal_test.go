@@ -1,7 +1,6 @@
 package webplan
 
 import (
-	"slices"
 	"strings"
 	"testing"
 )
@@ -11,10 +10,7 @@ import (
 func likelyPlanner(t *testing.T) *Planner {
 	t.Helper()
 
-	p := New("v1")
-
-	_, err := p.airports(None{}, []byte(strings.Join([]string{
-		"airports\t2026-06-20",
+	return placesPlanner(t,
 		"A\tLQMH\tProbe Heath\t47.00000\t8.50000\t1000\t",
 		"I\tPROBX\t\t47.20000\t8.90000\t\t",
 		"A\tEDQW\tSouth Probeck\t48.50000\t8.50000\t1000\t",
@@ -29,8 +25,18 @@ func likelyPlanner(t *testing.T) *Planner {
 		"A\tEDKB\tBonn-Hangelar\t50.76900\t7.16300\t197\t",
 		"V\tLKW\tLakewood West\t50.80000\t7.40000\t\t",
 		"A\tEDQK\tLakewood\t51.00000\t7.60000\t700\t",
-		"",
-	}, "\n")))
+	)
+}
+
+// placesPlanner has the places of these lines of the file, from south to north, and
+// no others.
+func placesPlanner(t *testing.T, lines ...string) *Planner {
+	t.Helper()
+
+	p := New("v1")
+
+	_, err := p.airports(None{}, []byte(
+		"airports\t2026-06-20\n"+strings.Join(lines, "\n")+"\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,19 +119,12 @@ func TestLikelyFarOff(t *testing.T) {
 func TestLikelyFirst(t *testing.T) {
 	t.Parallel()
 
-	p := New("v1")
-
-	_, err := p.airports(None{}, []byte(strings.Join([]string{
-		"airports\t2026-06-20",
+	p := placesPlanner(t,
 		"A\tLQMH\tProbe Heath\t47.00000\t8.50000\t1000\t",
 		"A\tEDQW\tSouth Probeck\t48.50000\t8.50000\t1000\t",
 		"A\tEDFE\tFrankfurt-Egelsbach\t49.96000\t8.64500\t384\t",
 		"N\tPRX\tProbing\t50.00000\t8.60000\t\t",
-		"",
-	}, "\n")))
-	if err != nil {
-		t.Fatal(err)
-	}
+	)
 
 	if got := suggestedOf(t, p, "prob", " EDFE"); got != "EDQW 0, LQMH 0, PRX 0" {
 		t.Errorf("%q", got)
@@ -160,13 +159,7 @@ func TestLikelyNotMeant(t *testing.T) {
 			"AAAA pro", " BBBB", "AAAA CCCC 901, AAAA DDDD 1501",
 		},
 	} {
-		p := New("v1")
-
-		_, err := p.airports(None{}, []byte(strings.Join(
-			slices.Concat([]string{"airports\t2026-06-20"}, tc.places, []string{""}), "\n")))
-		if err != nil {
-			t.Fatal(err)
-		}
+		p := placesPlanner(t, tc.places...)
 
 		if got := suggestedOf(t, p, tc.before, tc.after); got != tc.want {
 			t.Errorf("%q: %q, not %q", tc.before, got, tc.want)
@@ -194,13 +187,7 @@ func TestRouteTextAirfields(t *testing.T) {
 		"EDQE OGB EDKB": "Aerodrome EDQE, Aerodrome EDKB",
 	} {
 		read := p.readText(text)
-
-		all := make([]string, len(read.Points))
-		for i, one := range read.Points {
-			all[i] = string(one.Kind) + " " + one.ID
-		}
-
-		if said := strings.Join(all, ", "); said != want || len(read.Unknown) > 0 {
+		if said := withKinds(read.Points); said != want || len(read.Unknown) > 0 {
 			t.Errorf("%q: %q, not %q, unknown %q", text, said, want, read.Unknown)
 		}
 	}

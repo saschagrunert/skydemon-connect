@@ -1736,6 +1736,8 @@ type RouteText struct {
 type SuggestArg struct {
 	Before string `json:"before"`
 	After  string `json:"after"`
+	// Country is the one the browser is in, as in place, "" for not known.
+	Country string `json:"country"`
 }
 
 // Suggestions are the points that the word at the cursor may become, the

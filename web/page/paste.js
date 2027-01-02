@@ -15,6 +15,7 @@
 /** @import { RouteText } from "../planner.d.ts" */
 /** @import { App } from "./types.d.ts" */
 
+import { usualCountry } from "./country.js";
 import { find, h, refill } from "./dom.js";
 import { tellMistake } from "./load.js";
 import { goToMade, hasCraft, openMade, writeCraft } from "./made.js";
@@ -62,7 +63,11 @@ function made(app) {
     "paste-points",
     () => fieldOf(form ?? document),
     async (before, after) =>
-      (await app.named()).ask("suggest", { before, after }).found,
+      (await app.named()).ask("suggest", {
+        before,
+        after,
+        country: usualCountry(),
+      }).found,
     (text) => type(app, text),
   );
   points = suggestions;

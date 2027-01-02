@@ -246,7 +246,7 @@ function list(app, field) {
         all.some((end) => isDeclaredLess(field.role, end)) &&
           "Where less of a runway is declared, that counts.",
         all.some(({ own }) => !own) &&
-          "Length, displaced thresholds, surface and slope are by OurAirports, which lacks some: check them in the AIP.",
+          "Length, displaced thresholds, surface and slope are by OurAirports and DFS, which lack some: check them in the AIP.",
       ]
         .filter(Boolean)
         .join(" "),

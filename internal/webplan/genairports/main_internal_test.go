@@ -155,7 +155,8 @@ S	Probe Information	123.450	0	10000	50.000 7.000,51.000 7.000,51.000 8.000,50.00
 
 	if !strings.HasPrefix(told, "genairports: 6 airfields, 1 of them likely to have METARs, "+
 		"and 1 radio aids, 1 of them in service, of 2026-06-20, "+
-		"11 lines left out; 3 runways, 2 left out; "+
+		"11 lines left out; 3 runways, 2 left out, 0 by DFS's number, 0 double, "+
+		"0 of DFS's not found, 0 airfields with DFS's alone; "+
 		"2 reporting points, 2 airfields with frequencies and 1 sectors of the FIS, "+
 		"3 left out; 0 IFR waypoints; 1 airfields with facts, 0 with hours, "+
 		"0 with a page of the AIP and 0 with less runway declared than it has; "+
