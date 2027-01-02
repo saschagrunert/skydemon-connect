@@ -645,10 +645,11 @@ all parts and `web-coverage` did or weren't needed.
 
 The pictures in `docs/images/web`, which `docs/web.md` shows, and
 `social.png`, which links to the page show, are taken by
-`web/test/pictures.js`, of the example's files. No check compares them, and a
-change of the page leaves them as they are: `make web-pictures` takes them anew
-once before [a release](#releasing). Only a new section's own picture comes with
-it: `make web-pictures WEB_PICTURE=<part of its name>` takes that one alone.
+`web/test/pictures.js`, of the example's files. No check compares them, CI's
+weekly run only sees that they can be taken, and a change of the page leaves them
+as they are: `make web-pictures` takes them anew once before
+[a release](#releasing). Only a new section's own picture comes with it:
+`make web-pictures WEB_PICTURE=<part of its name>` takes that one alone.
 
 The drawing of a flight, `web/draw.js` with `web/draw`, stands on its own:
 it takes a flight and what is picked, and tells the page what the pilot
@@ -706,13 +707,16 @@ change of the fetching with the repository's key, run
 page and publishes nothing.
 
 The GAFOR isn't in the page, as it is new every three hours. `gafor.yml` runs
-`make gafor` then, which fetches some 130 MB of the fields of ICON-D2 from
+`make gafor`, which fetches some 130 MB of the fields of ICON-D2 from
 [DWD's open data](https://opendata.dwd.de/), and puts the forecast, some 200 KB,
 on the branch `gafor`, which has nothing else and one commit without a parent,
-made anew each time. The page asks `raw.githubusercontent.com` for it. Where a
-run fails, the page has the forecast before. The areas and routes are in
-`web/gafor/places.json`, by hand: change a number or a reference altitude there
-when a country does. `gh workflow run gafor` runs it at once.
+made anew each time. The page asks `raw.githubusercontent.com` for it. As GitHub
+starts scheduled runs late or not at all, it is due every quarter of an hour, and
+ends at once where the branch has the newest forecast. Where it can't make one,
+the page has the one before, and the run fails only once that is 12 hours old.
+The areas and routes are in `web/gafor/places.json`, by hand: change a number or
+a reference altitude there when a country does. `gh workflow run gafor` makes the
+forecast at once, in any case.
 
 `TestKeep` and `TestCheck` of `gensite` run it against a server of their
 own, on Linux. The repository's Settings → Pages → Source has to be

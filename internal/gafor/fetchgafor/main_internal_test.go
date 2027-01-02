@@ -5,11 +5,13 @@ import (
 	"encoding/binary"
 	"encoding/json/v2"
 	"errors"
+	"maps"
 	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -87,9 +89,10 @@ func (d *dwd) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(field(value))
 }
 
-// fetched runs it with what wrong changes, and gives what it wrote.
+// fetched runs it with what wrong changes, where there is a GAFOR of the run has
+// already, and gives what it wrote.
 func fetched(
-	t *testing.T, wrong func(w http.ResponseWriter, path string) bool,
+	t *testing.T, has time.Time, wrong func(w http.ResponseWriter, path string) bool,
 ) ([]byte, error) {
 	t.Helper()
 
@@ -108,7 +111,7 @@ func fetched(
 	err = run(
 		t.Context(),
 		&client{URL: server.URL + "/", Wait: 0, http: server.Client()},
-		now(), from, file,
+		now(), has, from, file,
 	)
 	data, _ := os.ReadFile(file)
 
@@ -122,7 +125,7 @@ func TestRun(t *testing.T) {
 
 	failed := false
 
-	data, err := fetched(t, func(w http.ResponseWriter, _ string) bool {
+	data, err := fetched(t, time.Time{}, func(w http.ResponseWriter, _ string) bool {
 		if failed {
 			return false
 		}
@@ -170,6 +173,94 @@ func TestRun(t *testing.T) {
 	}
 }
 
+// A GAFOR is made once of each run: what isn't newer is never asked for.
+func TestRunAgain(t *testing.T) {
+	t.Parallel()
+
+	// The run there is, and how the ones it is asked about after it began.
+	six := time.Date(2027, 1, 2, 6, 0, 0, 0, time.UTC)
+
+	tests := map[string]struct {
+		has  time.Time
+		made bool
+		// asked are the runs asked for.
+		asked []string
+	}{
+		"the one before": {six.Add(-every), true, []string{"T06:00", "T09:00"}},
+		"the same":       {six, false, []string{"T09:00"}},
+		"a later one":    {six.Add(every), false, nil},
+	}
+
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			asked := map[string]bool{}
+
+			data, err := fetched(t, test.has, func(_ http.ResponseWriter, path string) bool {
+				_, rest, _ := strings.Cut(path, "/r/2027-01-02")
+				asked[strings.SplitN(rest, "/", 2)[0]] = true
+
+				return false
+			})
+			if err != nil {
+				t.Error(err)
+			}
+
+			if (data != nil) != test.made {
+				t.Errorf("wrote %.80s", data)
+			}
+
+			if got := slices.Sorted(maps.Keys(asked)); !slices.Equal(got, test.asked) {
+				t.Errorf("asked for %v, want %v", got, test.asked)
+			}
+		})
+	}
+
+	// Where there was no run for longer than it looks back, that is told.
+	none := func(w http.ResponseWriter, _ string) bool {
+		w.WriteHeader(http.StatusNotFound)
+
+		return true
+	}
+
+	_, err := fetched(t, now().Add(-runs*every), none)
+	if !errors.Is(err, errNoRun) {
+		t.Errorf("got %v, want %v", err, errNoRun)
+	}
+}
+
+// The run there is a GAFOR of is an argument that may be left out or empty.
+func TestHasOf(t *testing.T) {
+	t.Parallel()
+
+	files := []string{"fetchgafor", "places.json", "gafor.json"}
+
+	tests := map[string]struct {
+		all  []string
+		want time.Time
+		ok   bool
+	}{
+		"none":     {files, time.Time{}, true},
+		"empty":    {append(slices.Clone(files), ""), time.Time{}, true},
+		"a run":    {append(slices.Clone(files), "2027-01-02T09:50:00Z"), now(), true},
+		"no time":  {append(slices.Clone(files), "yesterday"), time.Time{}, false},
+		"too few":  {files[:2], time.Time{}, false},
+		"too many": {append(slices.Clone(files), "", ""), time.Time{}, false},
+	}
+
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := hasOf(test.all)
+			if !got.Equal(test.want) || (err == nil) != test.ok {
+				t.Errorf("got %v, %v", got, err)
+			}
+		})
+	}
+}
+
 // Nothing is written of a run that isn't whole, or that nobody can read.
 func TestRunFails(t *testing.T) {
 	t.Parallel()
@@ -207,7 +298,7 @@ func TestRunFails(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			data, err := fetched(t, test.wrong)
+			data, err := fetched(t, time.Time{}, test.wrong)
 			if err == nil || (test.want != nil && !errors.Is(err, test.want)) {
 				t.Errorf("got %v, want %v", err, test.want)
 			}

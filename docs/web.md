@@ -197,11 +197,9 @@ up to 39 airfields in reach, each with a paved runway long enough for your
 aircraft, and shows the best 12, also on a map.
 
 Each has its weather as you land, and as you leave for home, the flying time in
-the forecast wind, and the runway left, wet in rain. The first has the best
-weather, there, on the way and back home: thunderstorms count most, then fog,
-wind across the runway, low clouds and rain. Tap one to open the flight there,
-with its forecast, and the one back, in the search's aircraft. How they are
-picked: [the rules](rules.md#the-web-planner).
+the forecast wind, and the runway left, wet in rain. The best weather, there, on
+the way and back home, [comes first](rules.md#the-web-planner). Tap one to open
+the flight there, with its forecast, and the one back, in the search's aircraft.
 
 <p>
 <img src="images/web/where-to-390.png" width="300"
@@ -324,8 +322,8 @@ then. The way back, and what else follows in a trip, moves with it.
 
 An hour has a mark where the crosswind is over your limit, a runway is too
 short or tight, or the weather is below your [minima](#weather-minima), and a
-ring where a VFR flight takes off or lands after sunset, or where the forecast
-has a thunderstorm, fog or low cloud at an airfield that no TAF tells of.
+ring where a VFR flight is after sunset, or where only the forecast has bad
+weather at an airfield.
 
 For any other time tap the one below the name of the flight.
 
@@ -340,10 +338,8 @@ night.
 ### Across a border
 
 A VFR flight that lands in another country, or goes by an airfield there, says
-that this needs a flight plan, unless the countries' AIPs say otherwise. Some
-countries of the Schengen area let VFR flights between them go without one:
-look it up in the AIP of each on the way, mostly in ENR 1.10. A flight that
-only crosses the corner of another country isn't told.
+that this needs a flight plan, unless the countries' AIPs say otherwise, mostly in
+ENR 1.10. One that only crosses the corner of another country isn't told.
 
 ### Clouds, ice and storms
 
@@ -411,8 +407,8 @@ the chart:
 - **Obstacles** are only those the German air navigation service, DFS, lists:
   few lower than 100 m, hardly any cables, and none outside Germany.
 - **A sharp summit** can be a few hundred feet higher than the data has it.
-- **Flight levels** count as altitudes without a forecast. With one they are
-  where the lowest QNH on the way has them, e.g. FL65 at 5,850 ft with 990 hPa.
+- **Flight levels** count as altitudes without a forecast, with one as
+  [the lowest QNH](rules.md#the-web-planner) on the way has them.
 - **In cold air** you are lower than the altimeter says: the page doesn't count
   that.
 - **1,000 ft** may be too little in the mountains, in wind or by the rules.
@@ -442,11 +438,10 @@ fingers, the wheel or **+**.
 Look at the chart and the [NOTAMs](#notams).
 
 - **When an airspace is active** is told of restricted, danger and reserved
-  areas alone, with [EasyVFR Live](#active-areas). What is reserved at times is
-  dashed.
-- **The data is openAIP's**, made by its community, and up to two weeks old.
-  Where it has none the page says `Not checked: airspace`. What is in it is in
-  [the exact rules](rules.md#the-web-planner).
+  areas alone, with [EasyVFR Live](#active-areas).
+- **The data is openAIP's**, made by its community, and up to two weeks old, see
+  [what is in it](rules.md#the-web-planner). Where it has none the page says
+  `Not checked: airspace`.
 
 ### The map
 
@@ -468,26 +463,21 @@ the airfields. From farther away, where the chart leaves out the airfields'
 names, the large map adds their codes. **Its data isn't for navigating**, and
 isn't what the planner goes by for the [airspace](#airspace) in the drawing.
 
-**Rain**, on the large map, lays the rain radar of the
-[Deutscher Wetterdienst](https://www.dwd.de) over it, from an hour ago to two
-hours ahead, which is a forecast: drag the time below the map, or play it. It is
-there for a flight that leaves within 2 hours or is on its way, in Germany and
-just beyond its borders. **It is the real weather**, not the simulator's.
+The large map has two switches, both on until you switch them off. Drag the time
+below the map to look ahead:
 
-**GAFOR**, on the large map, shows how well one can fly by sight, for two days
-ahead: the areas of Germany, and the routes of Austria and Switzerland. Drag the
-time below the map, and tap an area or a route for its clouds, visibility and
-weather, or the classes below the map for their limits.
+- **Rain** is the radar of the [Deutscher Wetterdienst](https://www.dwd.de), from
+  an hour ago to two hours ahead, in and near Germany, for a flight about to leave
+  or on its way. **It is the real weather**, not the simulator's.
+- **GAFOR** shows how well one can fly by sight in the areas of Germany and on the
+  routes of Austria and Switzerland, for two days ahead. Tap one for its clouds,
+  visibility and weather, or the classes below the map for their limits.
 
-**It isn't the official GAFOR**: SkyDemonConnect calculates it from a weather
-model, without a forecaster, see [the exact rules](rules.md#the-web-planner).
-Get the official one from the [DWD](https://www.dwd.de),
-[Austro Control](https://www.austrocontrol.at) or
-[skybriefing](https://www.skybriefing.com) before a real flight.
-
-Both are on as you open the large map, the GAFOR for a flight by sight that
-leaves within its two days. Tap **Rain** or **GAFOR** there to switch it off:
-it stays off until you tap it again.
+**It isn't the official GAFOR**: SkyDemonConnect
+[calculates it](rules.md#the-web-planner) from a weather model, without a
+forecaster. Before a real flight get the official one from the
+[DWD](https://www.dwd.de), [Austro Control](https://www.austrocontrol.at) or
+[skybriefing](https://www.skybriefing.com).
 
 ### Cost
 
@@ -534,13 +524,10 @@ how far each is, the fuel above the minimum with it as the alternate, e.g.
 `+25.2 L`, and the runway left, dry and without a wind.
 
 With a forecast each has a row for its weather, by the METAR and the TAF there
-or of the nearest station: **an amber triangle** for one below
-[your minima](#weather-minima) or with a thunderstorm, **a dot** for one with
-nothing below them, **a ring** where nobody knows. Tap **METAR and TAF there**
-for all of them.
+or of the nearest station, with [these marks](#weather-on-the-way). Tap **METAR
+and TAF there** for all of them.
 
-Small marks tell of each what [the runway's card](#about-the-airfield) has: tap
-them for all of it, or **AIP** for its page there.
+Small marks tell of each what [the runway's card](#about-the-airfield) has.
 
 They are ideas: airspace isn't checked, and whether you may land there only where
 its opening hours are known. None counts in the flight's fuel: plan the one you
@@ -585,9 +572,9 @@ follow as you type, and the flight changes once you tap **Apply**.
 
 ## Takeoff and landing
 
-The card **Runways** has, for the takeoff, the landing and the alternate, how
-much runway the flight needs to or from 50 ft, and how much is **left** or
-**too short**.
+The card **Takeoff and landing** has, for the takeoff, the landing and the
+alternate, how much runway the flight needs to or from 50 ft, and how much is
+**left** or **too short**.
 
 <p>
 <img src="images/web/runways-1440.png" width="519"
@@ -669,11 +656,10 @@ strip is never compared with your minima.
 
 ### Where the models disagree
 
-The figures go by one model, the finest there is. Where the others have a
-crosswind that differs by 5 kt or more, the range of all stands beside it, e.g.
-`8 to 17 across by model`. A ring tells of a model whose crosswind is over your
-limit, or that favours another runway that is long enough. Once a METAR counts
-at the airfield there is neither.
+The figures go by one model, the finest there is. Where the others have quite
+another crosswind, the range of all stands beside it, e.g. `8 to 17 across by
+model`. A ring tells of a model whose crosswind is over your limit, or that
+favours another runway. Once a METAR counts there is neither.
 
 ### Weather minima
 
@@ -694,8 +680,8 @@ simulator may have other weather.
 With a forecast, for the next 3 hours of a flight, [the map](#the-map) has the
 METARs of airports near your route: **an amber triangle** for one below
 [your minima](#weather-minima) or with a thunderstorm, **a dot** for one with
-nothing below them, **a ring** for one that doesn't say. Tap the line below
-the map for all of them.
+nothing below them, **a ring** where nobody knows. Tap the line below the map
+for all of them.
 
 <p>
 <img src="images/web/on-way-390.png" width="300"
@@ -751,13 +737,12 @@ e.g. `active 13:00 to 16:00Z`, by the day's airspace use plan, NOTAMs and
 published hours:
 
 - An **amber triangle** is one you are in while it is or may be active.
-- An **open ring** is one that isn't active as you pass, or not at your
-  altitude.
+- An **open ring** is one you go through while it isn't active. One without a
+  sign is above or below you.
 
 The drawing goes by it, too: a restricted area that isn't active as you pass is
-dashed and gives no altitude its **R**. An active danger area (**Q**) or reserved
-area (**TRA**) is amber, as one to ask for. One that EasyVFR can't say for sure
-counts as active.
+dashed and gives no altitude its **R**. One that EasyVFR can't say for sure counts
+as active.
 
 The airspace use plan of a day comes the day before and changes: tap **Get them
 again** before you go, and ask the flight information service on the way.
@@ -893,16 +878,10 @@ first the five that differ">
 ## What stays on your device
 
 Your files are read in the browser and not uploaded. The page has no account of
-its own, no cookies and no statistics. It keeps in this browser, until you
-delete it:
-
-- your last five flights, each with its files whole, so with the names and
-  weights of the people in them,
-- the aircraft and the names of waypoints in the files you opened,
-- what you entered, e.g. distances, limits, minima and rates, what you picked
-  last and what you switched on or off,
-- your SimBrief user, while **Remember it on this device** is ticked, as it is
-  at first, and your sign-in with EasyVFR, until you sign out.
+its own, no cookies and no statistics. In this browser it keeps, until you delete
+it, your last five flights with the names and weights of the people in them, your
+aircraft, what you entered and picked, your SimBrief user and your sign-in with
+EasyVFR, [in full here](https://github.com/saschagrunert/skydemon-connect/blob/main/SECURITY.md#what-the-planner-keeps).
 
 **Forget everything**, at the foot of the page **Aircraft**, deletes it all at
 once, and **Forget** on the start page one flight. Safari clears all of it after
@@ -913,11 +892,10 @@ what you entered here: [back it up](#aircraft).
 
 **Only as you tap** do SimBrief, VATSIM, Navigraph Charts, the AIP or whoever
 you send [a link](#send-it-as-a-link) get something of a flight. **By itself**
-the page asks for the chart with each flight you open, for the rain radar as
-you open the large map, until you switch it off there, and for the forecast and
-the NOTAMs once you added one or signed in. The services asked can tell about
-where you fly, and EasyVFR, by your account, who you are. Each sees your IP
-address.
+the page asks for the chart, for the rain radar on the large map, and for the
+forecast and the NOTAMs once you added one or signed in. The services asked can
+tell about where you fly, and EasyVFR, by your account, who you are. Each sees
+your IP address.
 
 Who gets what, and since when, stands on the start page under **What is sent**,
 and in full in

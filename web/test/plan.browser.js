@@ -2011,6 +2011,8 @@ browserTest(
       "the flight plan, not who is aboard",
       "Navigraph Charts",
       "the route",
+      "DFS",
+      "for the AIP: which airfield's page you open",
       "Open-Meteo",
       "to find a destination: where you leave from, up to 39 airfields in reach, places on the ways there, and the time",
       "Deutscher Wetterdienst",

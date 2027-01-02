@@ -412,10 +412,12 @@ web-dfs: ## Fetch DFS's data for the planner's page into build/dfs
 	$(HOST_GO) run ./internal/webplan/fetchdfs $(DFS_DIR)
 
 # For the branch gafor, which the page asks for it, see gafor.yml: a build of the
-# page has none.
+# page has none. In GAFOR_HAS, of the environment, is when the run began that
+# there is one of already, e.g. 2027-01-02T15:00:00Z: without a newer run it
+# makes none.
 .PHONY: gafor
 gafor: ## Work out the GAFOR of DWD's newest weather model, build/gafor.json
-	$(HOST_GO) run ./internal/gafor/fetchgafor web/gafor/places.json $(BUILD_DIR)/gafor.json
+	$(HOST_GO) run ./internal/gafor/fetchgafor web/gafor/places.json $(BUILD_DIR)/gafor.json "$$GAFOR_HAS"
 
 .PHONY: web-airports
 web-airports: $(WEB_AIRPORTS) ## Make the airports of the planner's page, build/airports.txt (needs curl)

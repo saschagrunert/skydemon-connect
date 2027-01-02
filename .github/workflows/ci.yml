@@ -7,8 +7,8 @@ on:
   # New standard library vulnerabilities appear, the pinned MSFS SDK
   # installer may go away, and a new runner image or Go may break the
   # tests, without a code change: the weekly run is govulncheck, the tests,
-  # with simulated flights of its own, see js, the fuzz tests, and the release
-  # bundle. The
+  # with simulated flights of its own, see js, the fuzz tests, the planner's
+  # pictures, and the release bundle. The
   # versions pinned by hand, which age too, have a run of their own,
   # pins.yml, so that one behind doesn't hide a failure here.
   schedule:
@@ -259,6 +259,22 @@ jobs:
           path: "**/testdata/fuzz/"
           if-no-files-found: ignore
           retention-days: 30
+
+  # Whether the pictures of the planner's page can still be taken, as before a
+  # release, weekly: no other run does, and nothing is compared.
+  web-pictures:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: make web-pictures CONTAINER_RUNTIME=docker
 
   govulncheck:
     runs-on: ubuntu-latest

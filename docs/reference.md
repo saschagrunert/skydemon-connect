@@ -140,9 +140,10 @@ click **Save a problem report** in the tray menu first. It saves all logs, from
 next to the exe and from `%LOCALAPPDATA%\SkyDemonConnect`, as one zip in
 `SkyDemonConnect\Problem reports` in Documents: attach that. It also copies what
 the form asks of your PC: paste it under **Options and setup**. Your openAIP
-key, your SimBrief user and the folders with your name aren't in it, but your
-routes, aircraft and SimBrief plans are, so look through it before you attach
-it. Do it soon: the third start after
+key, your SimBrief user and your Windows user's folders aren't in it, but your
+routes, aircraft, SimBrief plans and other folders are, e.g.
+`D:\OneDrive\Your Name`, so look through it before you attach it. Do it soon:
+the third start after
 the problem deletes its log. `SkyDemonConnect.crash.log` is of a run that
 stopped unexpectedly, and `SkyDemonConnect.other.log` says why a copy
 MSFS started didn't run.

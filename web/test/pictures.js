@@ -367,7 +367,7 @@ async function pictureOf(browser, url, picture) {
       await route.fulfill(
         windOf(undefined, ground)(route.request()) ??
           (asksForReport(route.request()) ? report(route.request()) : null) ??
-          easy.answer(route.request()) ??
+          (await easy.answer(route.request())) ??
           (await answerOf(PLAN)),
       );
     },
