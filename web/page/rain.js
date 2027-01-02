@@ -78,12 +78,13 @@ export class RainBar {
   #looks = 0;
 
   /**
-   * @param {() => void} turned called as it is turned on or off, and now and
-   *   then while it is on
+   * @param {() => void} turned called as it is turned on or off
+   * @param {() => void} passed called now and then while it is on
    * @param {() => void} changed called as another one is to be shown
    */
-  constructor(turned, changed) {
+  constructor(turned, passed, changed) {
     this.turned = turned;
+    this.passed = passed;
     this.changed = changed;
     this.button = mapButton(
       "rain",
@@ -202,7 +203,7 @@ export class RainBar {
     if (isOn) {
       this.#newest = newestAt(Date.now());
       this.#step = 0;
-      this.#looks = window.setInterval(() => this.turned(), LOOKS);
+      this.#looks = window.setInterval(this.passed, LOOKS);
     }
     this.isOn = isOn;
     this.#state = "coming";

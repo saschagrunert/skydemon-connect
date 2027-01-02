@@ -22,6 +22,7 @@ import {
   spotOf,
 } from "../draw/view.js";
 import { WHOSE, tellChart } from "./charted.js";
+import { unpressed } from "./device.js";
 import { h, refill } from "./dom.js";
 import { stillSheet } from "./frame.js";
 import { grabbed } from "./grab.js";
@@ -102,7 +103,7 @@ export class WayMap {
   constructor(app, sheet) {
     this.app = app;
     this.sheet = sheet;
-    this.view = new MapView(() => this.#tellChart());
+    this.view = new MapView(() => this.#tellChart(), unpressed);
     this.map = this.view.element;
     this.map.tabIndex = 0;
     this.map.setAttribute("role", "img");

@@ -33,8 +33,12 @@ const spoken = (page) =>
     all.map((one) => one.getAttribute("aria-label")),
   );
 
-/** Asks when to leave. */
+/**
+ * Asks when to leave, once all has come: Playwright stops its own tap where
+ * the page moves below it, and taps again, but the page tells of the first.
+ */
 async function compare(page) {
+  await settled(page);
   await question(page, "departure").click();
   await settled(page);
 }

@@ -5,7 +5,16 @@
  */
 import assert from "node:assert/strict";
 import { faults } from "./measures.js";
-import { PC, PHONE, act, answered, settled, tap, textOf } from "./pilot.js";
+import {
+  PC,
+  PHONE,
+  act,
+  answered,
+  outlast,
+  settled,
+  tap,
+  textOf,
+} from "./pilot.js";
 import { FAILED, addWind, close, sheet, until, windTest } from "./skies.js";
 import {
   LOW,
@@ -130,6 +139,8 @@ wayTest(
       }
       return reportsOf(FINE)(request);
     };
+    // How long the page waits for an answer, see PATIENCE of reports.js.
+    await outlast(page, 5000);
     await addWind(page);
     // From the first draw on, before any came.
     await says(page, "Getting METARs on the way");

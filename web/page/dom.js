@@ -84,14 +84,16 @@ export function refill(element, ...children) {
 }
 
 /**
- * Has an element hold some others in their order, null for none. What it
- * holds of them already isn't taken out in between.
+ * As fill, but what the element holds of the parts already isn't taken out in
+ * between.
  *
  * @param {Element} element
- * @param {(Element | null)[]} parts
+ * @param {Child[]} parts
  */
 export function hold(element, parts) {
-  const wanted = parts.filter((part) => part !== null);
+  const wanted = nodes(parts).map((part) =>
+    typeof part === "string" ? document.createTextNode(part) : part,
+  );
   for (const old of [...element.childNodes]) {
     if (!wanted.some((part) => part === old)) {
       old.remove();
