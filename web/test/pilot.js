@@ -260,6 +260,21 @@ export const aircraftStored = (page, text = "") =>
  */
 export const tappable = (page) => page.locator("html:not(.settling)").waitFor();
 
+/**
+ * Has what the page ends after so many ms last as long as a test needs, for one
+ * that is about the time until then: a busy PC may take longer for its steps.
+ */
+export async function outlast(page, limit) {
+  const last = (/** @type {number} */ limit) => {
+    const { setTimeout } = globalThis;
+    globalThis.setTimeout = (act, ms, ...given) =>
+      setTimeout(act, ms === limit ? 60_000 : ms, ...given);
+  };
+  // For the page as it is and as it is loaded next.
+  await page.addInitScript(last, limit);
+  await page.evaluate(last, limit);
+}
+
 /** Goes to a page by its tab: "plan", "aircraft", or "" for the flights. */
 export const goTo = (page, name) =>
   page.locator(`.tab[href="#${name}"]`).locator("visible=true").click();

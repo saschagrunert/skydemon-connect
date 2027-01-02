@@ -109,11 +109,13 @@ export class GaforLayer {
    * @param {() => number | null} departure when the flight leaves, null for not
    *   known
    * @param {() => void} changed draws the map anew
+   * @param {() => void} came draws it anew for what the pilot didn't do
    * @param {() => void} read has nothing else read on it
    */
-  constructor(departure, changed, read) {
+  constructor(departure, changed, came, read) {
     this.departure = departure;
     this.changed = changed;
+    this.came = came;
     this.read = read;
     this.button = mapButton(
       "gafor",
@@ -185,7 +187,7 @@ export class GaforLayer {
       if (!this.#gafor) {
         asked = -Infinity;
       }
-      this.#looks = window.setInterval(this.changed, LOOKS);
+      this.#looks = window.setInterval(this.came, LOOKS);
       this.#renew();
       this.#tell();
     }
@@ -239,7 +241,7 @@ export class GaforLayer {
       asked = -Infinity;
     } else {
       this.#tell();
-      this.changed();
+      this.came();
     }
   }
 

@@ -23,7 +23,7 @@ import {
   watchPressed,
   watchPresses,
 } from "./page/device.js";
-import { fill, find, h, hold, refill } from "./page/dom.js";
+import { find, h, hold, refill } from "./page/dom.js";
 import { comeSignedIn, takeReturn } from "./page/easyvfr.js";
 import { watchErrors, watchTaps } from "./page/errors.js";
 import { fileFields, watchDrops, watchPicks } from "./page/files.js";
@@ -466,7 +466,9 @@ function show() {
   view?.gone?.();
   shown = subject();
   view = viewOf(state.page);
-  fill(find("#main"), view.main);
+  // The start page is there already: a button of it that was taken out and put
+  // back would lose the click of a press from before.
+  hold(find("#main"), view.main);
   showFrame(app, view);
   showNotice();
   view.shown?.();
@@ -1240,7 +1242,7 @@ async function start() {
     () => addEventListener("popstate", followAddress),
     () => addEventListener("pageshow", comeBack),
     () => document.addEventListener("visibilitychange", showAge),
-    () => addEventListener("online", showAge),
+    () => addEventListener("online", () => unpressed(showAge)),
     // Safari shows a finger that a button is pressed only where a page
     // listens.
     () => document.addEventListener("touchstart", () => {}, { passive: true }),

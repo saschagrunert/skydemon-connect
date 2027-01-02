@@ -17,6 +17,7 @@ import {
   drop,
   goTo,
   open,
+  outlast,
   settled,
   showReports,
   sourcesOf,
@@ -74,6 +75,19 @@ const line = (page) => page.locator(".reporting");
 const says = async (page, i) =>
   // Its facts are chips, with a comma between them for a screen reader.
   (await textOf(lane(page, i))).replace(/ (?=[,.])/g, "");
+
+/** How long the page waits for an answer, ms, see PATIENCE of reports.js. */
+const PATIENCE = 5000;
+
+/** Loads the page again without what came so far, nor what it keeps as last. */
+async function reloadWithout(page) {
+  await page.evaluate(() => {
+    addEventListener("pagehide", () => {
+      sessionStorage.removeItem("skydemonconnect.planner.reports");
+    });
+  });
+  await page.reload();
+}
 
 /** Counts the forecast, and has what comes with it shown. */
 async function addAll(page, texts, sky) {
@@ -594,10 +608,7 @@ windTest(
     ]) {
       sky.report = () => answer;
       sky.reports = [];
-      await page.evaluate(() => {
-        sessionStorage.removeItem("skydemonconnect.planner.reports");
-      });
-      await page.reload();
+      await reloadWithout(page);
       await until(page, "counted");
       await quiet(page);
       assert.deepEqual([await says(page, 0), await says(page, 1)], bare, what);
@@ -776,6 +787,7 @@ windTest(
       new Promise((resolve) => {
         waits.push(() => resolve(some(request)));
       });
+    await outlast(page, PATIENCE);
     /** Answers all that is asked for. */
     const answerAll = async () => {
       for (let asked = 0; asked < ASKED.length; await page.waitForTimeout(50)) {
@@ -808,10 +820,7 @@ windTest(
     );
 
     // Out of sight they are there by themselves, once it is.
-    await page.evaluate(() => {
-      sessionStorage.removeItem("skydemonconnect.planner.reports");
-    });
-    await page.reload();
+    await reloadWithout(page);
     await page.locator(".lane").first().waitFor();
     await page.evaluate(() =>
       document.querySelector(".lane").scrollIntoView({ block: "center" }),
@@ -830,6 +839,7 @@ windTest(
   PHONE,
   async ({ page, sky }) => {
     const { promise: isIn, resolve: answerOwn } = Promise.withResolvers();
+    await outlast(page, PATIENCE);
     const some = reportsOf(REPORTS);
     sky.report = async (request) => {
       if (/EDFE|EDKB/.test(request.url())) {

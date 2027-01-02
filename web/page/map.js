@@ -15,6 +15,7 @@ import { LARGE } from "../draw/stage.js";
 import { WHOLE } from "../draw/view.js";
 import { BigMap } from "./bigmap.js";
 import { WHOSE, tellChart } from "./charted.js";
+import { unpressed } from "./device.js";
 import { h, refill } from "./dom.js";
 import {
   arrange,
@@ -54,7 +55,7 @@ export class MapPart {
   /** @param {App} app */
   constructor(app) {
     this.app = app;
-    this.view = new MapView(() => this.#tellChart());
+    this.view = new MapView(() => this.#tellChart(), unpressed);
     this.frame = this.view.element;
     // Over the lines, so that they needn't be drawn anew as it moves.
     this.mark = h("i", { class: "fd-map-at", hidden: true });
@@ -114,8 +115,10 @@ export class MapPart {
   }
 
   #drawAnew() {
-    this.#drawn = "";
-    this.#drawAgain();
+    unpressed(() => {
+      this.#drawn = "";
+      this.#drawAgain();
+    });
   }
 
   /** Draws it at any time, see unlessGone. */

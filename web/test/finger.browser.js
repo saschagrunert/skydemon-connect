@@ -91,6 +91,24 @@ browserTest(
   },
 );
 
+browserTest(
+  "a button pressed before the scripts ran and let go of after opens files",
+  PC,
+  async ({ page, url }) => {
+    const release = await early(page, url);
+    const { x, y, width, height } = await act(page, "open").boundingBox();
+    await page.mouse.move(x + width / 2, y + height / 2);
+    // Asked for early: Playwright takes a moment until it hears of one.
+    const chooser = page.waitForEvent("filechooser");
+    await page.mouse.down();
+    release();
+    await awake(page);
+    await page.mouse.up();
+    await (await chooser).setFiles(await exampleFile(ROUTE));
+    await headline(page).getByText("EDKB-EDFE").waitFor();
+  },
+);
+
 for (const device of [PHONE, PC]) {
   browserTest(
     "what needs a script looks so until it is there, and nothing jumps, " +

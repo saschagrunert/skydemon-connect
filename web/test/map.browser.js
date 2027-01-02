@@ -13,6 +13,7 @@ import {
   becomesTrue,
   exampleFile,
   open,
+  outlast,
   settled,
   tap,
   tappable,
@@ -33,6 +34,15 @@ async function openExample(page, url) {
   await note(page).waitFor();
 }
 
+/** Where the middle of a line of the map is on the page. */
+const halfwayOn = (line) =>
+  line.evaluate((path) => {
+    const at = path
+      .getPointAtLength(path.getTotalLength() / 2)
+      .matrixTransform(path.getScreenCTM());
+    return { x: at.x, y: at.y };
+  });
+
 browserTest(
   "the map has all routes, and picks the one that is clicked",
   PC,
@@ -49,12 +59,7 @@ browserTest(
     // Halfway along it, away from the picked one.
     const other = map(page).locator(".fd-map-hit").first();
     await other.scrollIntoViewIfNeeded();
-    const { x, y } = await other.evaluate((path) => {
-      const at = path
-        .getPointAtLength(path.getTotalLength() / 2)
-        .matrixTransform(path.getScreenCTM());
-      return { x: at.x, y: at.y };
-    });
+    const { x, y } = await halfwayOn(other);
     await page.mouse.click(x, y);
     await settled(page);
     assert.match(await label(page), /, via (KOBLN|GIESN)$/);
@@ -356,16 +361,7 @@ browserTest(
     await big.locator("canvas").waitFor();
     const picked = () => big.getAttribute("aria-label");
     assert.equal(await picked(), "Map of EDKB-EDFE, via SGB");
-    const onRoute = () =>
-      big
-        .locator(".fd-map-hit")
-        .first()
-        .evaluate((path) => {
-          const at = path
-            .getPointAtLength(path.getTotalLength() / 2)
-            .matrixTransform(path.getScreenCTM());
-          return { x: at.x, y: at.y };
-        });
+    const onRoute = () => halfwayOn(big.locator(".fd-map-hit").first());
     const start = await onRoute();
     await page.mouse.move(start.x, start.y);
     await page.mouse.wheel(0, -400);
@@ -418,6 +414,62 @@ browserTest(
     assert.match(await label(page), /via (KOBLN|GIESN)$/);
   },
 );
+
+for (const which of ["small", "large"]) {
+  /** Has the chart come, which waits for it from the start. */
+  let come = () => {};
+  let comes = Promise.resolve();
+  browserTest(
+    `a route of the ${which} map is picked, also as the chart comes while it is pressed`,
+    {
+      ...PC,
+      answer: async (request) => {
+        if (!asksForTile(request)) {
+          return null;
+        }
+        await comes;
+        return CLEAR;
+      },
+    },
+    async ({ page, url }) => {
+      comes = new Promise((resolve) => {
+        come = resolve;
+      });
+      // How long a press is for a click, see LASTS of device.js.
+      await outlast(page, 2000);
+      await page.goto(url);
+      await tap(page, "example");
+      await map(page).locator("canvas").waitFor();
+      let shown = map(page);
+      if (which === "large") {
+        await tap(page, "map");
+        await tappable(page);
+        shown = large(page).locator(".fd-map");
+        await shown.locator("canvas").waitFor();
+      }
+      await settled(page);
+      assert.match(await shown.getAttribute("aria-label"), /, via SGB$/);
+      const other = shown.locator(".fd-map-hit").first();
+      await other.scrollIntoViewIfNeeded();
+      const { x, y } = await halfwayOn(other);
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      assert.ok((await shown.locator(".fd-chart img").count()) > 0);
+      come();
+      await becomesTrue(
+        async () => (await shown.locator(".fd-chart img").count()) === 0,
+      );
+      await settled(page);
+      await page.mouse.up();
+      await becomesTrue(async () =>
+        /via (KOBLN|GIESN)$/.test(await shown.getAttribute("aria-label")),
+      );
+      // The chart is told of then.
+      await note(page).waitFor();
+      assert.equal(await large(page).count(), which === "large" ? 1 : 0);
+    },
+  );
+}
 
 browserTest(
   "two fingers bring the large map closer",

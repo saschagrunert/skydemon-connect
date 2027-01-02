@@ -13,6 +13,7 @@ import { MapView } from "../draw/mapview.js";
 import { watchSize } from "../draw/sizes.js";
 import { leastShare, seenAt } from "../draw/view.js";
 import { creditPart, tellChart } from "./charted.js";
+import { unpressed } from "./device.js";
 import { h, refill } from "./dom.js";
 import { MapHands } from "./maphands.js";
 import {
@@ -63,10 +64,12 @@ export class BigMap {
     this.closed = closed;
     this.view = new MapView(
       () => this.#tellChart(),
+      unpressed,
       () => this.#drawRain(),
     );
     this.rain = new RainBar(
       () => this.#drawSoon(),
+      () => this.#drawLate(),
       () => this.#drawRain(),
     );
     this.map = this.view.element;
@@ -150,6 +153,7 @@ export class BigMap {
     return new GaforLayer(
       () => departureOf(this.app, this.flight, this.plan),
       () => this.#drawSoon(),
+      () => this.#drawLate(),
       () => {
         this.#read = "";
         this.#place = null;
@@ -171,6 +175,11 @@ export class BigMap {
   #drawSoon() {
     cancelAnimationFrame(this.#frame);
     this.#frame = requestAnimationFrame(() => unlessGone(() => this.#draw()));
+  }
+
+  /** The same for what the pilot didn't do, see unpressed. */
+  #drawLate() {
+    unpressed(() => this.#drawSoon());
   }
 
   #draw() {
@@ -323,7 +332,7 @@ export class BigMap {
         this.view.chart.forgive();
         this.view.rain.forgive();
         this.gafor.again();
-        this.#drawSoon();
+        this.#drawLate();
       },
       { signal: this.#leaving.signal },
     );

@@ -40,15 +40,19 @@ export class MapView {
 
   /**
    * @param {() => void} changed called as the chart's state changes later
+   * @param {(draw: () => void) => void} late draws what the pilot didn't ask for
+   *   just now: a route drawn anew while it is pressed would lose its click
    * @param {() => void} [rained] called as a picture of the radar came, or won't
    */
-  constructor(changed, rained = () => {}) {
+  constructor(changed, late, rained = () => {}) {
     this.rain = new Rain(rained);
-    this.chart = new Chart(() => {
-      // What else is on the page of it comes first: names stay clear of that.
-      changed();
-      this.#drawLines();
-    });
+    this.chart = new Chart(() =>
+      late(() => {
+        // What else is on the page of it comes first: names stay clear of that.
+        changed();
+        this.#drawLines();
+      }),
+    );
     this.element = html(
       "div",
       { class: "fd fd-map" },
