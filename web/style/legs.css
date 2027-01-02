@@ -161,9 +161,12 @@
 /* The elevation of the start, on the line of its name: as large as the
    altitudes below it, but as quiet as what is only below them. */
 .legs tbody tr:first-child .field {
-  margin: 0;
   font-size: inherit;
   line-height: inherit;
+}
+
+.legs .elev {
+  font-size: var(--t6);
 }
 
 /* Below an altitude stands the least one, where a long name would go on to, and
@@ -172,6 +175,15 @@
   max-width: calc(100% - 6px);
   overflow-wrap: break-word;
   white-space: normal;
+}
+
+/* And clear of its elevation, which is called so. */
+.legs.legs
+  tbody
+  tr:not(:first-child):has(.field)
+  td:first-child
+  > span:not(.sr) {
+  max-width: calc(100% - 22px);
 }
 
 /* Clear of the altitude beside it. */

@@ -213,7 +213,7 @@ for (const [on, options] of Object.entries({ "a phone": PHONE, "a PC": PC })) {
       assert.equal(await large(page).locator("path.fd-space").count(), 5);
       assert.match(
         await large(page).getAttribute("aria-label"),
-        /^Profile of EDKB-EDFE, through .*class D airspace East from 3,500 ft to FL 65/,
+        /^Profile of EDKB-EDFE, through .*class D airspace East from 3,500 ft to FL65/,
       );
       assert.match(
         await page.locator(".big-map .credit").textContent(),

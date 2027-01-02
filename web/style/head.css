@@ -49,6 +49,17 @@
   margin-right: auto;
 }
 
+/* All in one line, as on any other phone. */
+@media (max-width: 22em) {
+  .over {
+    column-gap: 10px;
+  }
+
+  .over h2 {
+    font-size: var(--t4);
+  }
+}
+
 .only {
   flex: none;
   padding: 1px 8px;
@@ -88,6 +99,7 @@
 }
 
 .leaves button {
+  min-height: 24px;
   color: var(--sky);
   white-space: inherit;
 }

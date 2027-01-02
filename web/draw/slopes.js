@@ -101,6 +101,40 @@ export function lowElements(frame, pick, shape, ground) {
     );
 }
 
+/** What is higher so near to the way isn't below it, NM: see Ground. */
+const BESIDE = 5;
+
+/**
+ * For how long, in NM, a climb or a descent is below the hills, null for no
+ * further than these may be beside it, as at many an airfield near to some.
+ *
+ * @param {Choice} pick
+ * @param {Ground} ground
+ * @returns {{ nm: number, phase: "climb" | "descent" } | null} the longer one of
+ *   both
+ */
+export function dipOf(pick, ground) {
+  // Without its aircraft there is no line.
+  if (pick.path.length < 2) {
+    return null;
+  }
+  const under = { climb: 0, descent: 0 };
+  let last = 0;
+  for (const [minutes] of samples(pick)) {
+    const { nm } = atMinute(pick, minutes);
+    const phase = blocks(pick).find(({ to }) => minutes <= to + 1e-6)?.phase;
+    if (
+      (phase === "climb" || phase === "descent") &&
+      lowAt(pick, ground, minutes) === "under"
+    ) {
+      under[phase] += nm - last;
+    }
+    last = nm;
+  }
+  const phase = under.climb > under.descent ? "climb" : "descent";
+  return under[phase] > BESIDE ? { nm: under[phase], phase } : null;
+}
+
 /**
  * How low it is there, in words, "" for not.
  *

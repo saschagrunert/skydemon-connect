@@ -38,7 +38,7 @@ import { optionBoxes } from "../draw/options.js";
 import { nearGround, sentenceOf } from "../draw/sentence.js";
 import { alongOf, between, shapeOf } from "../draw/shape.js";
 import { withLine } from "../draw/sky.js";
-import { lowAt, lowWords } from "../draw/slopes.js";
+import { dipOf, lowAt, lowWords } from "../draw/slopes.js";
 import {
   aboutFeet,
   altitudeText,
@@ -1659,6 +1659,36 @@ test("an obstacle is told only where it is higher than the ground", () => {
   const beside = { nm: [0, 5, pick.dist], ft: [197, 9000, 384] };
   assert.equal(lowAt(pick, { ...beside, hills: [] }, 3), "under");
   assert.equal(lowAt(pick, { ...beside, hills: [197, 200, 384] }, 3), null);
+});
+
+test("a long way below the hills in the descent is said, a short one not", () => {
+  const scene = sceneOf(vfr, "altitude", { altitude: "7500" });
+  const { pick } = scene;
+  // Hills nearly up to the airfield, from so many NM before it on.
+  const before = (nm) => {
+    const from = pick.dist - nm;
+    const to = pick.dist - 1;
+    const ft = [197, 197, 9000, 9000, 384];
+    return { nm: [0, from - 0.1, from, to, to + 0.1], ft, hills: [] };
+  };
+  const said = (dip) =>
+    sentenceOf(vfr, scene, { altitude: "7500" }, null, dip).map(plain);
+  const dip = dipOf(pick, before(12));
+  assert.equal(dip.phase, "descent");
+  assert.ok(dip.nm > 6 && dip.nm < 12, String(dip.nm));
+  assert.deepEqual(said(dip), [
+    `Below the hills for ${Math.round(dip.nm)} NM of the descent`,
+    "Below the hills in the descent",
+    "Below the hills",
+  ]);
+  assert.equal(dipOf(pick, before(5)), null);
+  // Without the aircraft nothing is known of it.
+  assert.equal(dipOf({ ...pick, path: [] }, before(12)), null);
+  assert.doesNotMatch(said(null)[0], /hills/);
+  // The altitude itself counts first.
+  const over = { above: -300, isObstacle: false };
+  const [first] = sentenceOf(vfr, scene, {}, over, dip);
+  assert.match(plain(first), /^300 ft below the highest ground/);
 });
 
 test("the ground below a route of any length is looked at", () => {

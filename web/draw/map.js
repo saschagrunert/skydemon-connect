@@ -26,6 +26,10 @@ const SYMBOL_GAP = 13;
 const BESIDE = [10, -9];
 /** The radius of the ring of an airfield that isn't the flight's, px. */
 const OTHER = 3;
+/** That of its symbol on the chart, about. */
+const ON_CHART = 11;
+/** A code to fly to by, which one of a list's own isn't, e.g. "DE-0123". */
+const CODE = /^[A-Z]{4}$/;
 
 /**
  * Lengths of the scale, NM: the longest that takes less than a quarter, and
@@ -101,10 +105,12 @@ export function shades(ft) {
  *   gafor?: WayGafor[],
  *   read?: (station: string) => void,
  *   taken?: Box[],
+ *   isCharted?: boolean,
  * }} how its size, the route picked, what a tap on another one does, the
  *   weather, the areas of NOTAMs, the GAFOR, what a tap on an airport with weather does,
  *   and where something else is on it, so that no name is. With held its route
- *   can be changed, and that is which point of it is held, -1 for none
+ *   can be changed, and that is which point of it is held, -1 for none. With
+ *   isCharted the chart below has the other airfields, but not their names
  */
 export function mapElement(map, how) {
   const { width, height, picked, nameOf, pick, taken = [] } = how;
@@ -128,7 +134,7 @@ export function mapElement(map, how) {
   // other place, as among many airfields on a narrow map, the rings below it
   // give way, and it may touch the symbols of the points between.
   /** @type {(field: MapField) => Box} */
-  const ringOf = (field) => around(at(field), OTHER + 1);
+  const ringOf = (field) => ringAt(at(field), how.isCharted === true);
   const weather = new Weather(marks, at, symbols.map(at));
   names.yielding = [
     ...map.others.map(ringOf),
@@ -174,16 +180,16 @@ export function mapElement(map, how) {
     }
   }
   const sight = gaforOn(gafor, at, names);
-  for (const field of rings.filter(({ coded }) => coded)) {
-    names.set(at(field), field.id, SMALL, "fd-d");
-  }
+  nameOthers(names, rings, at, how.isCharted === true);
 
   return svg(
     "svg",
     { width, height, viewBox: `0 0 ${round(width)} ${round(height)}` },
     ...sight,
     ...areas.map((area) => areaElement(area, at)),
-    ...rings.map((field) => fieldElement(field, at(field), OTHER)),
+    ...(how.isCharted ? [] : rings).map((field) =>
+      fieldElement(field, at(field), OTHER),
+    ),
     ...others.map(({ points }) =>
       svg("path", { class: "fd-hair fd-few", d: through(points.map(at)) }),
     ),
@@ -538,6 +544,27 @@ const linesOf = (places) =>
     .slice(1)
     .map(([x2, y2], i) => ({ x1: places[i][0], y1: places[i][1], x2, y2 }));
 
+/** @type {(place: [number, number], isCharted: boolean) => Box} */
+const ringAt = (place, isCharted) =>
+  around(place, isCharted ? ON_CHART : OTHER + 1);
+
+/**
+ * Names the other airfields: on the chart all with a code.
+ *
+ * @param {Names} names
+ * @param {MapField[]} fields
+ * @param {(field: MapField) => [number, number]} at
+ * @param {boolean} isCharted see mapElement
+ */
+function nameOthers(names, fields, at, isCharted) {
+  const apart = isCharted ? ON_CHART + 2 : APART;
+  for (const field of fields) {
+    if (isCharted ? CODE.test(field.id) : field.coded) {
+      names.set(at(field), field.id, SMALL, "fd-d", apart);
+    }
+  }
+}
+
 /** The names on the map, each only where it touches nothing. */
 class Names {
   /** The boxes nothing may touch, and the lines. */
@@ -580,11 +607,12 @@ class Names {
    * @param {string} words
    * @param {number} size
    * @param {string} as its class
+   * @param {number} [apart] how far from the place, px
    */
-  set([x, y], words, size, as) {
+  set([x, y], words, size, as, apart = APART) {
     const name = cut(words, LONGEST, size, as === "fd-bold");
     const wide = widthOf(name, size, as === "fd-bold");
-    const beside = APART + wide / 2;
+    const beside = apart + wide / 2;
     // Right and left of it, then above and below, and at its corners.
     const places = [
       [beside, 0],
@@ -600,8 +628,8 @@ class Names {
     for (const [i, [across, down]] of [...places, ...places].entries()) {
       const left = x + across - wide / 2;
       // A capital letter is 0.72 of its size high, and others go below it.
-      const apart = APART + (down < 0 ? 3 : 1) + size * 0.36;
-      const base = y + size * 0.36 + down * apart;
+      const off = apart + (down < 0 ? 3 : 1) + size * 0.36;
+      const base = y + size * 0.36 + down * off;
       const box = {
         left,
         top: base - size * 0.76,
@@ -609,7 +637,8 @@ class Names {
         bottom: base + size * 0.22,
       };
       if (this.isFree(box, i >= places.length)) {
-        this.taken.push(box);
+        // Two beside each other would read as one.
+        this.taken.push({ ...box, left: left - 4, right: left + wide + 4 });
         this.elements.push(
           text(left, base, name, { class: as, "font-size": size }),
         );

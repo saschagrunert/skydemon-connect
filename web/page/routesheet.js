@@ -82,6 +82,8 @@ const UNDO = "undo-route";
  * @property {HTMLElement} findings
  * @property {boolean} isOnMap whether it is changed on the map, else as a list
  * @property {WayMap | null} map once it was
+ * @property {Pick<Of, "flight" | "plan"> | null} shown what the sheet was drawn
+ *   with last
  */
 
 let typed = /** @type {RouteTyped | null} */ (null);
@@ -126,9 +128,18 @@ export function openRoute(app, isOnMap = false) {
   if (!shown || !own) {
     return;
   }
+  const route = routeOf(shown.flight, shown.plan).id;
+  // As the pilot closed it, without Apply: Undo goes back from there.
+  const before =
+    typed?.of === shown.flight.id &&
+    typed.route === route &&
+    typed.before.length > 0 &&
+    isStill(typed, own)
+      ? typed
+      : null;
   typed = {
     of: shown.flight.id,
-    route: routeOf(shown.flight, shown.plan).id,
+    route,
     own,
     ...{ before: [], changing: "", moving: "", search: "", isChecked: false },
     stops: own.points.map((point, i) => ({
@@ -140,7 +151,12 @@ export function openRoute(app, isOnMap = false) {
     names: "waits",
     summary: h("div", { class: "sums stay", "aria-live": "polite" }),
     findings: h("div", { class: "findings" }),
-    ...{ isOnMap, map: null },
+    ...{ isOnMap, map: null, shown: null },
+    ...(before && {
+      stops: before.stops,
+      before: before.before,
+      count: before.count,
+    }),
   };
   const opened = typed;
   app.sheet(
@@ -282,10 +298,12 @@ function foot({ app, typed }) {
  */
 function mapPart(of) {
   const { app, flight, plan, typed } = of;
+  typed.shown = { flight, plan };
   if (!typed.map) {
     typed.map = new WayMap(app, {
       key: () => `${typed.count++}`,
-      over: (stops) => void total({ ...of, ...shownOf(app) }, stops),
+      // Not the plan anew each time, which a phone is too slow for.
+      over: (stops) => void total({ ...of, ...typed.shown }, stops),
       drop: (stops) => change(app, typed, stops),
       remove: (key) => {
         settleTaps();
@@ -909,6 +927,11 @@ function wrongStop(stops) {
   return stops[i]?.key ?? "";
 }
 
+/** Has the sheet begin with the route as it is the next time. */
+function forget() {
+  typed = null;
+}
+
 /**
  * Opens the route as changed beside the one it is of, with the two compared, or
  * says what of it can't be.
@@ -929,6 +952,7 @@ async function apply({ app, flight, plan, typed }) {
   const isSame = sketchOf(app, arg)?.same;
   settleTaps(true);
   app.closeSheet();
+  forget();
   if (isSame) {
     leave(app, OPENER);
     return;

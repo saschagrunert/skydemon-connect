@@ -104,7 +104,8 @@ export const optionElements = (frame, scene, unit) =>
     );
   });
 
-/** Where the mark of a low choice is from the edge of its key, px. */
+/** Where the mark of a low choice is from the edge of its key, px: that of a row
+ * is before its name, in the middle. */
 const MARK_IN = 9;
 
 /**
@@ -118,7 +119,7 @@ const MARK_IN = 9;
  */
 function lowMarks(frame, { left, right }, top) {
   const at = frame.rows
-    ? `translate(${left + 1} ${top + 7})`
+    ? `translate(${left + 1} ${top + frame.rows.slab / 2})`
     : `translate(${right - MARK_IN} ${top + 1})`;
   return [
     svg(
@@ -181,7 +182,7 @@ function signAt({ rows, size }, { question }, { name }, box, taken) {
     ROW_PAD + widthOf(name, size, true) + 8 + (taken && taken + 5) + SIGN.x;
   return beside + SIGN.x <= (rows.wind?.left ?? 0)
     ? `translate(${beside} ${middle})`
-    : `translate(${left + 1} ${edge + rows.slab - SIGN.y})`;
+    : `translate(${left + 1} ${edge + rows.slab - 4})`;
 }
 
 /**

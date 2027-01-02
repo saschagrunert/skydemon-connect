@@ -290,6 +290,25 @@ for (const [why, missing, words] of [
   );
 }
 
+chartTest(
+  "a phone's large map names the airfields as long as the chart doesn't",
+  PHONE,
+  async ({ page, url, asked }) => {
+    await withSiegerland(page);
+    await openExample(page, url);
+    await map(page).click({ position: { x: 12, y: 12 } });
+    const name = large(page).locator("text", { hasText: /^EDGS$/ });
+    await name.waitFor();
+    assert.equal(Math.max(...asked.map(levelOf)), 8);
+    assert.equal(await large(page).locator(".fd-far").count(), 0);
+    while (Math.max(...asked.map(levelOf)) < 9) {
+      await tap(page, "closer");
+      await page.waitForTimeout(200);
+    }
+    await name.waitFor({ state: "detached" });
+  },
+);
+
 for (const [device, options] of Object.entries({ PC, phone: PHONE })) {
   chartTest(
     `a tap opens the map large, and it comes closer, on a ${device}`,

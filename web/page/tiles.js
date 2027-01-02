@@ -18,6 +18,7 @@ import { goToPart } from "./fold.js";
 import { enoughOf } from "./fuel.js";
 import { percent } from "./gauge.js";
 import { skyOf } from "./minima.js";
+import { closuresOf } from "./notams.js";
 import { openWay } from "./onway.js";
 import { classes, dot, tick } from "./parts.js";
 import { runwaysLine } from "./runways.js";
@@ -56,7 +57,7 @@ export const tilesPart = (app, flight, plan) =>
     [
       fuelTile(flight, plan),
       balanceTile(plan),
-      runwaysTile(app, plan),
+      runwaysTile(app, flight, plan),
       weatherTile(app, flight, plan),
     ].map(tile),
   );
@@ -273,13 +274,14 @@ function envelope({ balance }) {
 
 /**
  * The least that is left of a runway: the bar is what is needed, its mark the
- * runway's end.
+ * runway's end. One that a NOTAM closes is never fine, however long it is.
  *
  * @param {App} app
+ * @param {Flight} flight
  * @param {Plan} plan
  * @returns {Tile}
  */
-function runwaysTile(app, plan) {
+function runwaysTile(app, flight, plan) {
   const ends = plan.fields.flatMap(({ sums }) =>
     sums.ends.slice(0, 1).filter(({ needM }) => needM > 0),
   );
@@ -288,10 +290,12 @@ function runwaysTile(app, plan) {
     (field) =>
       field.dry || (field.hint !== "" && pickedAt(app, field).state === ""),
   );
+  const shut = closuresOf(app, flight, plan).find((words) => words !== "");
+  const state = runwaysState(plan);
   const rest = {
     name: "Runways",
-    state: runwaysState(plan),
-    said: text,
+    state: shut && state !== "red" ? "amber" : state,
+    said: [shut, text].filter(Boolean).join(", "),
     act: () => goToPart("runways"),
   };
   const [first, ...others] = ends;

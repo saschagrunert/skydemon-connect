@@ -346,6 +346,14 @@ for (const [where, how] of Object.entries({ PHONE, PC })) {
       await dragOnMap(page, (await handles(page))[1], { x: -40, y: 20 });
       await press(page, "Apply");
       await page.locator(".pane").waitFor({ state: "hidden" });
+      if (touch) {
+        // The ground goes before it.
+        await page
+          .locator(".notes")
+          .getByText("No higher than the highest ground")
+          .waitFor();
+        await tap(page, "more-notes");
+      }
       await page
         .locator(".notes")
         .getByText("Changed here: not planned around airspace.")
@@ -420,5 +428,34 @@ browserTest(
     assert.match(await textOf(pane(page)), /EDKB Bonn-Hangelar/);
     await page.keyboard.press("Enter");
     assert.match((await way(page)).points.join(" "), /^EDKB .*EDDF.* EDFE$/);
+  },
+);
+
+browserTest(
+  "a route closed before it is applied is there again, with Undo",
+  PHONE,
+  async ({ page, url }) => {
+    await fly(page, url, THERE);
+    await change(page);
+    const own = await way(page);
+    await field(page, "Add a point").fill("50.5605, 7.1747");
+    await page.keyboard.press("Enter");
+    const changed = await way(page);
+    await tap(page, "close");
+    await pane(page).waitFor({ state: "hidden" });
+    await change(page);
+    assert.deepEqual(await way(page), changed);
+    await tap(page, "undo-route");
+    assert.deepEqual(await way(page), own);
+    assert.ok(await act(page, "undo-route").isDisabled());
+    // Applied, the route it is of begins as it is.
+    await field(page, "Add a point").fill("50.5605, 7.1747");
+    await page.keyboard.press("Enter");
+    await tap(page, "apply-route");
+    await pane(page).waitFor({ state: "hidden" });
+    await tap(page, "close-route");
+    await settled(page);
+    await change(page);
+    assert.deepEqual(await way(page), own);
   },
 );

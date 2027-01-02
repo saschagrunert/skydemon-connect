@@ -212,9 +212,9 @@ browserTest(
     await fly(page, url, THERE);
     await page.locator(".legs .least").first().waitFor();
     assert.deepEqual(await altitudes(page), [
-      "Elevation 197 ft",
+      "elev. Elevation 197 ft",
       ...Array(3).fill("4,500 ft"),
-      "4,500 ftElevation 384 ft",
+      "4,500 ftelev. Elevation 384 ft",
     ]);
     const [start, end] = await page
       .locator(".legs .field")
@@ -295,7 +295,7 @@ browserTest(
     );
     await fly(page, url, route);
     assert.deepEqual(await altitudes(page), [
-      "Elevation 197 ft",
+      "elev. Elevation 197 ft",
       ...Array(4).fill("4,500 ft"),
     ]);
   },

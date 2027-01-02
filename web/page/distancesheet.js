@@ -10,9 +10,11 @@
 
 import { isSameCraft } from "./carry.js";
 import { h } from "./dom.js";
+import { Draft } from "./draft.js";
 import { settleTaps } from "./frame.js";
 import {
   focusField,
+  foot,
   form,
   keepOwn,
   keptPart,
@@ -25,7 +27,6 @@ import {
   shownOf,
   submit,
   textField,
-  twoButtons,
 } from "./lengthform.js";
 import { minimaFields, minimaFrom, minimaTyped } from "./minima.js";
 import { button, nb } from "./parts.js";
@@ -52,18 +53,16 @@ import { weight as weightText } from "./text.js";
  * @property {number} crossLimitKt
  */
 
-let typed = /** @type {DistancesTyped | null} */ (null);
-/**
- * What the sheet was filled with as it opened. Only what the pilot changed
- * since is kept: of the rest another tab may have kept other figures.
- */
-let filled = /** @type {DistancesTyped | null} */ (null);
+const draft = /** @type {Draft<DistancesTyped>} */ (new Draft());
 
 /**
+ * Only what the pilot changed is kept: of the rest another tab may have kept
+ * other figures since the sheet opened.
+ *
  * @param {DistancesTyped} typed
  * @param {Exclude<keyof DistancesTyped, "wrong">} field
  */
-const isChanged = (typed, field) => typed[field] !== filled?.[field];
+const isChanged = (typed, field) => typed[field] !== draft.filled?.[field];
 
 const TASKS = /** @type {const} */ ([
   ["takeoff", "takeoffM", "Takeoff over 50\u00a0ft"],
@@ -116,22 +115,22 @@ function openFigures(app, ask) {
   if (!shown) {
     return;
   }
-  const { crossLimitKt, known } = shown;
+  const { craft, crossLimitKt, known } = shown;
   const { own, book } = known;
   const text = (/** @type {number} */ figure) =>
     figure > 0 ? String(figure) : "";
-  typed = {
+  draft.open([craft.name, craft.registration], {
     takeoff: text(own.takeoffM || book.takeoffM),
     landing: text(own.landingM || book.landingM),
     cross: text(crossLimitKt),
     ...minimaTyped(app.mine().minima),
     wrong: [],
-  };
-  filled = { ...typed };
+  });
   app.sheet(
     "Your own figures",
     () => {
       const now = ask();
+      const { typed } = draft;
       return now && typed && ownPanel(app, now, typed);
     },
     () => leave(app, "own"),
@@ -171,6 +170,7 @@ function change(app, { name, registration }, next, minima) {
     app.draw();
     return;
   }
+  draft.drop();
   settleTaps();
   app.closeSheet();
   leave(app, "own");
@@ -238,6 +238,7 @@ function ownPanel(app, { craft, known, crossLimitKt }, typed) {
         ? `${by}, ${hasFigure ? "unless you enter another one" : `which has none at ${weightText(maxKg)}`}. One of yours counts with general rules for the rest.`
         : "No handbook of this aircraft is here. Enter what yours says: general rules do the rest.",
     ),
+    draft.backPart(app, "Not kept yet."),
     h(
       "div",
       { class: "grid" },
@@ -268,7 +269,8 @@ function ownPanel(app, { craft, known, crossLimitKt }, typed) {
     ),
     crossField(typed),
     minimaFields(typed),
-    twoButtons(
+    keptPart(app),
+    foot(
       submit("keep-own", "Keep"),
       (hasOwn || (!hasBook && crossLimitKt > 0)) &&
         // The handbook's distances: the limit isn't one of them.
@@ -280,7 +282,6 @@ function ownPanel(app, { craft, known, crossLimitKt }, typed) {
           }),
         ),
     ),
-    keptPart(app),
   );
 }
 

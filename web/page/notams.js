@@ -47,9 +47,11 @@ import {
   signOut,
 } from "./easyvfr.js";
 import { STOPPED } from "./fetch.js";
+import { goTo } from "./fold.js";
 import { areasOf, isDrawn } from "./notamareas.js";
 import {
   WAY,
+  closuresIn,
   daysOf,
   groupsOf,
   isApart,
@@ -59,7 +61,7 @@ import {
   partsOf,
   timeWords,
 } from "./notamwords.js";
-import { away, button, dot, link, nb } from "./parts.js";
+import { away, button, dot, goes, link, nb } from "./parts.js";
 import { departureOf, landingOf, routeOf } from "./picks.js";
 import { counted, inBrackets, listed, zulu, zuluOfDay } from "./text.js";
 
@@ -627,6 +629,44 @@ export const notamsRead = (items, ids) =>
   );
 
 /**
+ * What closes the airfields of a flight by its NOTAMs, by the fields of its
+ * plan, "" for nothing: none where they aren't here.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
+ */
+export function closuresOf(app, flight, plan) {
+  const has = gotFor(app, flight, plan);
+  if (!has) {
+    return [];
+  }
+  const isVFR = routeOf(flight, plan).rules === "VFR";
+  const times = timesOf(app, flight, plan);
+  return closuresIn(
+    groupsOf(has.notams.all, plan, isVFR, times),
+    plan.fields,
+    isVFR,
+  );
+}
+
+/**
+ * The way to the NOTAMs of an airfield, which are open then.
+ *
+ * @param {string} id the airfield's
+ * @param {string} from where it is on the page, for its name
+ */
+export const toNotams = (id, from) =>
+  goes(`${from}-${id}`, "NOTAM", () => {
+    const summary = document.querySelector(`[data-do="notams-${id}"]`);
+    const group = summary?.closest("details");
+    if (group && summary) {
+      group.open = true;
+      goTo(group, summary);
+    }
+  });
+
+/**
  * Whose those of a flight are, null where there are none.
  *
  * @param {App} app
@@ -657,7 +697,7 @@ const WORDS = /** @type {Record<NotamCode, string>} */ ({
   denied: "You weren't signed in",
   large: "This route is too long for NOTAMbriefing.com.",
   licence: "Your EasyVFR account doesn't have these NOTAMs.",
-  limit: "You asked NOTAMbriefing.com too often. It takes more from",
+  limit: "NOTAMbriefing.com takes no more requests until",
   busy: "NOTAMbriefing.com can't answer just now. Try again in a minute.",
   answer: "NOTAMbriefing.com didn't send any NOTAMs",
 });
@@ -804,15 +844,7 @@ function areasGroup(app, flight, plan, picks, air, { restricted }) {
           ? "Not known now: get them again"
           : spaces.some(({ kind }) => RESTRICTED.has(kind)) &&
             "With EasyVFR Live: when they are active";
-    return (
-      why &&
-      h(
-        "div",
-        { class: "group none" },
-        h("b", null, AREAS),
-        h("span", { class: "looks" }, why),
-      )
-    );
+    return why && h("div", { class: "group none" }, whosePart(AREAS, why));
   }
   const areas = areasToTell(
     areasOnWayOf(app, flight, plan, picks, air).areas,
@@ -827,11 +859,9 @@ function areasGroup(app, flight, plan, picks, air, { restricted }) {
     "areas",
     "group",
     [
-      h("b", null, AREAS),
-      first !== undefined &&
-        h(
-          "span",
-          { class: "looks" },
+      whosePart(
+        AREAS,
+        first !== undefined && [
           dot(),
           h(
             "span",
@@ -840,7 +870,8 @@ function areasGroup(app, flight, plan, picks, air, { restricted }) {
               ? `${listed([first, ...others].slice(0, 2))}${others.length > 1 ? ` +${others.length - 1}` : ""}`
               : `${first} ${looks[0].words}`,
           ),
-        ),
+        ],
+      ),
       countPart(areas, "area"),
     ],
     h("ul", null, areas.map(areaPart)),
@@ -873,9 +904,10 @@ function areaPart({ area, isIn, isLook, words }) {
 function groupPart(group) {
   const { id, name, items, looks } = group;
   const head = [
-    h("b", null, name),
-    looks.length > 0 &&
-      h("span", { class: "looks" }, dot(), h("span", null, looks.join(", "))),
+    whosePart(
+      name,
+      looks.length > 0 && [dot(), h("span", null, looks.join(", "))],
+    ),
     countPart(items, "NOTAM"),
   ];
   if (items.length === 0) {
@@ -893,7 +925,7 @@ function groupPart(group) {
       folding(
         `${id}-${kind.id}`,
         "kind",
-        [h("span", null, kind.name), countPart(kind.items, "NOTAM")],
+        [whosePart(kind.name, null, "span"), countPart(kind.items, "NOTAM")],
         h(
           "ul",
           null,
@@ -903,6 +935,21 @@ function groupPart(group) {
     ),
   ]);
 }
+
+/**
+ * What the count is of, and why to look at it.
+ *
+ * @param {string} name
+ * @param {Child} looks
+ * @param {"b" | "span"} [tag] of the name
+ */
+const whosePart = (name, looks, tag = "b") =>
+  h(
+    "span",
+    { class: "of-group" },
+    h(tag, null, name),
+    looks && h("span", { class: "looks" }, looks),
+  );
 
 /**
  * @param {unknown[]} items

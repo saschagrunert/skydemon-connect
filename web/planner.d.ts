@@ -1940,7 +1940,7 @@ export interface Space {
   kind: SpaceKind;
   /** Without its kind, e.g. "Köln-Bonn", "" for none. */
   name: string;
-  /** Its limits as on a chart, e.g. "GND", "2,500 ft", "FL 100". */
+  /** Its limits as on a chart, e.g. "GND", "2,500 ft", "FL100". */
   floor: string;
   ceiling: string;
   /**

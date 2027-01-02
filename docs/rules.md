@@ -987,7 +987,9 @@ The ground:
     altitudes of the legs, or how high the flight gets where that is lower. The
     line itself is amber less than 1,000 ft above the ground and red below it,
     without the obstacles, but begins 1,000 ft above the airfields, amber there
-    only for what is higher than half of your height above the airfield.
+    only for what is higher than half of your height above the airfield. More
+    than 5 NM of red in the climb or in the descent are said above the drawing,
+    unless the altitude itself is too low.
 
 A point to put into a route:
 
@@ -1057,7 +1059,10 @@ NOTAMs:
     `QFUAU`; anywhere `QRRCA` and `QRDCA`, and all of `QRP` and `QRT` but those
     that end or cancel one. So a runway closed has it also where it is only one
     of two. **May be closed** goes by the text, e.g. `AD CLSD`, of any NOTAM of
-    your airfield, or `CLSD` alone in one of its hours or of who may use it.
+    your airfield, or `CLSD` alone in one of its hours or of who may use it. What
+    is or may be closed as you are there is also told at the top of the flight
+    and at the runway, but not a runway closed by a NOTAM that names only others
+    there than the one you take, nor `QFALV` for a flight by IFR.
 28. An open ring stands for the triangle where it holds neither as you take off
     or land there, nor, on the way, in between, an hour sooner or later. Its
     schedule counts where that is but the same times each day, e.g.

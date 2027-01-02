@@ -83,7 +83,7 @@
     --fd-key: #fff;
     --fd-questions: #e3e7ed;
     --fd-asked: #fff;
-    --fd-warning: #a66000;
+    --fd-warning: #945500;
     --fd-bad: #b3122e;
     --fd-tailwind: #177a45;
     --fd-headwind: #3a4350;
@@ -628,7 +628,7 @@ path.fd-was {
   --fd-dim: #3a4350;
   --fd-was: #3a4350;
   --fd-sky: #0e6cb0;
-  --fd-warning: #a66000;
+  --fd-warning: #945500;
   --fd-space: rgb(58 67 80 / 20%);
   --fd-inside: rgb(224 142 0 / 30%);
 }
@@ -919,7 +919,8 @@ path.fd-was {
 .fd-option[aria-checked="true"] .fd-mark {
   stroke: var(--fd-text);
 }
-.fd-option:focus-visible .fd-hit {
+/* Where the keys are, also on the pick, which has a line of its own. */
+.fd.fd.fd .fd-option:focus-visible .fd-hit {
   stroke: var(--fd-text);
   stroke-width: 2;
 }
@@ -1357,6 +1358,10 @@ path.fd-was {
   .fd.fd .fd-option[aria-checked="true"] .fd-hit {
     stroke: Highlight;
     stroke-width: 2;
+  }
+  .fd.fd.fd .fd-option:focus-visible .fd-hit {
+    stroke: CanvasText;
+    stroke-width: 4;
   }
   .fd-ground {
     display: none;

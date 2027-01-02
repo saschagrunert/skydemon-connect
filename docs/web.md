@@ -259,6 +259,7 @@ has how much longer the way gets">
   a point to remove it.
 - **An altitude** is in feet, e.g. `4500`, or a flight level, e.g. `FL95`. An
   empty one is that of the leg before.
+- **Closed** without **Apply**, your changes are there as you open it again.
 
 **Apply** adds the changed route beside yours, as another **Route** to
 [compare](#compare). What you save or send has it while it is picked. The two
@@ -462,8 +463,9 @@ Below your routes is the aeronautical chart of
 [open flightmaps](https://www.openflightmaps.org/), with airspace,
 frequencies, reporting points and towns. It covers much of Europe and a few
 regions elsewhere; where there is none, the map has the ground, the sea and
-the airfields. **Its data isn't for navigating**, and isn't what the planner
-goes by for the [airspace](#airspace) in the drawing.
+the airfields. From farther away, where the chart leaves out the airfields'
+names, the large map adds their codes. **Its data isn't for navigating**, and
+isn't what the planner goes by for the [airspace](#airspace) in the drawing.
 
 **Rain**, on the large map, lays the rain radar of the
 [Deutscher Wetterdienst](https://www.dwd.de) over it, from an hour ago to two
@@ -573,6 +575,8 @@ follow as you type, and the flight changes once you tap **Apply**.
 - An amount can have a unit of its own, e.g. `40 L` or `180 lb`.
 - The main tanks are filled first, then the others, left as right. Fill them
   the same way in the simulator.
+- Closed without **Apply**, what you typed is there as you open it again, with
+  **Undo**.
 - What you save or send takes the loading along, and so does the way back.
   **As in SkyDemon** and **Back to the plan** undo it.
 - A SimBrief plan has its people and fuel from SimBrief: change them there.
@@ -727,6 +731,8 @@ restricted area on the way, and two above it or for IFR only">
   is or may be closed, no fuel, or an active restricted or danger area. With an
   **open ring** it doesn't hold while you are there. A NOTAM without either may
   matter as much.
+- An airfield or your runway **closed** as you are there is also told at the top
+  of the flight and at the runway.
 - The **areas** of those about airspace are on the map and in the drawing. A
   dashed circle is only about where one is. Tap an area on the large map to
   read its NOTAM.

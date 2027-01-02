@@ -200,7 +200,7 @@ func limitWords(l airspace.Limit) string {
 	case l.Ft >= endlessFt:
 		return "unlimited"
 	case l.Of == airspace.Level:
-		return "FL " + strconv.Itoa(l.Ft/level)
+		return "FL" + strconv.Itoa(l.Ft/level)
 	case l.Of == airspace.Ground && l.Ft <= 0:
 		return "GND"
 	case l.Of == airspace.Ground:

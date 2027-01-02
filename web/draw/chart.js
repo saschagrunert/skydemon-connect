@@ -16,6 +16,9 @@ const LAYERS = [
   { layer: "aero", ending: "png" },
 ];
 
+/** The level whose tiles have the airfields, but not their names. */
+const NAMELESS = 8;
+
 /** How long a view stays before the tiles it lacks are asked for, ms. */
 const STILL = 150;
 
@@ -51,6 +54,8 @@ export class Chart {
   element = html("div", { class: "fd-chart" });
   /** @type {ChartState} */
   state = "off";
+  /** Whether it shows the airfields, and nowhere their names. */
+  isNameless = false;
   /** By their numbers, the one shown last at the end. */
   #levels = /** @type {Map<number, Level>} */ (new Map());
   /** Those of the view, null for none. */
@@ -79,7 +84,7 @@ export class Chart {
     clearTimeout(this.#timer);
     if (!tiles) {
       this.#clear();
-      this.state = "far";
+      this.#note("far");
       return;
     }
     this.#tiles = tiles;
@@ -106,14 +111,14 @@ export class Chart {
         this.#tell();
       }, STILL);
     }
-    this.state = this.#stateNow();
+    this.#note();
   }
 
   /** Shows none. */
   hide() {
     clearTimeout(this.#timer);
     this.#clear();
-    this.state = "off";
+    this.#note("off");
   }
 
   /** Forgets what didn't come, so that the next show asks for it again. */
@@ -227,11 +232,22 @@ export class Chart {
         }
       }
     }
-    const before = this.state;
-    this.state = this.#stateNow();
-    if (this.state !== before) {
+    const { state, isNameless } = this;
+    this.#note();
+    if (this.state !== state || this.isNameless !== isNameless) {
       this.#changed();
     }
+  }
+
+  /** @param {ChartState} [state] */
+  #note(state = this.#stateNow()) {
+    this.state = state;
+    const seen = [...this.#levels]
+      .filter(([, { tiles }]) =>
+        [...tiles.values()].some(({ there }) => there > 0),
+      )
+      .map(([level]) => level);
+    this.isNameless = Math.max(0, ...seen) === NAMELESS;
   }
 
   /** @returns {ChartState} */

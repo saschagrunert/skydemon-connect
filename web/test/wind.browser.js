@@ -912,6 +912,8 @@ windTest(
       /^6,500 ft, \d+ kt headwind, \d+ min, \d+\.\d L, /,
     );
     assert.ok((await page.locator(".fd-late .fd-headwind").count()) > 20);
+    // The drawing is made once more after that, which ends what is read out.
+    await settled(page);
     const { x, y, width, height } = await page
       .locator(".fd-plot")
       .boundingBox();

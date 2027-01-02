@@ -174,8 +174,8 @@ func TestTrueHeightsAround(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if text := spaceText(got); text != "C FL 65-FL 100 in 0, D 2,500 ft-6,000 ft in 1 asks, "+
-		"A FL 60-unlimited in 1 asks, worst A" {
+	if text := spaceText(got); text != "C FL65-FL100 in 0, D 2,500 ft-6,000 ft in 1 asks, "+
+		"A FL60-unlimited in 1 asks, worst A" {
 		t.Errorf("the airspace: %s", text)
 	}
 

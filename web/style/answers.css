@@ -77,6 +77,23 @@
   white-space: nowrap;
 }
 
+/* With a reader's own spacing the last one hasn't room in one line, and the
+   others keep clear of each other. */
+.num:last-child .s {
+  white-space: normal;
+}
+
+.num:not(:last-child) {
+  padding-right: 4px;
+}
+
+/* Rather into the page's margin than below. */
+@media (max-width: 26.8em) {
+  .num:last-child .s {
+    margin-right: calc(4px - var(--right));
+  }
+}
+
 .num .s .dot {
   margin-right: 5px;
 }
@@ -523,6 +540,14 @@ button.tile:active {
   /* Three lines of words beside each other, each in one. */
   .nums .s {
     font-size: 0.75rem;
+  }
+
+  .num:last-child .s {
+    margin-right: 0;
+  }
+
+  .num:not(:last-child) {
+    padding-right: 0;
   }
 
   .num .s .dot {

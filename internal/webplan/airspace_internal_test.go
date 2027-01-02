@@ -105,20 +105,20 @@ func TestSpaces(t *testing.T) {
 	}{
 		"through it": {
 			spaces: []airspace.Space{stripe(airspace.ClassD, 7.6, 7.9, overSea(2500), atLevel(6500))},
-			want:   "D 2,500 ft-FL 65 in 1 asks, worst D",
+			want:   "D 2,500 ft-FL65 in 1 asks, worst D",
 		},
 		"below it": {
 			spaces: []airspace.Space{stripe(airspace.ClassC, 7.6, 7.9, atLevel(6500), overSea(70000))},
-			want:   "C FL 65-unlimited in 0",
+			want:   "C FL65-unlimited in 0",
 		},
 		"just at its floor": {
 			spaces: []airspace.Space{stripe(airspace.ClassC, 7.6, 7.9, overSea(4500), atLevel(10000))},
-			want:   "C 4,500 ft-FL 100 in 0",
+			want:   "C 4,500 ft-FL100 in 0",
 		},
 		"picked into it": {
 			picks:  Picks{Altitude: "5500"},
 			spaces: []airspace.Space{stripe(airspace.ClassC, 7.6, 7.9, overSea(4500), atLevel(10000))},
-			want:   "C 4,500 ft-FL 100 in 1 asks, worst C",
+			want:   "C 4,500 ft-FL100 in 1 asks, worst C",
 		},
 		"the strictest": {
 			spaces: []airspace.Space{
@@ -126,15 +126,15 @@ func TestSpaces(t *testing.T) {
 				stripe(airspace.Restricted, 7.8, 7.9, overGround(0), atLevel(6500)),
 				stripe(airspace.ClassC, 8, 8.1, overSea(2500), atLevel(6500)),
 			},
-			want: "D 2,500 ft-FL 65 in 1 asks, R GND-FL 65 in 1 asks, " +
-				"C 2,500 ft-FL 65 in 1 asks, worst R",
+			want: "D 2,500 ft-FL65 in 1 asks, R GND-FL65 in 1 asks, " +
+				"C 2,500 ft-FL65 in 1 asks, worst R",
 		},
 		"nothing to ask for": {
 			spaces: []airspace.Space{
 				stripe(airspace.RadioZ, 7.5, 7.6, overSea(2500), atLevel(6500)),
 				stripe(airspace.Danger, 7.7, 7.8, overSea(2500), atLevel(6500)),
 			},
-			want: "RMZ 2,500 ft-FL 65 in 1, Q 2,500 ft-FL 65 in 1",
+			want: "RMZ 2,500 ft-FL65 in 1, Q 2,500 ft-FL65 in 1",
 		},
 		"the zones of its own airfields": {
 			spaces: []airspace.Space{
@@ -142,7 +142,7 @@ func TestSpaces(t *testing.T) {
 				stripe(airspace.ControlZ, 7.5, 7.6, overGround(0), atLevel(6500)),
 				stripe(airspace.ControlZ, 8.5, 9, overGround(0), atLevel(6500)),
 			},
-			want: "CTR GND-FL 65 in 1, CTR GND-FL 65 in 1 asks, CTR GND-FL 65 in 1, worst CTR",
+			want: "CTR GND-FL65 in 1, CTR GND-FL65 in 1 asks, CTR GND-FL65 in 1, worst CTR",
 		},
 		"not on the way": {
 			spaces: []airspace.Space{stripe(airspace.ClassC, 5, 7, overGround(0), atLevel(6500))},
@@ -150,7 +150,7 @@ func TestSpaces(t *testing.T) {
 		"by IFR": {
 			with:   []string{`Rules="Vfr"`, `Rules="Ifr"`},
 			spaces: []airspace.Space{stripe(airspace.ClassC, 7.6, 7.9, overSea(2500), atLevel(6500))},
-			want:   "C 2,500 ft-FL 65 in 1",
+			want:   "C 2,500 ft-FL65 in 1",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -209,7 +209,7 @@ func TestSpacesTwice(t *testing.T) {
 	})
 
 	if got := spaceText(skyFor(t, p, Picks{})); got !=
-		"D 2,000 ft-FL 65 in 1 asks, D 2,000 ft-FL 65 in 1 asks, worst D" {
+		"D 2,000 ft-FL65 in 1 asks, D 2,000 ft-FL65 in 1 asks, worst D" {
 		t.Error(got)
 	}
 }

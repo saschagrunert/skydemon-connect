@@ -51,7 +51,7 @@ const [EDGE, PUSH] = [0.06, 0.012];
 /** What the route as changed is called on the map. */
 const CHANGED = "changed";
 /** How long what the route takes stays as it is while a point moves, ms. */
-const TELLS = 100;
+const TELLS = 150;
 
 /**
  * What the sheet does as the route is changed here.

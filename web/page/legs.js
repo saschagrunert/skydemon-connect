@@ -21,7 +21,7 @@
 import { symbolParts } from "../draw/sky.js";
 import { windText } from "../draw/words.js";
 import { h, s } from "./dom.js";
-import { classes, dot } from "./parts.js";
+import { classes, dot, heard } from "./parts.js";
 import {
   altitudeText,
   fuelUnit,
@@ -343,7 +343,7 @@ function cells(point, flight, { levels, isWindy, before, inHours }) {
         h(
           "span",
           { class: "field" },
-          h("span", { class: "sr" }, "Elevation\u00a0"),
+          h("span", { class: "elev" }, heard("elev.\u00a0", "Elevation\u00a0")),
           inFeet(fieldFt, levels),
         ),
     ),

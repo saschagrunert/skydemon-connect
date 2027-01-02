@@ -10,12 +10,14 @@
 import { h } from "./dom.js";
 import { goToPart } from "./fold.js";
 import { isOfSimBrief } from "./handover.js";
+import { closuresOf, toNotams } from "./notams.js";
 import { dot, forms, goes, tick } from "./parts.js";
 import { isCounted } from "./picks.js";
 import { runwaysLine } from "./runways.js";
 import { pickedAt } from "./runwaysheet.js";
-import { runwaysState } from "./state.js";
+import { groundState, runwaysState } from "./state.js";
 import { listed, weight as weightText } from "./text.js";
+import { terrainWords } from "./terrain.js";
 import { otherMaximum } from "./weight.js";
 
 /** What a note of a SimBrief plan may only confirm: that its aircraft, its
@@ -93,13 +95,56 @@ function brief(text) {
 }
 
 /**
- * The line of the runways, above the notes, see runwaysLine.
+ * That the flight is below the ground, "" for not: first of the notes that are
+ * there, which then have a line less. Where there are none only the drawing says
+ * it, below itself, as no altitude picked may move the page.
  *
  * @param {App} app
  * @param {Plan} plan
+ */
+export function groundNote(app, plan) {
+  // On a big screen it stands right beside them.
+  return !app.room.big && groundState(plan) === "red"
+    ? (terrainWords(plan)?.brief ?? "")
+    : "";
+}
+
+/**
+ * What comes before all notes: that an airfield or its runway is closed by a
+ * NOTAM, with the way there.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
+ * @returns {Child[]}
+ */
+export function firstNotes(app, flight, plan) {
+  /** @type {Map<string, string>} once where a flight starts and ends at one */
+  const shut = new Map();
+  closuresOf(app, flight, plan).forEach((words, i) => {
+    if (words) {
+      shut.set(plan.fields[i].airfield.id, words);
+    }
+  });
+  return [...shut].map(([id, words]) =>
+    h(
+      "p",
+      null,
+      dot(),
+      h("span", null, `${words} at ${id} `, toNotams(id, "barred")),
+    ),
+  );
+}
+
+/**
+ * The line of the runways, above the notes, see runwaysLine.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
  * @returns {Child}
  */
-export function runwaysNote(app, plan) {
+export function runwaysNote(app, flight, plan) {
   // A phone has a tile for it, where its aircraft is known.
   if (
     isCounted(plan)
@@ -113,10 +158,14 @@ export function runwaysNote(app, plan) {
     (field) =>
       field.dry || (field.hint !== "" && pickedAt(app, field).state === ""),
   );
+  // One that is closed isn't fine, see firstNotes.
+  const isFine =
+    runwaysState(plan) === "ok" &&
+    closuresOf(app, flight, plan).every((words) => words === "");
   return h(
     "p",
     { class: "strip-line" },
-    mark ? dot(mark) : runwaysState(plan) === "ok" && tick(),
+    mark ? dot(mark) : isFine && tick(),
     h(
       "span",
       null,

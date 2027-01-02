@@ -38,6 +38,7 @@ import {
 } from "./words.js";
 
 /** @typedef {ReturnType<typeof import("./hills.js").leastOver>} Over */
+/** @typedef {ReturnType<typeof import("./slopes.js").dipOf>} Dip */
 
 /**
  * What the sentence says of a flight as it is shown, its forms, the
@@ -47,9 +48,10 @@ import {
  * @param {Scene} scene
  * @param {DrawnPicks} picks
  * @param {Over} [over] how far the pick is above the ground, see leastOver
+ * @param {Dip} [dip] how far it climbs or descends below the hills, see dipOf
  * @returns {Words[]}
  */
-export function sentenceOf(flight, scene, picks, over = null) {
+export function sentenceOf(flight, scene, picks, over = null, dip = null) {
   if (!flight.known) {
     return [
       "Without its aircraft: no climb, times or fuel",
@@ -60,6 +62,7 @@ export function sentenceOf(flight, scene, picks, over = null) {
     whatIsWrong(flight, scene) ??
     atAirfields(scene) ??
     nearGround(over) ??
+    belowHills(dip) ??
     tooHigh(scene) ??
     besidePlan(flight, scene, picks) ??
     bestInWind(flight, scene) ??
@@ -223,6 +226,25 @@ export function nearGround(over) {
   return [`the highest ${what} within 5 NM`, `the highest ${what}`, what].map(
     (words) => mark(`${how} ${words}`),
   );
+}
+
+/**
+ * That the climb or the descent leads through hills which the altitude is clear
+ * of: the line is red there.
+ *
+ * @param {Dip} dip
+ * @returns {Words[] | null}
+ */
+function belowHills(dip) {
+  if (!dip) {
+    return null;
+  }
+  const { nm, phase } = dip;
+  return [
+    `Below the hills for ${Math.round(nm)} NM of the ${phase}`,
+    `Below the hills in the ${phase}`,
+    "Below the hills",
+  ].map(bad);
 }
 
 /**

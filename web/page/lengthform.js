@@ -166,6 +166,13 @@ export const submit = (name, words) =>
 export const twoButtons = (...buttons) => h("div", { class: "two" }, buttons);
 
 /**
+ * The same at the foot of a sheet, where they stay in sight, see style/forms.css.
+ *
+ * @param {Child[]} buttons
+ */
+export const foot = (...buttons) => h("div", { class: "two foot" }, buttons);
+
+/**
  * @typedef {object} TextField
  * @property {string} id
  * @property {string} label
