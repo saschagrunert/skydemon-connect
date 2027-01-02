@@ -39,6 +39,11 @@ type aixmMember struct {
 	Waypoint *aixmPoint `xml:"DesignatedPoint>timeSlice>DesignatedPointTimeSlice"`
 	VOR      *aixmPoint `xml:"VOR>timeSlice>VORTimeSlice"`
 	NDB      *aixmPoint `xml:"NDB>timeSlice>NDBTimeSlice"`
+	// Of airfields.xml and runways.xml, see dfsFields.
+	Airfield  *aixmAirfield  `xml:"AirportHeliport>timeSlice>AirportHeliportTimeSlice"`
+	Runway    *aixmRunway    `xml:"Runway"`
+	Direction *aixmDirection `xml:"RunwayDirection"`
+	Declared  *aixmDeclared  `xml:"RunwayCentrelinePoint>timeSlice>RunwayCentrelinePointTimeSlice"`
 }
 
 // fixesOf are DFS's waypoints of instrument flight in folder. Without the folder
@@ -101,8 +106,8 @@ func servedOf(folder string) (radioAids, error) {
 	return out, nil
 }
 
-// membersOf are those of the data set at path, nil where there is no file.
-func membersOf(path string) ([]aixmMember, error) {
+// readIfThere is the file at path, nil where there is none.
+func readIfThere(path string) ([]byte, error) {
 	data, err := fileio.ReadFileAtMost(path, maxList)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -110,6 +115,16 @@ func membersOf(path string) ([]aixmMember, error) {
 
 	if err != nil {
 		return nil, fmt.Errorf("read: %w", err)
+	}
+
+	return data, nil
+}
+
+// membersOf are those of the data set at path, nil where there is no file.
+func membersOf(path string) ([]aixmMember, error) {
+	data, err := readIfThere(path)
+	if data == nil || err != nil {
+		return nil, err
 	}
 
 	all := struct {
@@ -137,7 +152,8 @@ func (a *aixmPoint) place(kind string) (place, bool) {
 
 	return place{
 		kind: kind, code: a.Code, name: inSmall(prose.OneLineAll(a.Name)), lat: lat, lon: lon,
-		elevation: "", ident: "", runways: "", country: "", radio: "", rank: 0, isVOR: false,
+		elevation: "", ident: "", runways: "", country: "", radio: "", facts: "", hours: "",
+		page: "", rank: 0, isVOR: false,
 	}, latErr == nil && lonErr == nil && position.ValidLatLon(lat, lon)
 }
 

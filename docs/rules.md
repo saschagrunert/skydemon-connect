@@ -1147,6 +1147,27 @@ Which areas are active:
     too, where the flight is in it. For IFR none stands out, and routes compared
     with each other are marked without it, as only the one picked is asked for.
 
+What there is to know of an airfield:
+
+48. Its hours are DFS's, for Germany. Of several that are of one time the
+    shortest counts, as that of a part of a day beside one of all of it. They are
+    those of the day in UTC on which the flight is there, without a forecast by
+    the route's own time. Summer time is Europe's, sunset and sunrise are the
+    airfield's, and holidays are those of all of Germany: a state's own count as
+    any other day.
+49. Outside of them is an amber triangle where the airfield opens at some time of
+    that season without asking, or where it is closed. One that always wants to be
+    asked has an open ring. Hours that DFS has only in words are `Hours in the AIP`.
+50. Without DFS's hours PPR is openAIP's, as are fuel, circuits, parachutes and
+    winches. Avgas will do for an aircraft that burns mogas, but not the other way
+    round, and Jet A or A-1 for a diesel. Of circuits only those on the right are
+    told, as that on the left is the usual one, and openAIP has neither for most of
+    Europe. Runway lights are those of OurAirports and openAIP, which lack some.
+51. Less runway than OurAirports has counts where at least 10 m less is declared,
+    the takeoff run or the landing distance available: by DFS, and where it has
+    nothing by openAIP, for a runway of about the same length. A runway of your own
+    counts as you typed it in.
+
 ## When the cockpit is set up
 
 <!-- shared/cockpit.js, power.js, set-again.js, setup-routes.js;

@@ -1,0 +1,225 @@
+/* What is known of an airfield: its marks on the card of its runway and among
+   the alternates nearby, and the sheet they open. */
+
+.afield {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 12px;
+  margin-top: 2px;
+  font-size: var(--t6);
+}
+
+.marks {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--pale);
+  font-size: inherit;
+  text-align: left;
+}
+
+.bit > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.bit .sign {
+  margin-right: 4px;
+}
+
+.bit .dot {
+  flex: none;
+}
+
+/* A fuel that isn't there. */
+.bit.without > span > span {
+  color: var(--dim);
+  text-decoration: line-through;
+}
+
+.bit.without .sign {
+  stroke: var(--dim);
+}
+
+/* It leads to a sheet, as .link.goes does. */
+.marks .on-to {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-left: 6px;
+  border: solid var(--sky);
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+}
+
+@media (hover: hover) {
+  .marks:hover {
+    background-image: linear-gradient(var(--hover), var(--hover));
+  }
+}
+
+/* The page of the AIP: a finger has more of it than there is to see. */
+.afield .aip,
+.nearby .aip {
+  position: relative;
+  flex: none;
+  padding: 2px 10px;
+  border-radius: 99px;
+  background: var(--tonal);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.afield .aip::after {
+  position: absolute;
+  inset: -10px 0;
+  content: "";
+}
+
+/* All of a chip opens the sheet, but for its page of the AIP in its corner. */
+.nearby li {
+  position: relative;
+}
+
+.nearby .marks {
+  flex-wrap: nowrap;
+  gap: 4px;
+  min-height: 1.5em;
+}
+
+.nearby .marks::after {
+  position: absolute;
+  border-radius: 8px;
+  inset: 0;
+  content: "";
+}
+
+.nearby .bit .sign {
+  margin: 0;
+}
+
+.nearby .aip {
+  position: absolute;
+  z-index: 1;
+  top: 7px;
+  right: 6px;
+  padding: 0 6px;
+  font-size: var(--t6);
+}
+
+.nearby .aip::after {
+  position: absolute;
+  inset: -7px -6px -17px -12px;
+  content: "";
+}
+
+@media screen and (min-width: 45em) {
+  /* Below the runway. */
+  .afield {
+    grid-column: 2 / -1;
+  }
+}
+
+/* The sheet. */
+.airfield dl > div {
+  display: flex;
+  gap: 12px;
+  padding: 9px 0;
+  border-top: 1px solid var(--rule);
+  font-size: var(--t5);
+}
+
+.airfield dt {
+  flex: 0 0 8.5em;
+  color: var(--dim);
+}
+
+.airfield dd {
+  margin: 0;
+}
+
+.airfield .to-aip a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--sky);
+  font-size: var(--t5);
+  text-underline-offset: 4px;
+}
+
+.open-hours {
+  margin-bottom: 14px;
+}
+
+/* A day from midnight to midnight, and when the flight is there. */
+.day-bar {
+  position: relative;
+  height: 22px;
+  border-radius: 4px;
+  background: var(--seg);
+}
+
+.day-bar i,
+.key.is-open,
+.key.is-ask,
+.key.is-shut,
+.key.is-unclear {
+  background: var(--seg);
+}
+
+.day-bar i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.day-bar i.is-open,
+.key.is-open {
+  background: var(--fine);
+}
+
+.day-bar i.is-ask,
+.key.is-ask {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--idle) 0 1.5px,
+    transparent 1.5px 6px
+  );
+}
+
+.day-bar i.is-unclear,
+.key.is-unclear {
+  border: 1px dashed var(--outline);
+  background: none;
+}
+
+.day-bar u {
+  position: absolute;
+  top: -5px;
+  bottom: -5px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--ink);
+}
+
+.day-hours {
+  display: flex;
+  justify-content: space-between;
+  margin: 5px 0 8px;
+  color: var(--dim);
+  font-size: var(--t6);
+}
+
+.open-hours ul {
+  font-size: var(--t5);
+}
+
+.open-hours li {
+  margin-top: 4px;
+}

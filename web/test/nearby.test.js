@@ -30,6 +30,10 @@ test("the figures of airfields nearby are named by what is known", () => {
       `${words}, dry and without wind. ${rest}`,
     );
   }
+  // Where its hours are known, they are checked.
+  const known = { ...ONE, facts: { hours: { words: "PPR" } } };
+  assert.match(nearbyWords([known], false), /Weather and airspace aren't/);
+  assert.match(nearbyWords([known, ONE], false), /and permission aren't/);
 });
 
 test("their weather is checked where there is a station for one of them", () => {
@@ -37,5 +41,10 @@ test("their weather is checked where there is a station for one of them", () => 
   assert.match(
     nearbyWords([ONE, { ...ONE, weather }], false),
     / without wind\. Airspace and permission aren't checked\.$/,
+  );
+  const facts = { hours: { words: "Open" } };
+  assert.match(
+    nearbyWords([{ ...ONE, weather: {}, facts }], false),
+    / without wind\. Airspace isn't checked\.$/,
   );
 });

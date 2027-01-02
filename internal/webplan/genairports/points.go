@@ -43,6 +43,12 @@ type openaipItem struct {
 	ICAO        string           `json:"icaoCode"`
 	Other       string           `json:"altIdentifier"`
 	Frequencies []jsontext.Value `json:"frequencies"`
+	// PPR and what follows it are an airport's, see field.
+	PPR       bool           `json:"ppr"`
+	Skydive   bool           `json:"skydiveActivity"`
+	WinchOnly bool           `json:"winchOnly"`
+	Services  jsontext.Value `json:"services"`
+	Runways   jsontext.Value `json:"runways"`
 	// Ident and Type are a radio aid's, see aidsOf.
 	Ident    string `json:"identifier"`
 	Type     int    `json:"type"`

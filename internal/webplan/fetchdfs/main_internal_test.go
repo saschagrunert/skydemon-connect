@@ -25,6 +25,7 @@ func testSite(files, sums map[string]string) http.Handler {
 	meta := `{"Amdts":[{"Amdt":0,"Metadata":{"datasets":[{"type":"group","name":"AIP data set",` +
 		`"items":[` + leaf("ED Waypoints", "way 1.xml") + `,` + leaf("ED Navaids", "aids.xml") +
 		`,` + leaf("ED Obstacles Area 1", "obstacles.xml") +
+		`,` + leaf("ED AirportHeliport", "fields.xml") + `,` + leaf("ED Runway", "runways.xml") +
 		`]}]}},` + later + `]}`
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -52,7 +53,12 @@ func fetched(t *testing.T, site http.Handler) (string, error) {
 
 	return dir, run(
 		t.Context(),
-		&client{URL: server.URL + "/", Wait: 0, http: server.Client()},
+		&client{
+			URL:   server.URL + "/",
+			Pages: server.URL + "/0/config.js",
+			Wait:  0,
+			http:  server.Client(),
+		},
 		dir,
 	)
 }
@@ -60,6 +66,7 @@ func fetched(t *testing.T, site http.Handler) (string, error) {
 func testFiles() map[string]string {
 	return map[string]string{
 		"way 1.xml": "<way/>", "aids.xml": "<aids/>", "obstacles.xml": "<masts/>",
+		"fields.xml": "<fields/>", "runways.xml": "<runways/>", "config.js": "const a=[]",
 	}
 }
 
@@ -85,11 +92,32 @@ func TestRun(t *testing.T) {
 	}
 
 	for name, want := range map[string]string{
-		"waypoints": "<way/>", "navaids": "<aids/>", "obstacles": "<masts/>",
+		"waypoints.xml": "<way/>", "navaids.xml": "<aids/>", "obstacles.xml": "<masts/>",
+		"airfields.xml": "<fields/>", "runways.xml": "<runways/>", "aip.js": "const a=[]",
 	} {
-		got, err := os.ReadFile(filepath.Join(dir, name+".xml"))
+		got, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil || string(got) != want {
 			t.Errorf("%s: %q, %v", name, got, err)
+		}
+	}
+}
+
+// Without the list of the AIP's pages there is all else.
+func TestRunWithoutPages(t *testing.T) {
+	t.Parallel()
+
+	files := testFiles()
+	delete(files, "config.js")
+
+	dir, err := fetched(t, testSite(files, files))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, want := range map[string]bool{"runways.xml": true, "aip.js": false} {
+		_, err := os.Stat(filepath.Join(dir, name))
+		if (err == nil) != want {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }

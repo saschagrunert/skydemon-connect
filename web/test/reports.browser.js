@@ -6,6 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { dateIs } from "./date.js";
+import { FACTS, withFacts } from "./fields.js";
 import { faults } from "./measures.js";
 import {
   PC,
@@ -847,7 +848,7 @@ windTest(
 
 windTest(
   "a flight with them goes on one sheet, decoded",
-  { ...PC, only: "chromium" },
+  { ...PC, only: "chromium", begin: (_, page) => withFacts(page, FACTS) },
   async ({ page, sky }) => {
     const side = "10mm";
     const margin = { top: side, right: side, bottom: side, left: side };

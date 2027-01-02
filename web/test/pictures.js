@@ -14,6 +14,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { withAirspace } from "./airspaces.js";
 import { asksForTile } from "./charts.js";
 import { dateIs } from "./date.js";
+import { FACTS, withFacts } from "./fields.js";
 import {
   AREAS,
   EasyVFR,
@@ -233,6 +234,16 @@ const PICTURES = {
       await tappable(page);
     },
   },
+  [DOCS + "airfield-390.png"]: {
+    ...PHONE,
+    act: async (page) => {
+      await openOwn(page);
+      await tap(page, "facts-to");
+      await page.locator(".panel.airfield").waitFor();
+      await tappable(page);
+      await page.evaluate(() => document.activeElement?.blur());
+    },
+  },
   [DOCS + "on-way-390.png"]: {
     ...PHONE,
     report: reportsOf(LOW),
@@ -332,6 +343,7 @@ async function pictureOf(browser, url, picture) {
   );
   const page = await context.newPage();
   await withAirspace(page);
+  await withFacts(page, FACTS);
   await dateIs(page.context(), NOW);
   await before?.(page);
   await page.goto(url);

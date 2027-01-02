@@ -18,25 +18,29 @@ import (
 // them, see runwaysOf, and the country it is in, by its ISO 3166-1 alpha-2
 // code: not in a file of a page before, which a browser may have kept. Of a
 // reporting point the codes of the airfields it is for follow, with a space
-// between them. An airfield's line ends with its frequencies in MHz, with a
+// between them. An airfield's line goes on with its frequencies in MHz, with a
 // space between them and each behind the letter of what it is for, see
-// radioKind. The places are ordered by latitude, the southernmost first, by which
-// one is found. The sectors of the FIS follow, see sectorHead.
+// radioKind, its facts, see factsOf, its hours, see timesheetsOf, and its page of
+// the AIP, see aipPage. The places are ordered by latitude, the southernmost
+// first, by which one is found. The sectors of the FIS follow, see sectorHead.
 const (
-	placesHead  = "airports"
-	headFields  = 2
-	leastFields = 6
-	mostFields  = 9
-	placeKindAt = 0
-	placeCodeAt = 1
-	placeNameAt = 2
-	placeLatAt  = 3
-	placeLonAt  = 4
-	placeElevAt = 5
-	placeMoreAt = 6
-	placeLandAt = 7
-	placeCallAt = 8
-	degreesBits = 64
+	placesHead   = "airports"
+	headFields   = 2
+	leastFields  = 6
+	mostFields   = 12
+	placeKindAt  = 0
+	placeCodeAt  = 1
+	placeNameAt  = 2
+	placeLatAt   = 3
+	placeLonAt   = 4
+	placeElevAt  = 5
+	placeMoreAt  = 6
+	placeLandAt  = 7
+	placeCallAt  = 8
+	placeFactsAt = 9
+	placeHoursAt = 10
+	placePageAt  = 11
+	degreesBits  = 64
 )
 
 // kindSmall is an airfield without runways in the file, a heliport or a
@@ -177,11 +181,16 @@ func placeOf(line string) (place, bool) {
 		Country:     "",
 		Fields:      "",
 		Radio:       "",
+		Facts:       "",
+		Hours:       "",
+		Page:        "",
 	}
 
 	// Those a line goes without.
-	fields = append(fields, "", "", "")
+	fields = append(fields, make([]string, mostFields-leastFields)...)
 	out.Country, out.Radio = fields[placeLandAt], fields[placeCallAt]
+	out.Facts, out.Hours = fields[placeFactsAt], fields[placeHoursAt]
+	out.Page = fields[placePageAt]
 	out.withMore(fields[placeMoreAt])
 
 	if elev := fields[placeElevAt]; elev != "" {

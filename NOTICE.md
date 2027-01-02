@@ -107,8 +107,8 @@ into the public domain, with no warranty of their accuracy. The source
 contains none of them: the test data is made up.
 
 That `airports.txt` also has the reporting points, the VORs and NDBs, the
-airfields' frequencies and the sectors of the flight information services of
-[openAIP](https://www.openaip.net), © openAIP, under
+airfields' frequencies and facts and the sectors of the flight information
+services of [openAIP](https://www.openaip.net), © openAIP, under
 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), so not for
 commercial use, and not covered by SkyDemonConnect's Apache License 2.0. They
 are fetched as the page is published, and modified: reduced to each point's
@@ -116,23 +116,27 @@ name, spelled letters to their initials, its position, rounded to 0.0001
 degrees, and the codes of its airfields, with points beside each other of one
 name joined; to each radio aid's ident, name and position, rounded to 0.001
 degrees, or to its being in service where OurAirports has it, too; to the few
-frequencies an airfield is called on; and to each sector's station, frequency,
-limits and outline, with fewer corners. openAIP gives no warranty for its data,
-which isn't for navigation. The source contains none of it: the test data is
-made up.
+frequencies an airfield is called on, whether it asks for prior permission, has
+parachutes, winches or runway lights, its kinds of fuel, its circuits on the
+right, and how much of a runway is declared where that is less than OurAirports
+has; and to each sector's station, frequency, limits and outline, with fewer
+corners. openAIP gives no warranty for its data, which isn't for navigation. The
+source contains none of it: the test data is made up.
 
-And it has the waypoints of instrument flight, the radio aids and the obstacles
-of Germany, of the [data sets of DFS](https://aip.dfs.de/datasets/), © DFS
-Deutsche Flugsicherung GmbH, under
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), not covered by
-SkyDemonConnect's Apache License 2.0. They are fetched as the page is
-published, and modified: reduced to the ident and the position, rounded to
+And it has the waypoints of instrument flight, the radio aids, the airfields'
+hours and declared distances and the obstacles of Germany, of the
+[data sets of DFS](https://aip.dfs.de/datasets/), © DFS Deutsche Flugsicherung
+GmbH, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), not
+covered by SkyDemonConnect's Apache License 2.0. They are fetched as the page
+is published, and modified: reduced to the ident and the position, rounded to
 0.0001 degrees, of each waypoint with a name of five letters, and to each VOR's
 and NDB's ident, name, no longer all in capitals, and position, rounded to
-0.001 degrees, or to its being in service where another list has it, too, and
-to the height above the sea of the highest obstacle in each hundredth of a
-degree, rounded up to 100 ft, in the files of the ground. They come without a
-warranty. The source contains none of them: the test data is made up.
+0.001 degrees, or to its being in service where another list has it, too, to
+each airfield's hours in a short form, without its remarks, and how much of a
+runway is declared where that is less than another list has, and to the height
+above the sea of the highest obstacle in each hundredth of a degree, rounded up
+to 100 ft, in the files of the ground. They come without a warranty. The source
+contains none of them: the test data is made up.
 
 The planner in the browser and the source contain the highest ground of
 each cell of a twentieth of a degree, the files of `web/terrain`, produced

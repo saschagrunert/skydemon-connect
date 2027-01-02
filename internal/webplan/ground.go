@@ -250,6 +250,19 @@ type groundAirs struct{ From, To, Alternate *airfieldAir }
 // whole minutes the page shows, which has the landing's above the drawing.
 type fieldTimes struct{ From, To, Alternate *time.Time }
 
+// at is that of a field.
+func (t *fieldTimes) at(role FieldRole) *time.Time {
+	switch role {
+	case RoleFrom:
+		return t.From
+	case RoleTo:
+		return t.To
+	case RoleAlternate:
+	}
+
+	return t.Alternate
+}
+
 func (s *sums) fieldTimes() fieldTimes {
 	var out fieldTimes
 

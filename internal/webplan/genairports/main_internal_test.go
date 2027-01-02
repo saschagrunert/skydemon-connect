@@ -112,7 +112,9 @@ func TestRun(t *testing.T) {
 		// The longest first, and none of an airfield left out.
 		runwaysHead+
 			testRunway("EDXA", "2198", "GRS", "0", "08R,,86,394", "26L,,266,624")+
-			testRunway("EDXA", "4593", "ASP", "0", "08,371,84,", "26,385,264,768")+
+			// The only one with lights.
+			strings.Replace(testRunway("EDXA", "4593", "ASP", "0", "08,371,84,", "26,385,264,768"),
+				",ASP,0,", ",ASP,1,", 1)+
 			testRunway("EDXC", "2000", "GRS", "0", "18,,,", "36,,,")+
 			testRunway("EDXD", "2000", "GRS", "1", "18,,,", "36,,,")+
 			testRunway("EDXH", "50", "CON", "0", "H1,,,", ",,,"),
@@ -144,7 +146,7 @@ R	N1		50.4500	7.1234		EDXA
 N	XYZ	Test	50.450	7.200	` + `
 A	EDXB	Middle	50.500	7.100	197		XX
 R	Made Up Town		50.6000	7.1000	` + `
-A	EDXA	North Field	51.000	7.100	197	08 1400 asphalt 4 4  234,08R 670 grass 6  120 190	XX	T118.600
+A	EDXA	North Field	51.000	7.100	197	08 1400 asphalt 4 4  234,08R 670 grass 6  120 190	XX	T118.600	L
 S	Probe Information	123.450	0	10000	50.000 7.000,51.000 7.000,51.000 8.000,50.000 8.000
 `
 	if got != want {
@@ -155,7 +157,9 @@ S	Probe Information	123.450	0	10000	50.000 7.000,51.000 7.000,51.000 8.000,50.00
 		"and 1 radio aids, 1 of them in service, of 2026-06-20, "+
 		"11 lines left out; 3 runways, 2 left out; "+
 		"2 reporting points, 2 airfields with frequencies and 1 sectors of the FIS, "+
-		"3 left out; 0 IFR waypoints; airports.csv SHA-256 ") {
+		"3 left out; 0 IFR waypoints; 1 airfields with facts, 0 with hours, "+
+		"0 with a page of the AIP and 0 with less runway declared than it has; "+
+		"airports.csv SHA-256 ") {
 		t.Errorf("told %s", told)
 	}
 

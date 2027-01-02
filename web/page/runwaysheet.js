@@ -37,6 +37,7 @@ import { countedWords } from "./reportwords.js";
 import {
   GROUNDS,
   hintWords,
+  isDeclaredLess,
   isOverCross,
   leftWords,
   m,
@@ -45,6 +46,7 @@ import {
   otherWind,
   runwayName,
   sentence,
+  startOf,
   tailDot,
   windAt,
   windWords,
@@ -239,7 +241,10 @@ function list(app, field) {
           taken &&
           taken.thresholdM > 0 &&
           !taken.own &&
+          startOf("from", taken) === 0 &&
           `The ${m(taken.thresholdM)} before the displaced threshold count for a takeoff. That is right with arrows on them, not with chevrons or crosses.`,
+        all.some((end) => isDeclaredLess(field.role, end)) &&
+          "Where less of a runway is declared, that counts.",
         all.some(({ own }) => !own) &&
           "Length, displaced thresholds, surface and slope are by OurAirports, which lacks some: check them in the AIP.",
       ]
@@ -363,7 +368,7 @@ function endRow(field, end, isTaken, act) {
   const other = otherCross(field, end, over);
   const isNamed = name !== "" && name !== "yours";
   const long =
-    role !== "from" && thresholdM > 0
+    (role !== "from" && thresholdM > 0) || isDeclaredLess(role, end)
       ? `${number(availableM)} of ${m(lengthM)}`
       : m(lengthM);
   const what = `${long} ${surface || "surface not known"}${own ? ", yours" : ""}`;
@@ -441,9 +446,11 @@ function sumPart({ role }, end) {
         ),
       ),
       line(
-        role !== "from" && thresholdM > 0
-          ? "There is, from the threshold on"
-          : "There is",
+        isDeclaredLess(role, end)
+          ? "Declared"
+          : role !== "from" && thresholdM > 0
+            ? "There is, from the threshold on"
+            : "There is",
         m(availableM),
         "all",
       ),

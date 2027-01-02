@@ -3,13 +3,18 @@
 //
 //	fetchdfs <folder>
 //
-// It writes waypoints.xml, navaids.xml and obstacles.xml, in AIXM 5.1 as DFS has
-// them, of the cycle that is effective now. Their names there change with each
-// cycle, so they are looked up in its metadata, see
+// It writes waypoints.xml, navaids.xml, obstacles.xml, airfields.xml and
+// runways.xml, in AIXM 5.1 as DFS has them, of the cycle that is effective now.
+// Their names there change with each cycle, so they are looked up in its
+// metadata, see
 // https://aip.dfs.de/datasets/documentation/rest_api_documentation.pdf, which
 // has their checksums, too. If one of them can't be had, nothing is written.
 //
 // The data is under CC BY 4.0, see NOTICE.md.
+//
+// And it writes aip.js, the list of the pages of DFS's AIP VFR on the web, which
+// the planner's page links. That is no interface of DFS's, so without it there
+// are only no links.
 package main
 
 import (
@@ -37,6 +42,9 @@ const (
 	args      = 2
 	exitUsage = 2
 	api       = "https://aip.dfs.de/datasets/rest/"
+	// pages is the list of the AIP's pages, and pagesFile its file here.
+	pages     = "https://aip.dfs.de/BasicVFR/js/config.js"
+	pagesFile = "aip.js"
 	userAgent = "SkyDemonConnect"
 	// timeout bounds a request, its answer included.
 	timeout = 2 * time.Minute
@@ -62,6 +70,7 @@ var (
 func sets() map[string]string {
 	return map[string]string{
 		"waypoints": "ED Waypoints", "navaids": "ED Navaids", "obstacles": "ED Obstacles Area 1",
+		"airfields": "ED AirportHeliport", "runways": "ED Runway",
 	}
 }
 
@@ -73,7 +82,10 @@ func main() {
 	}
 
 	asks := &client{
-		URL: api, Wait: firstWait, http: fetch.NewClient(timeout, 0, fetch.NoRedirects),
+		URL:   api,
+		Pages: pages,
+		Wait:  firstWait,
+		http:  fetch.NewClient(timeout, 0, fetch.NoRedirects),
 	}
 
 	err := run(context.Background(), asks, os.Args[1])
@@ -99,23 +111,21 @@ func run(ctx context.Context, c *client, folder string) error {
 			return fmt.Errorf("%s: %w", set, errNoSet)
 		}
 
-		data, err := c.get(ctx, fmt.Sprintf("%d/%s", amdtNow, url.PathEscape(from.File)))
+		files[name+".xml"], err = c.fetch(ctx, &from)
 		if err != nil {
 			return fmt.Errorf("%s: %w", from.File, err)
 		}
+	}
 
-		sum := sha512.Sum512(data)
-		if !strings.EqualFold(hex.EncodeToString(sum[:]), from.Checksum.Value) {
-			return fmt.Errorf("%s: %w", from.File, errSum)
-		}
-
-		files[name] = data
-
-		_, _ = fmt.Fprintf(os.Stdout, "fetchdfs: %s, %d bytes\n", from.File, len(data))
+	list, err := c.get(ctx, c.Pages)
+	if err == nil {
+		files[pagesFile] = list
+	} else {
+		_, _ = fmt.Fprintf(os.Stdout, "::warning::fetchdfs: no links to the AIP: %v\n", err)
 	}
 
 	for name, data := range files {
-		err := fileio.WriteMkdir(filepath.Join(folder, name+".xml"), data)
+		err := fileio.WriteMkdir(filepath.Join(folder, name), data)
 		if err != nil {
 			return fmt.Errorf("write: %w", err)
 		}
@@ -143,15 +153,34 @@ type entry struct {
 // client asks DFS, one request at a time.
 type client struct {
 	URL string
+	// Pages is where the list of the AIP's pages is.
+	Pages string
 	// Wait is that before a second try.
 	Wait time.Duration
 	http *http.Client
 }
 
+// fetch is the file of a release, as its sum has it.
+func (c *client) fetch(ctx context.Context, from *release) ([]byte, error) {
+	data, err := c.get(ctx, fmt.Sprintf("%s%d/%s", c.URL, amdtNow, url.PathEscape(from.File)))
+	if err != nil {
+		return nil, err
+	}
+
+	sum := sha512.Sum512(data)
+	if !strings.EqualFold(hex.EncodeToString(sum[:]), from.Checksum.Value) {
+		return nil, errSum
+	}
+
+	_, _ = fmt.Fprintf(os.Stdout, "fetchdfs: %s, %d bytes\n", from.File, len(data))
+
+	return data, nil
+}
+
 // releases are the files in format of the cycle that is effective now, by the
 // names of their data sets.
 func (c *client) releases(ctx context.Context) (map[string]release, error) {
-	data, err := c.get(ctx, "")
+	data, err := c.get(ctx, c.URL)
 	if err != nil {
 		return nil, err
 	}
@@ -174,18 +203,18 @@ func (c *client) releases(ctx context.Context) (map[string]release, error) {
 
 	for i := range all.Cycles {
 		if all.Cycles[i].Amdt == amdtNow {
-			list(all.Cycles[i].Metadata.Sets, out)
+			filesOf(all.Cycles[i].Metadata.Sets, out)
 		}
 	}
 
 	return out, nil
 }
 
-// list puts the files in format of entries into out.
-func list(entries []entry, out map[string]release) {
+// filesOf puts the files in format of entries into out.
+func filesOf(entries []entry, out map[string]release) {
 	for i := range entries {
 		one := &entries[i]
-		list(one.Items, out)
+		filesOf(one.Items, out)
 
 		for _, file := range one.Releases {
 			if file.Type == format {
@@ -195,10 +224,10 @@ func list(entries []entry, out map[string]release) {
 	}
 }
 
-// get is what is at path, asked for a few times.
-func (c *client) get(ctx context.Context, path string) ([]byte, error) {
+// get is what is at address, asked for a few times.
+func (c *client) get(ctx context.Context, address string) ([]byte, error) {
 	for try := 1; ; try++ {
-		data, err := c.ask(ctx, path)
+		data, err := c.ask(ctx, address)
 		if err == nil || try == tries {
 			return data, err
 		}
@@ -214,9 +243,9 @@ func (c *client) get(ctx context.Context, path string) ([]byte, error) {
 	}
 }
 
-// ask asks for what is at path once.
-func (c *client) ask(ctx context.Context, path string) ([]byte, error) {
-	resp, err := fetch.Get(ctx, c.http, c.URL+path, userAgent, nil)
+// ask asks for what is at address once.
+func (c *client) ask(ctx context.Context, address string) ([]byte, error) {
+	resp, err := fetch.Get(ctx, c.http, address, userAgent, nil)
 	if err != nil {
 		return nil, err
 	}

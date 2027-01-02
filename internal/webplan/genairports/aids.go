@@ -56,7 +56,8 @@ func aidsOf(folder string) (radioAids, error) {
 
 		aid := place{
 			kind: kindServed, code: one.Ident, name: prose.OneLineAll(one.Name), lat: lat, lon: lon,
-			elevation: "", ident: "", runways: "", country: "", radio: "", rank: 0, isVOR: false,
+			elevation: "", ident: "", runways: "", country: "", radio: "", facts: "",
+			hours: "", page: "", rank: 0, isVOR: false,
 		}
 
 		switch {

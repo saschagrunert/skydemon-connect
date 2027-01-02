@@ -20,7 +20,10 @@ func TestLeast(t *testing.T) {
 
 	airports := airportsHead + testLine("large_airport", "Field", "50,7", "EDXA", "", "") +
 		testLine("small_airport", "Other", "51,7", "", "EDXG", "")
-	airfields := testRadio("EDXA", "7,50", frequency) + "," + testAirports
+	known := strings.TrimSuffix(testRadio("EDXA", "7,50", frequency), "}") +
+		`,"services":{"fuelTypes":[1]},"runways":[{"designator":"18",` +
+		`"dimension":{"length":{"value":610}},"declaredDistance":{"tora":{"value":500}}}]}`
+	airfields := known + "," + testAirports
 	sectors := testSector("PROBE INFORMATION", `{"value":"123.45","primary":true}`)
 
 	for name, tc := range map[string]struct {
@@ -42,11 +45,21 @@ func TestLeast(t *testing.T) {
 		},
 		"no codes of openAIP's": {
 			airports, strings.ReplaceAll(airfields, "icaoCode", "icao"), sectors,
-			"0 airfields with frequencies, not 1; 0 reporting points with an airfield, not 1",
+			"0 airfields with frequencies, not 1; 0 airfields with fuel, not 1; " +
+				"0 airfields with less runway declared, not 1; " +
+				"0 reporting points with an airfield, not 1",
+		},
+		"no fuel": {
+			airports, strings.Replace(airfields, "fuelTypes", "fuels", 1), sectors,
+			"0 airfields with fuel, not 1",
+		},
+		"nothing declared": {
+			airports, strings.Replace(airfields, "declaredDistance", "declared", 1), sectors,
+			"0 airfields with less runway declared, not 1",
 		},
 		"no frequencies": {
 			airports,
-			strings.ReplaceAll(airfields, `"value"`, `"mhz"`),
+			strings.Replace(airfields, `"value":"118`, `"mhz":"118`, 1),
 			strings.ReplaceAll(sectors, `"value":"123`, `"mhz":"123`),
 			"0 airfields with frequencies, not 1; 0 sectors of the FIS, not 1",
 		},
@@ -113,7 +126,7 @@ func TestCountsOf(t *testing.T) {
 	}
 
 	some := countsOf(nil, nil, nil, &openaip{}, 0)
-	for _, kind := range []string{ofPoints, ofVORs, ofRadios, ofSectors, ofFixes} {
+	for _, kind := range []string{ofPoints, ofVORs, ofRadios, ofSectors, ofFixes, ofHours} {
 		if _, has := some[kind]; has {
 			t.Errorf("%s counted", kind)
 		}

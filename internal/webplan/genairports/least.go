@@ -1,5 +1,7 @@
 package main
 
+import "strings"
+
 // What the places are counted as, for the least of each, see package enough.
 const (
 	ofFields      = "airfields"
@@ -14,6 +16,9 @@ const (
 	ofRadios      = "airfields with frequencies"
 	ofSectors     = "sectors of the FIS"
 	ofFixes       = "IFR waypoints"
+	ofFuels       = "airfields with fuel"
+	ofDeclared    = "airfields with less runway declared"
+	ofHours       = "airfields with opening hours"
 )
 
 // least is how many there have to be of each: about half of those there were on
@@ -24,7 +29,7 @@ func least() map[string]int {
 		ofFields: 19000, ofReports: 2400, ofElevations: 18000, ofRunways: 14000,
 		ofCountries: 19000, ofAids: 5500,
 		ofVORs: 1400, ofPoints: 3000, ofTheirFields: 2500, ofRadios: 5500, ofSectors: 70,
-		ofFixes: 650,
+		ofFixes: 650, ofFuels: 2500, ofDeclared: 700, ofHours: 200,
 	}
 }
 
@@ -59,11 +64,21 @@ func countsOf(fields, aids, fixes []place, theirs *openaip, radios int) map[stri
 		out[ofTheirFields] = have(theirs.Points, func(p *place) bool { return p.runways != "" })
 		out[ofVORs] = len(theirs.Aids.VORs)
 		out[ofRadios], out[ofSectors] = radios, len(theirs.Sectors)
+		out[ofFuels] = have(fields, func(p *place) bool { return p.knows(factFuel) })
+		out[ofDeclared] = have(fields, func(p *place) bool {
+			return p.knows(factTakeoff) || p.knows(factLanding)
+		})
 	}
 
 	if len(fixes) > 0 {
 		out[ofFixes] = len(fixes)
+		out[ofHours] = have(fields, func(p *place) bool { return p.hours != "" })
 	}
 
 	return out
+}
+
+// knows is whether one of p's facts begins with the letter.
+func (p *place) knows(letter string) bool {
+	return strings.Contains(" "+p.facts, " "+letter)
 }

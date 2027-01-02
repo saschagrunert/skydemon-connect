@@ -205,6 +205,9 @@ type place struct {
 	// Radio are an airfield's frequencies as in the file, "" for none, which
 	// radioOf reads.
 	Radio string
+	// Facts and Hours are an airfield's as in the file, each "" for none, which
+	// factsOf and timesheetsOf read, and Page is that of the AIP, see aipPage.
+	Facts, Hours, Page string
 }
 
 // flightOf is the flight of the ID.

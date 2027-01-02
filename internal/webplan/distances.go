@@ -200,7 +200,7 @@ func (p *Planner) fieldsOf(
 		planned = plan.Procedures
 	}
 
-	way, times := picked.Route, s.fieldTimes()
+	way, times, there := picked.Route, s.fieldTimes(), s.atFields()
 	minima := p.minimaOf(way.Head.Rules)
 	reporter := &reporter{p: p, now: now, off: times.From, Asks: []ReportAsk{}, Open: nil}
 	// Those of each field, in the order of out.
@@ -230,6 +230,7 @@ func (p *Planner) fieldsOf(
 
 	for i := range out {
 		out[i].Sky = seen[i].sky(&out[i].Airfield, &minima)
+		out[i].Facts = out[i].Airfield.factsAt(picked.Craft, there.at(out[i].Role), now)
 	}
 
 	if more > 0 {
@@ -288,7 +289,7 @@ func (p *Planner) fieldOf(
 		Air: air.told(), Course: nil, Best: "", CrossGustKt: nil, OverCross: nil,
 		At: nil, METAR: nil, TAF: nil, Counted: nil, Changes: "", Worse: nil, ForATime: nil,
 		CrossForATime: nil, TempBy: "", Sky: FieldSky{}, Day: nil,
-		Spread: Spread{Across: []int{}, Words: []string{}},
+		Spread: Spread{Across: []int{}, Words: []string{}}, Facts: nil,
 	}
 	if field.Coded {
 		out.Code = field.ID
@@ -367,6 +368,7 @@ func bestOf(field *distances.Field, sums *distances.Sums) string {
 // pilot's own one in the place of that of its number.
 func (p *Planner) endsOf(field *Airfield) []distances.End {
 	ends := runwaysOf(field.Runways)
+	field.withDeclared(ends)
 
 	i := slices.IndexFunc(p.mine.Runways, func(r MyRunway) bool {
 		return field.Coded && r.Code == field.ID

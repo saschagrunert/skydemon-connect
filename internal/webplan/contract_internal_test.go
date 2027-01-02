@@ -125,6 +125,8 @@ func contractTypes() map[string]reflect.Type {
 		reflect.TypeFor[HoursArg](), reflect.TypeFor[Hours](), reflect.TypeFor[Mark](),
 		reflect.TypeFor[PlanField](), reflect.TypeFor[Mine](), reflect.TypeFor[MyRunway](),
 		reflect.TypeFor[Minima](), reflect.TypeFor[PlanMinima](), reflect.TypeFor[FieldSky](),
+		reflect.TypeFor[FieldFacts](), reflect.TypeFor[FieldHours](), reflect.TypeFor[HoursSpan](),
+		reflect.TypeFor[FieldFuel](),
 		reflect.TypeFor[SkyMark](), reflect.TypeFor[MyRate](), reflect.TypeFor[MyPower](),
 		reflect.TypeFor[FuelPrice](),
 		reflect.TypeFor[Rate](),
@@ -238,7 +240,7 @@ func kindIn(text string) string {
 	case strings.Contains(text, `"`), slices.Contains(
 		[]string{
 			"Question", "PointKind", "FuelUnit", "BalanceState", "BalanceLimit", "Whose",
-			"RunwaySurface", "ReportKind", "AskedFor", "SpaceKind", "RadioKind",
+			"RunwaySurface", "ReportKind", "AskedFor", "SpaceKind", "RadioKind", "HoursState",
 		}, text):
 		return "string"
 	}

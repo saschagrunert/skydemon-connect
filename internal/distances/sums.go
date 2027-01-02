@@ -134,7 +134,7 @@ func (f *Figures) table(task Op) *table {
 
 // end is what t, nil for none, needs on way, and what is there.
 func (f *Figures) end(t *table, field *Field, way *End) EndSums {
-	left := way.usable(field.Op) - float64(max(field.LessM, 0))
+	left := way.Usable(field.Op) - float64(max(field.LessM, 0))
 	ground, slope := groundText(way, field.State), riseText(way.UpPercent)
 	out := EndSums{
 		Name: way.Name, Own: way.Own, Surface: way.Surface, Course: way.Course,

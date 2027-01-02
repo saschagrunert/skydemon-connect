@@ -72,7 +72,8 @@ func lists() []list {
 		},
 		{
 			Name: "airports", File: "airports", Type: 0, PerPage: most,
-			Fields: "_id,icaoCode,altIdentifier,geometry,frequencies",
+			Fields: "_id,icaoCode,altIdentifier,geometry,frequencies,ppr," +
+				"skydiveActivity,winchOnly,services,runways",
 		},
 		{
 			Name: "navaids", File: "navaids", Type: 0, PerPage: most,
