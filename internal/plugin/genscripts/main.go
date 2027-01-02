@@ -149,16 +149,17 @@ func efbParts() []string {
 		"efb/weather.js",
 		"efb/runway.js",
 		"efb/fields.js",
-		"efb/loader.js",
-		"efb/steps.js",
-		"efb/flight-airports.js",
-		"efb/flights.js",
+		"efb/minima.js",
 	}, efbPageParts()...)
 }
 
 // efbPageParts are the last, mostly those of its page.
 func efbPageParts() []string {
 	return []string{
+		"efb/loader.js",
+		"efb/steps.js",
+		"efb/flight-airports.js",
+		"efb/flights.js",
 		"efb/sender.js",
 		"shared/poll.js",
 		"efb/sender-routes.js",

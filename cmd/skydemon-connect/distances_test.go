@@ -12,17 +12,24 @@ import (
 	"testing"
 	"time"
 
-	"github.com/saschagrunert/skydemon-connect/internal/distances"
 	"github.com/saschagrunert/skydemon-connect/internal/plugin"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
 // ownOf are own figures of the aircraft name, D-EXXX.
-func ownOf(name string, takeoffM, landingM int) distances.OwnOf {
-	return distances.OwnOf{
+func ownOf(name string, takeoffM, landingM int) *routeserver.OwnFigures {
+	return &routeserver.OwnFigures{
 		Name: name, Registration: "D-EXXX", TakeoffM: takeoffM, LandingM: landingM,
+		CrossLimitKt: 0,
 	}
+}
+
+// keepAll keeps own by keeper, in place of all the aircraft has.
+func keepAll(keeper *ownDistances, own *routeserver.OwnFigures) error {
+	return keeper.Keep(own.Name, own.Registration, func(kept *routeserver.OwnFigures) {
+		*kept = *own
+	})
 }
 
 // The pilot's own figures are kept in the app's folder, by the aircraft,
@@ -34,14 +41,14 @@ func TestOwnDistancesKept(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "app")
 	keeper := &ownDistances{log: l, dir: dir}
 
-	if got := keeper.Of("DA40D", "D-EXXX"); got != (distances.Own{}) {
+	if got := keeper.Of("DA40D", "D-EXXX"); !got.IsNone() {
 		t.Errorf("before: %+v", got)
 	}
 
-	keep := func(own distances.OwnOf) {
+	keep := func(own *routeserver.OwnFigures) {
 		t.Helper()
 
-		err := keeper.Keep(own)
+		err := keepAll(keeper, own)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -56,25 +63,45 @@ func TestOwnDistancesKept(t *testing.T) {
 	}
 
 	keeper = &ownDistances{log: l, dir: dir}
-	if got := keeper.Of("DA40D", "D-EXXX"); got != (distances.Own{TakeoffM: 660}) ||
+	if got := keeper.Of("DA40D", "D-EXXX"); got != *ownOf("DA40D", 660, 0) ||
 		keeper.Of(
 			"Other",
 			"D-EXXX",
-		).LandingM != 400 || keeper.Of("DA40D", "D-EXXA") != (distances.Own{}) {
+		).LandingM != 400 || keeper.Of("DA40D", "D-EXXA") != (routeserver.OwnFigures{}) {
 		t.Errorf("after a restart: %+v", got)
+	}
+
+	// A change leaves what it doesn't touch.
+	err := keeper.Keep("DA40D", "D-EXXX", func(own *routeserver.OwnFigures) {
+		own.CrossLimitKt = 15
+	})
+	if got := keeper.Of("DA40D", "D-EXXX"); err != nil || got.TakeoffM != 660 ||
+		got.CrossLimitKt != 15 {
+		t.Errorf("the limit beside them: %+v, %v", got, err)
+	}
+
+	// The most crosswind alone is kept, too.
+	limit := ownOf("DA40D", 0, 0)
+	limit.CrossLimitKt = 12
+	keep(limit)
+
+	keeper = &ownDistances{log: l, dir: dir}
+	if got := keeper.Of("DA40D", "D-EXXX"); got != *limit {
+		t.Errorf("the limit alone: %+v", got)
 	}
 
 	keep(ownOf("DA40D", 0, 0))
 
 	keeper = &ownDistances{log: l, dir: dir}
-	if keeper.Of("DA40D", "D-EXXX") != (distances.Own{}) ||
+	if keeper.Of("DA40D", "D-EXXX") != (routeserver.OwnFigures{}) ||
 		keeper.Of("Other", "D-EXXX").TakeoffM != 500 {
 		t.Errorf("let go of: %+v", keeper.kept)
 	}
 
 	for _, line := range []string{
 		`distances: your own for "DA40D": takeoff 660 m, landing the handbook's`,
-		`distances: your own for "DA40D": takeoff the handbook's, landing the handbook's`,
+		`distances: your own for "DA40D": takeoff the handbook's, landing the handbook's, at most 12 kt of crosswind`,
+		`distances: your own for "DA40D": takeoff the handbook's, landing the handbook's` + "\n",
 	} {
 		if !strings.Contains(out.String(), line) {
 			t.Errorf("log lacks %q:\n%s", line, out.String())
@@ -88,13 +115,13 @@ func TestOwnDistancesMany(t *testing.T) {
 
 	keeper := &ownDistances{log: testutil.Log(t), dir: t.TempDir()}
 	for i := range maxOwn {
-		keeper.kept = append(keeper.kept, ownOf(strconv.Itoa(i), 500, 500))
+		keeper.kept = append(keeper.kept, *ownOf(strconv.Itoa(i), 500, 500))
 	}
 
 	keeper.read = true
 
-	for _, own := range []distances.OwnOf{ownOf("0", 600, 0), ownOf("new", 500, 0)} {
-		err := keeper.Keep(own)
+	for _, own := range []*routeserver.OwnFigures{ownOf("0", 600, 0), ownOf("new", 500, 0)} {
+		err := keepAll(keeper, own)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -125,7 +152,7 @@ func TestOwnDistancesNotKept(t *testing.T) {
 
 		keeper := &ownDistances{log: l, dir: dir}
 
-		err = keeper.Keep(ownOf("DA40D", 650, 0))
+		err = keepAll(keeper, ownOf("DA40D", 650, 0))
 		if err != nil || !strings.Contains(out.String(),
 			"distances.json is none of SkyDemonConnect's") {
 			t.Errorf("%.10s: %v, log %s", text, err, out.String())
@@ -134,7 +161,9 @@ func TestOwnDistancesNotKept(t *testing.T) {
 
 	err := os.WriteFile(
 		path,
-		[]byte(`[{"name":"A","takeoffM":3},{"name":"B","takeoffM":300}]`),
+		[]byte(
+			`[{"name":"A","takeoffM":3},{"name":"A","crossLimitKt":100},{"name":"B","takeoffM":300}]`,
+		),
 		0o600,
 	)
 	if err != nil {
@@ -142,7 +171,7 @@ func TestOwnDistancesNotKept(t *testing.T) {
 	}
 
 	keeper := &ownDistances{log: l, dir: dir}
-	if keeper.Of("A", "").TakeoffM != 0 || keeper.Of("B", "").TakeoffM != 300 {
+	if a := keeper.Of("A", ""); !a.IsNone() || keeper.Of("B", "").TakeoffM != 300 {
 		t.Errorf("edited by hand: %+v", keeper.kept)
 	}
 
@@ -158,7 +187,7 @@ func TestOwnDistancesNotKept(t *testing.T) {
 	keeper = &ownDistances{log: l, dir: dir}
 	keeper.Of("DA40D", "D-EXXX")
 
-	err = keeper.Keep(ownOf("DA40D", 650, 0))
+	err = keepAll(keeper, ownOf("DA40D", 650, 0))
 	if !errors.Is(err, errOwnNotKept) || strings.Contains(err.Error(), dir) ||
 		strings.Count(out.String(), "distances: without your own: ") != 1 {
 		t.Errorf("a folder: %v, log %s", err, out.String())
@@ -166,7 +195,7 @@ func TestOwnDistancesNotKept(t *testing.T) {
 
 	none := &ownDistances{log: l}
 
-	err = none.Keep(ownOf("DA40D", 650, 0))
+	err = keepAll(none, ownOf("DA40D", 650, 0))
 	if !errors.Is(err, errNoAppDir) || none.Of("DA40D", "D-EXXX").TakeoffM != 0 {
 		t.Errorf("no folder: %v", err)
 	}

@@ -1513,6 +1513,131 @@ test("fields: the pilot's own figures are kept 1.5 s after the last tap, each al
   assert.deepEqual(t.asked[3].own, { takeoffM: 0, landingM: 0 });
 });
 
+test("fields: the most crosswind the pilot wants is tapped, kept beside the distances, and marks each runway over it", async () => {
+  const t = looking({
+    answer: { ...ANSWER, crossLimitKt: 0 },
+    metars: { EDKB: metar("EDKB", "EDKB 151450Z 24010G16KT 9999") },
+  });
+  await t.look();
+  await t.at(10000);
+  const shown = () => plain(t.looks.shown.get());
+  const overs = () => shown().rows.map((row) => (row && row.over) || null);
+  assert.deepEqual(overs(), [null, null, null]);
+  // From 10 kt on, in steps, within 1 and 99, as tapped at once.
+  for (const [tap, want] of [
+    ["own cross -1", 9],
+    ["own cross 5", 14],
+    ["own cross 200", 99],
+    ["own cross -1000", 1],
+    ["own cross 8", 9],
+  ]) {
+    assert.ok(t.looks.offers(tap));
+    t.looks.pick(tap);
+    assert.deepEqual(shown().own, {
+      takeoffM: 0,
+      landingM: 0,
+      crossLimitKt: want,
+    });
+  }
+  // EDKB's by its METAR, with its gusts; EDFE's has none.
+  const cross = (side, more) => "crosswind 10 kt " + side + more;
+  assert.deepEqual(overs(), [
+    {
+      29: cross("left", ", 12 in gusts, over your 9"),
+      11: cross("right", ", 12 in gusts, over your 9"),
+    },
+    {
+      26: cross("left", ", over your 9"),
+      "08": cross("left", ", over your 9"),
+    },
+    null,
+  ]);
+  // As SkyDemonConnect keeps it from now on.
+  t.box.answer = { ...ANSWER, crossLimitKt: 9 };
+  await t.over();
+  const { own, crossLimitKt } = t.asked[t.asked.length - 1];
+  assert.deepEqual([own, crossLimitKt], [{ takeoffM: 0, landingM: 0 }, 9]);
+  // The handbook's distances again leave it.
+  t.looks.pick("own book");
+  assert.equal(shown().own.crossLimitKt, 9);
+  await t.over();
+  assert.deepEqual([shown().own, shown().crossLimitKt], [null, 9]);
+  assert.ok(overs()[0][29]);
+  const html = t.scope.ownHtml(t.looks.shown.get());
+  assert.match(html, />9\u00a0kt</);
+  t.looks.pick("own anycross");
+  assert.deepEqual(overs(), [null, null, null]);
+  assert.equal(shown().own.crossLimitKt, 0);
+  const none = t.scope.ownHtml(t.looks.shown.get());
+  assert.match(none, />no limit</);
+  assert.doesNotMatch(none, /anycross/);
+  // None of an older SkyDemonConnect, which would refuse it.
+  const old = looking();
+  await old.look();
+  old.looks.pick("own takeoff 10");
+  await old.over();
+  assert.ok(!("crossLimitKt" in old.asked[1]));
+  assert.doesNotMatch(old.scope.ownHtml(old.looks.shown.get()), /own cross/);
+});
+
+test("fields: where the sim's wind counts for a METAR without a direction, the crosswind is that one's", async () => {
+  const limit = { ...ANSWER, crossLimitKt: 9 };
+  const over = async (wind) => {
+    const metars = { EDKB: metar("EDKB", "EDKB 151450Z " + wind) };
+    const t = looking({ answer: limit, metars });
+    await t.look();
+    await t.at(10000);
+    return plain(t.looks.shown.get()).rows[0].over;
+  };
+  assert.match((await over("VRB05KT"))[29], /^crosswind 10 kt left, over your/);
+  assert.match((await over("24010G16KT"))[29], /12 in gusts/);
+});
+
+test("fields: too much crosswind is amber below the runway taken, and in the picks of the others", () => {
+  const { fieldsHtml, plannedAlert } = looking().scope;
+  const row = (over) => ({
+    name: "EDFE",
+    op: "landing",
+    state: "dry",
+    why: "",
+    lessM: 0,
+    note: "",
+    over,
+    sums: sums(end("26"), end("08")),
+  });
+  const says = (over, open = null) => {
+    const html = fieldsHtml({ rows: [null, row(over)] }, [1], open, null);
+    return Array.from(
+      html.matchAll(/sdc-alert sdc-warn">.*?<\/span>(.*?)<\/div>/g),
+      ([, text]) => plain(text).replace(/\u00a0/g, " "),
+    );
+  };
+  const over = "crosswind 10 kt left, over your 9";
+  assert.deepEqual(says(undefined), []);
+  assert.deepEqual(says({ 26: over }), ["Crosswind 10 kt left, over your 9"]);
+  assert.deepEqual(says({ "08": over }, 1), []);
+  const picks = fieldsHtml({ rows: [null, row({ "08": over })] }, [1], 1, null);
+  assert.deepEqual(
+    Array.from(
+      picks.matchAll(/sdc-name">(\d\d)<\/span> <span class="sdc-warn">/g),
+      ([, name]) => name,
+    ),
+    ["08"],
+  );
+  // On the page Plan's status line, too.
+  const d = { route: { id: "r1", points: [], loads: [] }, legs: { legs: [] } };
+  d.left = [null];
+  const alert = plannedAlert(
+    d,
+    { route: "r1", rows: [null, row({ 26: over }), null] },
+    null,
+  );
+  assert.deepEqual(
+    [alert.mark, alert.text, alert.part],
+    ["warn", "EDFE runway 26: " + over, "fieldsCard"],
+  );
+});
+
 test("fields: where nobody has a figure yet there is none to see", () => {
   const { ownHtml } = looking().scope;
   const known = (takeoffM, landingM) => ({

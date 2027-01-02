@@ -374,3 +374,75 @@ test("view: little fuel on the status line of every page, whose tap leads to the
   sender.live.set(flying("", { gs: 90, fob: 20, flow: 0 }));
   assert.ok(!shown());
 });
+
+test("view: too much crosswind is on the status line before the takeoff with an engine running, but not over what there is still to do, and in the air whatever the weather warns of, after the fuel", () => {
+  const { scope, sender, r } = viewed();
+  const line = () =>
+    r.statusBar.instance.innerHTML
+      .replace(/<[^>]*>/g, "")
+      .replace(/\u00a0/g, " ");
+  const CROSS = "crosswind 14 kt left, over your 12";
+  const row = (name) => ({
+    name,
+    op: name === "AD01" ? "takeoff" : "landing",
+    state: "dry",
+    why: "",
+    lessM: 0,
+    note: "",
+    nearby: false,
+    loaded: false,
+    against: "",
+    over: { 26: CROSS },
+    sums: { by: "", assumed: [], ends: [{ name: "26", wind: null }] },
+  });
+  const fields = (next) =>
+    sender.fields.set({
+      route: ROUTE.id,
+      rows: [row("AD01"), row("AD02"), null],
+      now: [],
+      next,
+      known: { text: "", own: { takeoffM: 0, landingM: 0 } },
+      own: null,
+      named: false,
+      said: "",
+    });
+  sender.route = Object.assign({}, ROUTE, { performance: PERFORMANCE });
+  sender.details.set(detailsOf(scope, {}));
+  const STATUS = "Handed to the avionics at 01:00Z";
+  sender.status.set(STATUS);
+  sender.sent.set(true);
+  const more = { gs: 0, fob: 20, flow: 20 };
+  sender.live.set(flying("", more));
+  sender.page.set(pageState({ phase: "flight" }));
+  fields(0);
+  assert.equal(line(), "AD01 runway 26: " + CROSS);
+  for (const todo of [
+    { send: true },
+    { asked: true },
+    { loading: true },
+    { asks: "Load it?" },
+  ]) {
+    sender.page.set(pageState(Object.assign({ phase: "flight" }, todo)));
+    assert.doesNotMatch(line(), /crosswind/, JSON.stringify(todo));
+  }
+  // In the air of the landing, and the METAR's before it.
+  sender.page.set(pageState({ phase: "flight", airborne: true }));
+  assert.doesNotMatch(line(), /crosswind/);
+  fields(1);
+  assert.equal(line(), "AD02 runway 26: " + CROSS);
+  const text = "AD02: ceiling 800 ft";
+  const metar = {
+    ident: "AD02",
+    name: "",
+    text: "AD02 151450Z 24010KT 9999 BKN008",
+    m: 0,
+    of: "",
+    at: 1,
+    warns: [{ text, more: "Ceiling 800 ft: below 1,500 ft for VFR." }],
+  };
+  sender.live.set(flying("", Object.assign({ metar }, more)));
+  assert.equal(line(), text);
+  assert.match(r.metarCard.instance.innerHTML, /sdc-warn">.*below 1,500/);
+  sender.live.set(flying("sdc-low", Object.assign({ metar }, more)));
+  assert.match(line(), /usable/);
+});

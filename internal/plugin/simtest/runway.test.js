@@ -55,6 +55,13 @@ test("the runway the wind favours shows below the destination's own METAR on the
       efb.log.never("runway for the wind");
       await pilot.flyTo(along(EDAA, 90, 8.5));
       const there = "METAR Bb airfield (EDBB)" + favours;
+      // And there how far the altimeter is off its QNH, until it is set.
+      assert.equal(
+        page.said("metarCard"),
+        there + " | Altimeter 1013 · EDBB 1016: reads 80 ft low",
+      );
+      pilot.set({ "KOHLSMAN SETTING MB:1": 1016 });
+      await pilot.world.run(2);
       assert.equal(page.said("metarCard"), there);
 
       // Gone with a variable one.

@@ -1441,7 +1441,11 @@
       if (live || page.flown) {
         return this.landedShown()
           ? null
-          : fuelAlert(this.logShown(), live) || heavy;
+          : fuelAlert(this.logShown(), live) ||
+              heavy ||
+              (page.airborne || !this.asksNow()
+                ? weatherAlert(s.fields.get(), live, page.airborne)
+                : null);
       }
       if (heavy) {
         return heavy;
@@ -1456,6 +1460,17 @@
           (alert.mark === "bad" && s.counts(d.route)))
         ? alert
         : null;
+    }
+
+    /**
+     * Whether the status line has the pilot do something, or wait for it, which
+     * comes before the crosswind: the set-up's steps, a route to send or to
+     * load, or the avionics' question.
+     */
+    asksNow() {
+      const s = this.sender;
+      const { send, asked, loading, asks } = s.page.get();
+      return !!(s.steps.get() || send || asked || loading || asks);
     }
 
     /** Shows the status line anew where what is wrong changed: see alertNow. */

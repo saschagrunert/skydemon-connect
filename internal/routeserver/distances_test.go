@@ -21,18 +21,24 @@ import (
 // ownKeeper is an OwnDistances of one aircraft, that records what it got,
 // answering err.
 type ownKeeper struct {
-	own distances.Own
-	got []distances.OwnOf
+	own routeserver.OwnFigures
+	got []routeserver.OwnFigures
 	err error
 }
 
-func (k *ownKeeper) Of(string, string) distances.Own { return k.own }
+func (k *ownKeeper) Of(string, string) routeserver.OwnFigures { return k.own }
 
-func (k *ownKeeper) Keep(own distances.OwnOf) error {
+func (k *ownKeeper) Keep(
+	name, registration string, change func(own *routeserver.OwnFigures),
+) error {
+	own := k.own
+	own.Name, own.Registration = name, registration
+	change(&own)
+
 	k.got = append(k.got, own)
 
 	if k.err == nil {
-		k.own = distances.Own{TakeoffM: own.TakeoffM, LandingM: own.LandingM}
+		k.own = own
 	}
 
 	return k.err
@@ -269,6 +275,43 @@ func TestDistancesOwn(t *testing.T) {
 	})
 }
 
+// The most crosswind the pilot wants is kept beside the distances, each of them
+// alone too, and told with each answer.
+func TestDistancesCrossLimit(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		kept := &ownKeeper{}
+		s, id, _ := distancesServer(t, kept)
+		from := `"from":` + fieldJSON("takeoff", 800)
+
+		for _, tc := range []struct {
+			ask               string
+			takeoffM, limitKt int
+		}{
+			{`"own":{"takeoffM":650,"landingM":0},"crossLimitKt":12,`, 650, 12},
+			{`"own":{"takeoffM":700,"landingM":0},`, 700, 12},
+			{`"crossLimitKt":15,`, 700, 15},
+			{``, 700, 15},
+			{`"own":null,"crossLimitKt":0,`, 700, 0},
+		} {
+			got := answerOf(t, postDistances(t, s, askJSON(id, tc.ask+from)))
+			if got.CrossLimitKt != tc.limitKt || got.Known.Own.TakeoffM != tc.takeoffM ||
+				kept.own.CrossLimitKt != tc.limitKt || kept.own.Name != "Diamond DA40D" {
+				t.Errorf(
+					"%s: %d kt, %+v, kept %+v",
+					tc.ask,
+					got.CrossLimitKt,
+					got.Known.Own,
+					kept.own,
+				)
+			}
+
+			time.Sleep(time.Second)
+		}
+	})
+}
+
 // Only the sim's pages with the header get an answer, for the route served,
 // and only for numbers an airfield has: any other body is refused, logged
 // once.
@@ -298,6 +341,8 @@ func TestDistancesRefused(t *testing.T) {
 		{"more after it", askJSON(id, `"from":`+good) + "{}", bad},
 		{"too long", askJSON(id, `"from":`+good) + strings.Repeat(" ", 32<<10), http.StatusBadRequest},
 		{"own too short", askJSON(id, `"own":{"takeoffM":20,"landingM":0}`), bad},
+		{"limit below none", askJSON(id, `"crossLimitKt":-1`), bad},
+		{"limit too high", askJSON(id, `"crossLimitKt":100`), bad},
 		{"neither", with(`"op":"takeoff"`, `"op":"taxi"`), bad},
 		{"state", with(`"dry"`, `"mud"`), bad},
 		{"mass", with(`"kg":1100`, `"kg":-1`), bad},

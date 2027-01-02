@@ -30,8 +30,8 @@
   // this long passed, no longer.
   const TOLD_MS = 6000;
   // A tap that steps a figure up or down, of the EFB app's FIELD_TAP: which
-  // one, and by how many metres, STEP_MAX at most in one tap.
-  const STEP = /^(\d less|own takeoff|own landing) (-?\d+)$/;
+  // one, and by how many metres or knots, STEP_MAX at most in one tap.
+  const STEP = /^(\d less|own takeoff|own landing|own cross) (-?\d+)$/;
   const STEP_MAX = 1000;
   // How long the page says that a tap went wrong, unless another follows.
   const SAID_MS = 20000;

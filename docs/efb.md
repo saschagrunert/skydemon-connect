@@ -92,6 +92,18 @@ fuel left at EDFE, and the destination with 8.2 L left in red">
 
 Less fuel than the flight needs.
 
+Then, in amber, comes the weather: in flight an altimeter not at the QNH
+within 30 NM of where you land, the destination's METAR below what VFR needs,
+and, there and before the takeoff, more crosswind than
+[you want](#your-own-figures):
+
+<img src="images/efb/weather-936.png" width="420"
+alt="The page Flight on the way in: the status line says in amber that the
+altimeter reads 160 ft low, and below the runway stand its crosswind over your
+12 kt and a ceiling and a visibility too low for VFR">
+
+An altimeter still to set, low clouds and too much crosswind.
+
 ### Plan
 
 - **The route:** its name, distance and time in still air,
@@ -421,6 +433,12 @@ is the station's, as an ATIS tells it; the page's **Wind** is MSFS's at the
 aircraft, which can differ. Of an aircraft whose distances aren't known, it
 has below it which runway its wind favours: the ATIS or the tower may have
 another one in use.
+
+On a VFR flight it says in amber below it once the destination has a ceiling
+below 1,500 ft or a visibility below 5 km, and how the alternate is, e.g.
+`Ceiling 800 ft: below 1,500 ft for VFR. Alternate EDFZ: fine.` Within 30 NM it
+also says where your altimeter is 2 hPa or more off the QNH there, and how far
+off it reads: [the rules](rules.md#the-pilot-log).
 
 ### The FIS where you are
 
@@ -755,9 +773,16 @@ about. Tap a pick again to drop it; the next route or flight drops them all.
 Flown, a route keeps what it showed until you are at its start again, or move
 off for the next flight.
 
+### Your own figures
+
 **Your own figures**, tapped, take the place of the handbook's, for the
 aircraft of this name in SkyDemon. They are kept on this PC. **Use the
 handbook** takes them back.
+
+**Most crosswind** there is the most you want with this aircraft, with or
+without a handbook. Where the wind across a runway is more, gusts counted, the
+runway's card and the status line say so in amber. The planner has a limit of
+its own, which its browser keeps: set both.
 
 ## Create SkyDemon aircraft
 

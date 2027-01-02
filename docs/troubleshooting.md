@@ -605,6 +605,29 @@ shows too are under [balloons](#in-balloons-and-the-trays-boxes).
   another field. [Takeoff and landing distances](distances.md)
   [Why](rules.md#the-pilot-log)
 
+- `EDFE runway 26: crosswind 10 kt left, 21 in gusts, over your 15`,
+  `crosswind up to 20 kt, over your 15` of a wind that varies
+
+  More wind across than your **Most crosswind**: take another runway or
+  another field, or change the limit under
+  [Your own figures](efb.md#your-own-figures).
+  [Why](rules.md#the-pilot-log)
+
+- `Altimeter 1015 · EDFE 1021: reads 160 ft low`, or `high`
+
+  Set the altimeter to the second figure, or to the newer one of the ATIS. One
+  that reads high has you lower than it says.
+  [Why](rules.md#the-pilot-log)
+
+- `EDFE: ceiling 800 ft, visibility 3,000 m`, with
+  `Ceiling 800 ft, visibility 3,000 m: below 1,500 ft and 5 km for VFR.` and
+  `Alternate EDFZ: fine.`, `Alternate EDFZ: no METAR.` or
+  `Alternate EDFZ: not known.` below the METAR
+
+  The destination's METAR is below what VFR needs by now: think of the
+  alternate, or of turning back. `not known` is a METAR without clouds or
+  visibility. [Why](rules.md#the-pilot-log)
+
 - `MSFS: unlimited fuel is on`, below the fuel on board
 
   The tanks stay full, whatever you burn. Turn it off in MSFS's
@@ -847,11 +870,11 @@ shows too are under [balloons](#in-balloons-and-the-trays-boxes).
   No station near enough tells one. The drawing and what is left are of
   30 °C. [Why](distances.md#what-counts)
 
-- `Couldn't keep your own distances in %LOCALAPPDATA%\SkyDemonConnect.`
+- `Couldn't keep your own figures in %LOCALAPPDATA%\SkyDemonConnect.`
 
   See the log for why. The page tries again each minute.
 
-- `Own distances changed too often in the last hour: try again later.`
+- `Own figures changed too often in the last hour: try again later.`
 
   Do so: what you tapped stays on the page, and is kept then.
 

@@ -6,11 +6,12 @@
 
   // What a tap on them does, see FieldLooks.pick: "0 rwy 11", "0 is water"
   // and "0 less 50", of the field 0, 1 or 2, "own takeoff 10", 10 m more of
-  // the pilot's own figure, and "own book", the handbook's again. The page in
-  // a browser sums up the steps tapped while one is on its way, see its
-  // page.js: up to 1000 m.
+  // the pilot's own figure, "own book", the handbook's again, "own cross 1",
+  // 1 kt more of the crosswind the pilot wants at most, and "own anycross", no
+  // such limit. The page in a browser sums up the steps tapped while one is on
+  // its way, see its page.js: up to 1000 m or kt.
   const FIELD_TAP =
-    /^(?:([012]) (rwy [0-9A-Z]{1,8}|is (?:dry|wet|water|wetsnow|drysnow)|less -?(?:50|[1-9][05]0|1000))|own (book|(?:takeoff|landing) -?(?:[1-9]\d?0|1000)))$/;
+    /^(?:([012]) (rwy [0-9A-Z]{1,8}|is (?:dry|wet|water|wetsnow|drysnow)|less -?(?:50|[1-9][05]0|1000))|own (book|anycross|cross -?(?:[1-9]\d{0,2}|1000)|(?:takeoff|landing) -?(?:[1-9]\d?0|1000)))$/;
   const LESS_STEP_M = 50;
   // As many runways as SkyDemonConnect takes of a field, see
   // routeserver.parseDistances.
@@ -20,6 +21,10 @@
   const OWN_MIN_M = 50;
   const OWN_MAX_M = 5000;
   const OWN_START_M = 500;
+  // The same of the most crosswind the pilot wants, in knots.
+  const CROSS_MIN_KT = 1;
+  const CROSS_MAX_KT = 99;
+  const CROSS_START_KT = 10;
 
   // The METAR phenomena that wet a runway, or cover it with snow or hail, by
   // the SDK's MetarPhenomenonType: drizzle, rain and showers; snow grains
@@ -61,8 +66,9 @@
   /**
    * The METAR for a field, own whether it is its own, else of the station
    * ident, by the name of its airport, m metres away, 0 where that isn't
-   * known, and its text.
-   * @typedef {{ ident: string, name: string, text: string, own: boolean, m: number, wind: Wind | null, tempC: number | null, qnh: number | null, fallen: Fallen | null }} FieldMetar
+   * known, and its text; blows, its wind with its gusts, and inHg, its QNH in
+   * inHg, "" for none.
+   * @typedef {{ ident: string, name: string, text: string, own: boolean, m: number, wind: Wind | null, blows: Blows | null, tempC: number | null, qnh: number | null, inHg: string, fallen: Fallen | null }} FieldMetar
    */
 
   /**
@@ -78,8 +84,9 @@
    * answer, and speed the handbook's, see speedAt. Its state is "" for ice.
    * loaded: the runway planned is that of the approach loaded in the avionics,
    * and against says that it is against the wind, "" where not, see
-   * againstWind.
-   * @typedef {{ name: string, op: string, state: string, why: string, lessM: number, note: string, nearby: boolean, loaded: boolean, against: string, sums: DistancesSums, speed: FieldSpeed | null }} FieldRow
+   * againstWind. over has what the page says of each runway with more crosswind
+   * than the pilot wants, by its name, see overCross.
+   * @typedef {{ name: string, op: string, state: string, why: string, lessM: number, note: string, nearby: boolean, loaded: boolean, against: string, over?: Record<string, string>, sums: DistancesSums, speed: FieldSpeed | null }} FieldRow
    */
 
   /**
@@ -89,13 +96,22 @@
    */
 
   /**
+   * The pilot's own figures of the aircraft: its distances, and crossLimitKt,
+   * the most crosswind the pilot wants with it, in knots, 0 for no limit, none
+   * of an older SkyDemonConnect, which keeps none.
+   * @typedef {DistancesOwn & { crossLimitKt?: number }} OwnFigures
+   */
+
+  /**
    * What the page shows of the takeoff and the landing: route, its ID;
    * rows, the fields of FIELD_PLACES, null for one the route hasn't; now,
-   * which of them count at this moment, for the Flight page; known, what
-   * the aircraft's figures are; own, the pilot's own as tapped, until they
-   * are kept, null then; named, whether the aircraft has a name to keep
-   * them by; and said, why they aren't kept, "" else.
-   * @typedef {{ route: string, rows: (FieldRow | null)[], now: number[], known: DistancesKnown, own: DistancesOwn | null, named: boolean, said: string }} FieldsShown
+   * which of them count at this moment, for the Flight page, and next, the
+   * first of them, also of an aircraft without figures, null for none; known,
+   * what the aircraft's figures are; crossLimitKt as OwnFigures has it, as kept;
+   * own, the pilot's own as tapped, until they are kept, null then; named,
+   * whether the aircraft has a name to keep them by; and said, why they aren't
+   * kept, "" else.
+   * @typedef {{ route: string, rows: (FieldRow | null)[], now: number[], next: number | null, known: DistancesKnown, crossLimitKt?: number, own: OwnFigures | null, named: boolean, said: string }} FieldsShown
    */
 
   /**
@@ -248,12 +264,14 @@
    * @returns {FieldMetar}
    */
   function stationMetar(metar) {
-    const body = metarBody(metar.text, metar.ident).split(
-      / (?:TEMPO|BECMG|NOSIG|RMK)\b/,
-    )[0];
+    const [body] = metarBody(metar.text, metar.ident).split(TREND);
     const temp = / (M?)(\d{2})\/(?:M?\d{2})?(?: |$)/.exec(body);
     const q = / Q(\d{4})(?: |$)/.exec(body);
     const a = / A(\d{4})(?: |$)/.exec(body);
+    const altimeter = {
+      altimeterQ: q ? Number(q[1]) : 0,
+      altimeterA: a ? Number(a[1]) / 100 : 0,
+    };
     return {
       ident: metar.ident,
       name: metar.name,
@@ -261,17 +279,10 @@
       own: false,
       m: metar.m,
       wind: metarWind(metar),
+      blows: metarBlows(metar),
       tempC: temp ? (temp[1] ? -1 : 1) * Number(temp[2]) : null,
-      qnh:
-        Number(
-          metarQnh(
-            {
-              altimeterQ: q ? Number(q[1]) : 0,
-              altimeterA: a ? Number(a[1]) / 100 : 0,
-            },
-            false,
-          ),
-        ) || null,
+      qnh: Number(metarQnh(altimeter, false)) || null,
+      inHg: metarQnh(altimeter, true),
       fallen: null,
     };
   }
@@ -358,7 +369,7 @@
    * its answer's status, 0 without one, its sums, null without, and what it
    * said. Never fails.
    * @param {string} id
-   * @param {DistancesOwn | null} own
+   * @param {OwnFigures | null} own
    * @param {(DistancesField | null)[]} fields
    * @returns {Promise<{ status: number, answer: DistancesAnswer | null, said: string }>}
    */
@@ -366,11 +377,15 @@
     /** @type {DistancesAsk} */
     const ask = {
       route: id,
-      own,
+      own: own && { takeoffM: own.takeoffM, landingM: own.landingM },
       from: fields[0],
       to: fields[1],
       alternate: fields[2],
     };
+    // Not to an older SkyDemonConnect, which refuses what it doesn't know.
+    if (own && own.crossLimitKt !== undefined) {
+      ask.crossLimitKt = own.crossLimitKt;
+    }
     try {
       const got = await postProven(
         DISTANCES_URL,
@@ -475,7 +490,7 @@
       this.unknown = false;
       // own are the pilot's own figures to keep, null for none, not before
       // ownAt, and ownSaid why the last weren't.
-      /** @type {DistancesOwn | null} */
+      /** @type {OwnFigures | null} */
       this.own = null;
       /** @type {number} */
       this.ownAt = 0;
@@ -495,7 +510,7 @@
       // What is asked of each field, but for what the pilot picked, and
       // that: see FieldPick. approaches are the runways of the approach last
       // loaded for each, "" for none yet, see plannedAt.
-      /** @type {({ field: DistancesField, why: string, note: string, nearby: boolean, loaded: boolean } | null)[]} */
+      /** @type {({ field: DistancesField, why: string, note: string, nearby: boolean, loaded: boolean, blows: Blows | null } | null)[]} */
       this.base = [null, null, null];
       // winds are the winds at the aircraft near each, see windNear.
       /** @type {(Wind | null)[]} */
@@ -682,20 +697,19 @@
         return;
       }
       const tempC = stepped(metar.temp, -100, 100, 1);
+      const text = String(metar.metarString || "");
+      const said = { ident: station, name: "", text, m: 0 };
       p.metar = {
         ident: station,
         name: own ? simText(p.fac.name) : at ? at.name : "",
-        text: String(metar.metarString || ""),
+        text,
         own,
         m,
-        wind: metarWind({
-          ident: station,
-          name: "",
-          text: metar.metarString,
-          m: 0,
-        }),
+        wind: metarWind(said),
+        blows: metarBlows(said),
         tempC,
         qnh: Number(metarQnh(metar, false)) || null,
+        inHg: metarQnh(metar, true),
         fallen: own ? fallenOf(metar.phenomena, tempC) : null,
       };
       p.seenAt = Date.now();
@@ -969,6 +983,8 @@
         note: metar && !metar.own ? stationNote(of, metar) : "",
         nearby: !metar && !there && wind !== null,
         loaded: false,
+        // As long as the wind is the METAR's, or none is known.
+        blows: metar && (metar.wind || !wind) ? metar.blows : null,
       };
     }
 
@@ -1018,7 +1034,7 @@
      * none, and takes the answer, see ask. Never fails.
      * @param {(DistancesField | null)[]} fields
      * @param {string} key
-     * @param {DistancesOwn | null} own
+     * @param {OwnFigures | null} own
      */
     async send(fields, key, own) {
       const n = ++this.asks;
@@ -1265,6 +1281,8 @@
       /** @type {FieldsShown | null} */
       let shown = null;
       if (told && d && !this.unknown) {
+        const { crossLimitKt } = told.answer;
+        const limitKt = (this.own || { crossLimitKt }).crossLimitKt || 0;
         const rows = FIELD_PLACES.map((name, i) => {
           const row = told.rows[i];
           const sums = told.answer[name];
@@ -1274,20 +1292,24 @@
           const loaded =
             !!b && b.loaded && !!end && end.name === b.field.planned;
           const speed = speedAt(told.answer, name);
+          const over = this.overAt(i, sums, limitKt);
           return row && sums
-            ? Object.assign({ sums, loaded, speed }, row)
+            ? Object.assign({ sums, loaded, speed }, over && { over }, row)
             : null;
         });
+        const now = this.now();
         const { name, registration } = d.route.aircraft || {};
         shown = {
           route: this.id,
           rows,
           // For an aircraft without figures only the Plan page says so.
-          now: this.now().filter((i) => {
+          now: now.filter((i) => {
             const row = rows[i];
             return row && row.sums.by !== "";
           }),
+          next: now.length > 0 ? now[0] : null,
           known: told.answer.known,
+          crossLimitKt,
           own: this.own,
           named: !!(name || registration),
           said: this.ownSaid,
@@ -1296,6 +1318,32 @@
       if (JSON.stringify(shown) !== JSON.stringify(this.shown.get())) {
         this.shown.set(shown);
       }
+    }
+
+    /**
+     * What the page says of the runways of sums, of the field at, with more
+     * crosswind than limitKt, see FieldRow: null for none, or without a limit.
+     * @param {number} at
+     * @param {DistancesSums | null} sums
+     * @param {number} limitKt
+     */
+    overAt(at, sums, limitKt) {
+      const b = this.base[at];
+      /** @type {Record<string, string>} */
+      const over = {};
+      for (const end of (limitKt > 0 && sums && sums.ends) || []) {
+        const is = b && b.field.ends.find((e) => e.name === end.name);
+        const text = overCross(
+          end,
+          is ? is.course : null,
+          b && b.blows,
+          limitKt,
+        );
+        if (text) {
+          over[end.name] = text;
+        }
+      }
+      return Object.keys(over).length > 0 ? over : null;
     }
 
     /**
@@ -1389,18 +1437,25 @@
     }
 
     /**
-     * Changes the pilot's own figures by what, "book" or e.g. "takeoff 10",
-     * kept OWN_AFTER_MS after the last tap: the one tapped alone, from the
-     * handbook's on where there is one.
+     * Changes the pilot's own figures by what, "book", "anycross" or e.g.
+     * "takeoff 10", kept OWN_AFTER_MS after the last tap: the one tapped alone,
+     * from the handbook's on where there is one.
      * @param {string} what
      */
     pickOwn(what) {
-      const { known } = /** @type {FieldsShown} */ (this.shown.get());
+      const shown = /** @type {FieldsShown} */ (this.shown.get());
+      const { known } = shown;
       const [op, by] = what.split(" ");
+      const own = ownNow(shown);
       if (op === "book") {
-        this.own = { takeoffM: 0, landingM: 0 };
+        this.own = Object.assign(own, { takeoffM: 0, landingM: 0 });
+      } else if (op === "anycross") {
+        this.own = Object.assign(own, { crossLimitKt: 0 });
+      } else if (op === "cross") {
+        const kt = (own.crossLimitKt || CROSS_START_KT) + Number(by);
+        own.crossLimitKt = Math.max(CROSS_MIN_KT, Math.min(kt, CROSS_MAX_KT));
+        this.own = own;
       } else {
-        const own = Object.assign({}, this.own || known.own);
         const of = op === "takeoff" ? "takeoffM" : "landingM";
         own[of] = Math.max(
           OWN_MIN_M,
@@ -1446,6 +1501,19 @@
   function windsApart(/** @type {Wind} */ a, /** @type {Wind} */ b) {
     const turn = (degreesApart(a.dir, b.dir) * Math.PI) / 180;
     return Math.hypot(a.kt - b.kt * Math.cos(turn), b.kt * Math.sin(turn));
+  }
+
+  /**
+   * The pilot's own figures as f shows them: as tapped, else as kept.
+   * @param {FieldsShown} f
+   * @returns {OwnFigures}
+   */
+  function ownNow({ own, known, crossLimitKt }) {
+    return Object.assign(
+      {},
+      own || known.own,
+      !own && crossLimitKt !== undefined && { crossLimitKt },
+    );
   }
 
   /**
@@ -1837,7 +1905,11 @@
               '<span class="sdc-name">' +
                 escapeHtml(e.name) +
                 "</span> " +
-                keepTogether(escapeHtml(windWords(e))) +
+                (row.over && row.over[e.name]
+                  ? '<span class="sdc-warn">' +
+                    keepTogether(escapeHtml(windWords(e))) +
+                    "</span>"
+                  : keepTogether(escapeHtml(windWords(e)))) +
                 hintHtml(
                   metresText(
                     e.lengthM - (row.op === "takeoff" ? 0 : e.thresholdM),
@@ -1954,6 +2026,12 @@
               '<div class="sdc-sum sdc-both">' + wind + speed + "</div>"
             : needsHtml(end, row.lessM, room) + speed) +
           (row.against ? alertHtml("sdc-warn", escapeHtml(row.against)) : "") +
+          (row.over && row.over[end.name]
+            ? alertHtml(
+                "sdc-warn",
+                keepTogether(escapeHtml(capital(row.over[end.name]))),
+              )
+            : "") +
           hintHtml(assumed && sumsHtml(sentence(assumed)))) +
       "</div>" +
       metar +
@@ -1978,7 +2056,8 @@
       keepTogether(escapeHtml(kind + of)) +
       "</span> " +
       metarTextHtml(metar) +
-      "</div>"
+      "</div>" +
+      metarWarnsHtml(metar)
     );
   }
 
@@ -2028,9 +2107,9 @@
   }
 
   /**
-   * What the line of the pilot's own distances opens, as HTML: each with
-   * its steps, and the handbook's again; "" for an aircraft without a name,
-   * which they are kept by.
+   * What the line of the pilot's own figures opens, as HTML: each distance
+   * with its steps, and the handbook's again, then the most crosswind the pilot
+   * wants; "" for an aircraft without a name, which they are kept by.
    * @param {FieldsShown} f
    */
   function ownHtml(f) {
@@ -2038,7 +2117,8 @@
       return "";
     }
     const { known } = f;
-    const own = f.own || known.own;
+    const own = ownNow(f);
+    const limitKt = own.crossLimitKt;
     const figure = (label, op, of) =>
       pickHtml(
         label,
@@ -2072,6 +2152,32 @@
           ) +
           "</div>"
         : "") +
+      (limitKt === undefined
+        ? ""
+        : pickHtml(
+            "Most crosswind, gusts too",
+            [-5, -1]
+              .map((by) => crossButton(by))
+              .concat(
+                '<div class="sdc-here' +
+                  (limitKt ? "" : " sdc-dim") +
+                  '">' +
+                  (limitKt ? limitKt + NBSP + "kt" : "no limit") +
+                  "</div>",
+                crossButton(1),
+                crossButton(5),
+                limitKt ? fieldButton("own anycross", "No limit") : "",
+              )
+              .join(""),
+          )) +
       (f.said ? alertHtml("sdc-warn", escapeHtml(sentence(f.said))) : "")
+    );
+  }
+
+  /** The button for by more, or less, of the most crosswind the pilot wants. */
+  function crossButton(/** @type {number} */ by) {
+    return fieldButton(
+      "own cross " + by,
+      (by < 0 ? "\u2212" : "+") + NBSP + Math.abs(by),
     );
   }

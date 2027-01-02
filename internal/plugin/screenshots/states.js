@@ -424,6 +424,7 @@
             { flaps: false, setting: "", fromKt: 50, toKt: 58 },
           ],
           finals: { to: FINAL, alternate: FINAL },
+          crossLimitKt: 12,
         },
         answer,
       ),
@@ -1609,6 +1610,37 @@
         withOwnMetar(app, "EDFE 151450Z 24010KT 9999 SCT045 14/05 Q1018", {
           alternate: sums("picked", [RWY_25L, RWY_25R, ...OTHERS]),
         });
+      },
+    },
+    // The same in worse weather: too much crosswind, low clouds, and the
+    // altimeter not yet at the QNH there.
+    weather: {
+      widths: TABLET,
+      simVars: AIRCRAFT,
+      async setup(app) {
+        await flying(app);
+        const { sender, get, values } = app;
+        withOwnMetar(app, "EDFE 151450Z 18014KT 3000 BR BKN008 14/13 Q1021", {
+          to: sums("wind", [
+            needed(
+              without("26", "asphalt, wet, 0.2 % down", 1400, 1, -14, ""),
+              [760, 310, 1090],
+              [],
+            ),
+            without("08", "asphalt, wet, 0.2 % up", 1400, -1, 14, TAILWIND),
+          ]),
+        });
+        const live = Object.assign({}, sender.live.get());
+        // For this alone: the set-up would tell of it, too.
+        const set = values["KOHLSMAN SETTING MB:1"];
+        values["KOHLSMAN SETTING MB:1"] = 1015;
+        live.metar.warns = get("metarWarnings")(
+          sender.fieldLooks,
+          sender.details.get(),
+          live.metar,
+        );
+        values["KOHLSMAN SETTING MB:1"] = set;
+        sender.live.set(live);
       },
     },
     // The same flight above the altitude planned: it descends earlier.

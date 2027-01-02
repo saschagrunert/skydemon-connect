@@ -29,11 +29,13 @@ const DistancesPath = "/distances"
 // for.
 type DistancesAsk struct {
 	Route string `json:"route"`
-	// Own are the pilot's own figures to keep first, nil to change nothing.
-	Own       *distances.Own   `json:"own"`
-	From      *distances.Field `json:"from"`
-	To        *distances.Field `json:"to"`
-	Alternate *distances.Field `json:"alternate"`
+	// Own are the pilot's own distances to keep first, and CrossLimitKt their
+	// OwnFigures.CrossLimitKt, each nil to change nothing.
+	Own          *distances.Own   `json:"own"`
+	CrossLimitKt *int             `json:"crossLimitKt,omitempty"`
+	From         *distances.Field `json:"from"`
+	To           *distances.Field `json:"to"`
+	Alternate    *distances.Field `json:"alternate"`
 }
 
 // DistancesAnswer answers a DistancesAsk, each field asked for by its own.
@@ -46,6 +48,8 @@ type DistancesAnswer struct {
 	// without From.
 	Rotates []distances.Rotate `json:"rotates"`
 	Finals  DistancesFinals    `json:"finals"`
+	// CrossLimitKt is OwnFigures.CrossLimitKt of the aircraft.
+	CrossLimitKt int `json:"crossLimitKt"`
 }
 
 // DistancesFinals are the handbook's speeds on final with the mass of To and
@@ -55,13 +59,36 @@ type DistancesFinals struct {
 	Alternate *distances.Final `json:"alternate"`
 }
 
+// OwnFigures are the pilot's own figures of an aircraft, 0 for none: its
+// distances, and the most crosswind the pilot wants with it, in whole kt.
+type OwnFigures struct {
+	distances.OwnOf
+
+	CrossLimitKt int `json:"crossLimitKt"`
+}
+
+// Distances are those of o.
+func (o *OwnFigures) Distances() distances.Own {
+	return distances.Own{TakeoffM: o.TakeoffM, LandingM: o.LandingM}
+}
+
+// IsValid reports whether o has only figures an aircraft may have.
+func (o *OwnFigures) IsValid() bool {
+	return o.Distances().Valid() && o.CrossLimitKt >= 0 && o.CrossLimitKt <= mostLimitKt
+}
+
+// IsNone reports whether o has no figure.
+func (o *OwnFigures) IsNone() bool {
+	return o.Distances() == distances.Own{} && o.CrossLimitKt == 0
+}
+
 // OwnDistances keeps the pilot's own figures by aircraft, as SkyDemon names
 // it: Of are its, none where nothing is kept or can't be read, and Keep keeps
-// them instead of those before, or lets go of them, both 0. Its error goes to
-// the plugins of any package, so it names no folder by a full path.
+// what change makes of them, or lets go of them, with none left. Its error goes
+// to the plugins of any package, so it names no folder by a full path.
 type OwnDistances interface {
-	Of(name, registration string) distances.Own
-	Keep(own distances.OwnOf) error
+	Of(name, registration string) OwnFigures
+	Keep(name, registration string, change func(own *OwnFigures)) error
 }
 
 const (
@@ -69,6 +96,8 @@ const (
 	// maxEnds the ends of a field's runways: far more than an airport has.
 	maxDistancesAsk = 32 << 10
 	maxEnds         = 80
+	// mostLimitKt is the most of OwnFigures.CrossLimitKt, as the planner's.
+	mostLimitKt = 99
 	// ownEvery is how often own figures are kept at most, and ownPerHour how
 	// often in an hour: any MSFS package can send them, which writes a file.
 	// The EFB app sends them once the pilot stopped tapping.
@@ -80,9 +109,9 @@ const (
 var (
 	// ErrTooManyOwn: ownPerHour own figures were kept in the last hour; within
 	// ownEvery of the last, pace.ErrTooSoon is.
-	ErrTooManyOwn = errors.New("own distances changed too often in the last hour: try again later")
+	ErrTooManyOwn = errors.New("own figures changed too often in the last hour: try again later")
 	errDistances  = errors.New("no request for distances")
-	errNoAircraft = errors.New("the route names no aircraft to keep own distances for")
+	errNoAircraft = errors.New("the route names no aircraft to keep own figures for")
 )
 
 // runwayName is a runway's number, with its side.
@@ -128,13 +157,8 @@ func (s *Server) sums(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if ask.Own != nil {
-		status, err := s.keepOwn(distances.OwnOf{
-			Name:         served.plan.Aircraft.Name,
-			Registration: served.plan.Aircraft.Registration,
-			TakeoffM:     ask.Own.TakeoffM,
-			LandingM:     ask.Own.LandingM,
-		})
+	if ask.Own != nil || ask.CrossLimitKt != nil {
+		status, err := s.keepOwn(served.plan.Aircraft.Name, served.plan.Aircraft.Registration, ask)
 		if err != nil {
 			http.Error(w, err.Error(), status)
 
@@ -145,9 +169,10 @@ func (s *Server) sums(w http.ResponseWriter, r *http.Request) {
 	s.sendJSON(w, http.StatusOK, s.answerDistances(served, ask), "distances: send")
 }
 
-// keepOwn keeps own, or says why not, with the answer's status.
-func (s *Server) keepOwn(own distances.OwnOf) (int, error) {
-	if own.Name == "" && own.Registration == "" {
+// keepOwn keeps the pilot's own figures that ask has for the aircraft of the
+// name and registration, or says why not, with the answer's status.
+func (s *Server) keepOwn(name, registration string, ask *DistancesAsk) (int, error) {
+	if name == "" && registration == "" {
 		return http.StatusUnprocessableEntity, errNoAircraft
 	}
 
@@ -156,7 +181,15 @@ func (s *Server) keepOwn(own distances.OwnOf) (int, error) {
 		return http.StatusTooManyRequests, err
 	}
 
-	err = s.cfg.Distances.Keep(own)
+	err = s.cfg.Distances.Keep(name, registration, func(own *OwnFigures) {
+		if ask.Own != nil {
+			own.TakeoffM, own.LandingM = ask.Own.TakeoffM, ask.Own.LandingM
+		}
+
+		if ask.CrossLimitKt != nil {
+			own.CrossLimitKt = *ask.CrossLimitKt
+		}
+	})
 	if err != nil {
 		return http.StatusServiceUnavailable, err
 	}
@@ -175,8 +208,11 @@ func (s *Server) answerDistances(served *loaded, ask *DistancesAsk) *DistancesAn
 		counted.MaxKg, counted.FuelKgPerL = p.MaxKg, p.FuelKgPerL
 	}
 
-	figures := distances.For(counted, s.cfg.Distances.Of(plane.Name, plane.Registration))
-	answer := &DistancesAnswer{Known: figures.Known(), Rotates: []distances.Rotate{}}
+	own := s.cfg.Distances.Of(plane.Name, plane.Registration)
+	figures := distances.For(counted, own.Distances())
+	answer := &DistancesAnswer{
+		Known: figures.Known(), Rotates: []distances.Rotate{}, CrossLimitKt: own.CrossLimitKt,
+	}
 
 	if ask.From != nil {
 		answer.Rotates = figures.Rotates(ask.From.Kg)
@@ -307,9 +343,8 @@ func parseDistances(body []byte) (*DistancesAsk, error) {
 		return nil, fmt.Errorf("%w: more follows it", errDistances)
 	}
 
-	if ask.Own != nil && !ask.Own.Valid() {
-		return nil, fmt.Errorf("%w: own distances of %d m and %d m", errDistances,
-			ask.Own.TakeoffM, ask.Own.LandingM)
+	if what := wrongOwn(&ask); what != "" {
+		return nil, fmt.Errorf("%w: %s", errDistances, what)
 	}
 
 	for _, field := range []*distances.Field{ask.From, ask.To, ask.Alternate} {
@@ -323,6 +358,19 @@ func parseDistances(body []byte) (*DistancesAsk, error) {
 	}
 
 	return &ask, nil
+}
+
+// wrongOwn is what of ask's own figures isn't an aircraft's, "" for nothing.
+func wrongOwn(ask *DistancesAsk) string {
+	if own := ask.Own; own != nil && !own.Valid() {
+		return fmt.Sprintf("own distances of %d m and %d m", own.TakeoffM, own.LandingM)
+	}
+
+	if kt := ask.CrossLimitKt; kt != nil && (*kt < 0 || *kt > mostLimitKt) {
+		return fmt.Sprintf("a limit of %d kt", *kt)
+	}
+
+	return ""
 }
 
 // wrongOf is what of field isn't an airfield's, "" for nothing.
