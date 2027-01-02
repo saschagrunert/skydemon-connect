@@ -22,17 +22,18 @@ import { clamp, linesThrough } from "./geometry.js";
 import { alongOf, perNM } from "./shape.js";
 import { svg, text, through, widthOf } from "./svg.js";
 
-/** What nobody has to ask for: only the large profile has room for it. */
+/** What nobody has to ask for unless it is known to be active: else only the
+ * large profile has room for it. */
 const QUIET = new Set(["Q", "TRA"]);
 
 /**
  * Whether an airspace has a dashed outline: where it is but now and then, or
- * only about there.
+ * not as the flight is there, or only about there.
  *
  * @param {DrawnSpace} space
  */
-export const isDashed = ({ kind, isAbout = false }) =>
-  QUIET.has(kind) || isAbout;
+export const isDashed = ({ kind, asks, isAbout = false, isOff = false }) =>
+  (QUIET.has(kind) && !asks) || isAbout || isOff;
 
 /** What a flight by VFR can't be in, whoever it asks. */
 const CLOSED = new Set(["P", "A"]);
@@ -130,7 +131,7 @@ function outlinesOf(frame, pick, shape, { spaces }) {
   return spaces
     .filter(
       ({ kind, isQuiet = false, asks }) =>
-        !QUIET.has(kind) && !isQuiet && (asks || !isNarrow(frame)),
+        !isQuiet && (asks || (!QUIET.has(kind) && !isNarrow(frame))),
     )
     .sort((a, b) => Number(a.asks) - Number(b.asks))
     .map((space) => ({ space, outline: outlineOf(sky, xOf, space) }))
@@ -291,6 +292,14 @@ export function spaceWords({ spaces }, nm) {
     parts.some(([from, to]) => nm >= from && nm <= to),
   );
   return all.length > 0
-    ? `in ${[...new Set(all.map(({ kind }) => KINDS[kind]))].join(" and ")}`
+    ? `in ${[
+        ...new Set(
+          all.map(
+            ({ kind, isOff, told }) =>
+              KINDS[kind] +
+              (isOff ? " that isn't active" : told ? ` ${told}` : ""),
+          ),
+        ),
+      ].join(" and ")}`
     : "";
 }

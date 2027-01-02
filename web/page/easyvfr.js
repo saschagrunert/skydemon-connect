@@ -1,8 +1,9 @@
 /**
- * The NOTAMs of NOTAMbriefing.com, which EasyVFR runs: the pilot's sign-in
- * there, and the briefings asked for with it. Its developer terms want each
- * pilot to have an account, a free one does, and what comes to be shown to that
- * pilot alone: so nothing of it is kept, nor in a link.
+ * The NOTAMs of NOTAMbriefing.com, which EasyVFR runs, and which areas it has as
+ * active: the pilot's sign-in there, and what is asked for with it. Its
+ * developer terms want each pilot to have an account, a free one does, and what
+ * comes to be shown to that pilot alone: so nothing of it is kept, nor in a
+ * link.
  *
  * The page is an app without a secret, as anybody can read it. In place of one
  * it makes up a code for each sign-in, whose hash goes along with the pilot and
@@ -17,7 +18,7 @@ import { FetchFailure, answerOf } from "./fetch.js";
 import { keepInTab, keepSignIn, keptInTab, keptSignIn } from "./store.js";
 
 const AUTH = "https://auth.easyvfr.app/oauth/";
-const BRIEFINGS = "https://dynam.easyvfr.stream/api/public/v1/briefings";
+const API = "https://dynam.easyvfr.stream/api/public/v1/";
 
 /** The page's name there, which is no secret. */
 const CLIENT = "oauth_client_d6eef1febc8b4298b74d69a5ec7fced4";
@@ -299,7 +300,7 @@ async function access(refused = "") {
   return renewing;
 }
 
-// ---- The briefings
+// ---- The briefings, and the areas
 
 /**
  * Where and when to ask for NOTAMs, as EasyVFR takes it.
@@ -319,21 +320,102 @@ async function access(refused = "") {
  * @returns {Promise<Briefing>}
  */
 export async function briefingOf(area, stop) {
+  /** @param {boolean} includeGeometry */
+  const ask = (includeGeometry) =>
+    answerTo(
+      "briefings",
+      { ...area, filters: { kinds: ["notam"] }, includeGeometry },
+      stop,
+    );
+  try {
+    return await ask(true);
+  } catch (error) {
+    if (isTooMuch(error)) {
+      return ask(false);
+    }
+    throw error;
+  }
+}
+
+/** How many areas come with one answer, and where these get too much for it. */
+const PAGES = [100, 25];
+/** How many answers are asked for at most. */
+const MOST_PAGES = 8;
+
+/**
+ * The airspaces of some types in an area, with where each is and, with EasyVFR
+ * Live, when it is active. It throws as briefingOf does.
+ *
+ * @param {Area} area
+ * @param {{ types: string[], maxFt: number }} which
+ * @param {AbortController} stop
+ * @returns {Promise<{ records: any[], isWhole: boolean }>} isWhole is whether
+ *   these are all there are
+ */
+export async function airspacesOf(area, { types, maxFt }, stop) {
+  const asked = {
+    ...area,
+    altitude: { maxFt },
+    filters: { kinds: ["airspace"], airspace: { types } },
+    includeGeometry: true,
+  };
+  /** @param {number} limit */
+  const all = async (limit) => {
+    /** @type {any[]} */
+    const records = [];
+    let cursor;
+    for (let i = 0; i < MOST_PAGES; i++) {
+      /** @type {any} */
+      const { data, page } = await answerTo(
+        "features/query",
+        { ...asked, limit, ...(cursor && { cursor }) },
+        stop,
+      );
+      if (!Array.isArray(data)) {
+        throw new NotamFailure("answer");
+      }
+      records.push(...data);
+      cursor = page?.nextCursor;
+      if (!cursor) {
+        return { records, isWhole: true };
+      }
+    }
+    return { records, isWhole: false };
+  };
+  try {
+    return await all(PAGES[0]);
+  } catch (error) {
+    if (isTooMuch(error)) {
+      return all(PAGES[1]);
+    }
+    throw error;
+  }
+}
+
+/** @param {unknown} error */
+const isTooMuch = (error) =>
+  error instanceof NotamFailure && error.code === "large";
+
+/**
+ * What EasyVFR answers a question with, once more with another access where that
+ * is refused.
+ *
+ * @param {string} what
+ * @param {Record<string, unknown>} body
+ * @param {AbortController} stop
+ * @returns {Promise<any>}
+ */
+async function answerTo(what, body, stop) {
   if (waits > Date.now()) {
     throw new NotamFailure("limit", "", waits);
   }
   let token = await access();
-  let includeGeometry = true;
-  for (let tries = 0; ; tries++) {
+  for (let isAgain = false; ; isAgain = true) {
     stop.signal.throwIfAborted();
-    const answer = await answerOf(BRIEFINGS, stop, {
+    const answer = await answerOf(API + what, stop, {
       redirect: "error",
       post: {
-        body: JSON.stringify({
-          ...area,
-          filters: { kinds: ["notam"] },
-          includeGeometry,
-        }),
+        body: JSON.stringify(body),
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
@@ -344,11 +426,7 @@ export async function briefingOf(area, stop) {
     if (answer.status === 200) {
       return said;
     }
-    if (said.code === "area_too_large" && includeGeometry) {
-      includeGeometry = false;
-      continue;
-    }
-    if (said.code !== "invalid_token" || tries > 0) {
+    if (said.code !== "invalid_token" || isAgain) {
       throw refusalOf(answer.status, said);
     }
     token = await access(token);

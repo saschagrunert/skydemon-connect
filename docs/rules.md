@@ -1118,6 +1118,28 @@ The GAFOR, which is calculated, not the official one:
 43. Against the DWD's own GAFOR of one day in January, 204 periods of areas,
     two thirds had the same class, and 95 % one no further than the next.
 
+Which areas are active:
+
+44. With EasyVFR Live the page asks along with the NOTAMs, see 24, for the
+    prohibited, restricted, danger and reserved areas (TRA and TSA) below FL195
+    that the legs go through, not for those around the alternate: from the start
+    of the day, or an hour before that of a later one, until 12 hours after its
+    end.
+45. One is active where a time EasyVFR has for it is at most an hour from when
+    the flight is there, at the levels of that time where it has its own. It is
+    not where EasyVFR says so, where it has other times alone, or where a NOTAM
+    takes it back for all of that. Else it may be: without an exact answer, past
+    a NOTAM's estimated end, or outside the time asked for. Where nobody knows
+    when the flight is there, all times asked for count.
+46. The list has none that begins 1,000 ft or more above your highest altitude.
+    The triangle and the ring are for those you are in at yours.
+47. In the drawing an area of openAIP's is the same as one of EasyVFR's where
+    both begin and end within 0.5 NM of each other on the way, with limits
+    within 100 ft. Several alike aren't active only where none is. A prohibited
+    area keeps its mark. An active one that openAIP doesn't have there is drawn,
+    too, where the flight is in it. For IFR none stands out, and routes compared
+    with each other are marked without it, as only the one picked is asked for.
+
 ## When the cockpit is set up
 
 <!-- shared/cockpit.js, power.js, set-again.js, setup-routes.js;

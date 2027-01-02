@@ -1795,6 +1795,11 @@ figures. How they are made is in
   NOTAMbriefing.com didn't send all there are, or one the page can't read. Get
   them on [its own site](https://notambriefing.com).
 
+- `Not known now: get them again`
+
+  NOTAMbriefing.com didn't say which restricted areas are active. Until it does
+  the drawing counts them as active. Tap **Get them again** after a minute.
+
 - `The forecast doesn't cover all of this flight now. The figures are in still air.`
 
   A route opened later goes elsewhere. Tap **Add forecast** again.

@@ -3,6 +3,7 @@
  * the way back from it, what is asked for, what is shown, and what goes wrong.
  */
 import assert from "node:assert/strict";
+import { airspaceFile, withAirspace } from "./airspaces.js";
 import { browserTest } from "./browsers.js";
 import { dateIs } from "./date.js";
 import { faults } from "./measures.js";
@@ -11,15 +12,19 @@ import {
   EasyVFR,
   SOME,
   briefing,
+  found,
+  level,
   notam,
   outline,
   refused,
+  restricted,
 } from "./notams.js";
 import {
   PC,
   PHONE,
   becomesTrue,
   goTo,
+  limitsOf,
   open,
   settled,
   tap,
@@ -84,6 +89,7 @@ async function again(page) {
 async function getAll(page) {
   await enter(page);
   await part(page).locator(".groups").waitFor();
+  await part(page).locator(".getting").waitFor({ state: "detached" });
   await settled(page);
 }
 
@@ -640,5 +646,246 @@ notamTest(
     );
     await settled(page);
     assert.equal(await way.locator("li:visible").count(), 5);
+  },
+);
+
+// ---- Which areas are active
+
+/** What openAIP has on the example's way: a restricted and a danger area. */
+const STANDING = [
+  {
+    ...{ kind: "R", name: "99", lower: ["G", 0], upper: ["F", 8000] },
+    ...{ west: 7.9, east: 8.2 },
+  },
+  {
+    ...{ kind: "Q", name: "98", lower: ["G", 0], upper: ["F", 7000] },
+    ...{ west: 7.4, east: 7.6 },
+  },
+];
+const stripe = (west, east) => outline(west, 49, east, 52);
+
+/** The same of EasyVFR, active at these hours, and one that openAIP hasn't. */
+const areasAt = (r, d, other) => [
+  restricted("EDR99", 1, stripe(7.9, 8.2), { high: level(80), ...r }),
+  restricted("EDD98", 2, stripe(7.4, 7.6), { high: level(70), ...d }),
+  ...(other
+    ? [restricted("EDR97", 9, stripe(8.3, 8.5), { high: level(90), ...other })]
+    : []),
+];
+const at = (...hours) => ({ status: "active-aup", hours });
+
+/** Opens the flight again with airspace, signed in, with these areas. */
+async function withAreas(page, easy, records, scope = "dynam") {
+  await withAirspace(page, (route) =>
+    route.fulfill({ body: airspaceFile(STANDING) }),
+  );
+  easy.brief = () => briefing([], { scope });
+  easy.find = () => found(records);
+  await page.reload();
+  await page.locator(".facts").waitFor();
+  await getAll(page);
+  await settled(page);
+}
+
+const altitude = (page, name) =>
+  page.locator(".draw").getByRole("radio", { name: new RegExp("^" + name) });
+
+const AREAS_GROUP = "Restricted and danger areas";
+
+/** The airspace drawn, by what it looks like. */
+const drawnAs = (page) =>
+  page
+    .locator(".draw path.fd-space")
+    .evaluateAll((all) =>
+      all.map(({ classList }) =>
+        ["fd-asks", "fd-at-times"].filter((one) => classList.contains(one)),
+      ),
+    );
+
+notamTest(
+  "the areas on the way say when they are active, and the drawing which are as you pass",
+  PC,
+  async ({ page, easy }) => {
+    // The flight is from 13:45 to 14:22Z or so.
+    const records = areasAt(
+      at("18:00-20:00"),
+      at("13:00-16:00"),
+      at("09:00-15:00"),
+    );
+    await withAreas(page, easy, records);
+    const [asked] = easy.looked;
+    const { area, filters, includeGeometry, time } = asked;
+    assert.deepEqual(
+      [area.type, area.corridorNm, asked.altitude, includeGeometry, time.to],
+      ["route", 1, { maxFt: 19500 }, true, "2026-06-21T12:00:00.000Z"],
+    );
+    assert.deepEqual(filters, {
+      kinds: ["airspace"],
+      airspace: { types: ["prohibited", "restricted", "danger", "tra", "tsa"] },
+    });
+    const list = group(page, AREAS_GROUP);
+    assert.match(
+      (await textOf(list.locator("summary"))).trim(),
+      /^Restricted and danger areas EDD98 and EDR97 3/,
+    );
+    await list.locator("summary").click();
+    assert.deepEqual(
+      await Promise.all((await list.locator("li").all()).map(textOf)),
+      [
+        "EDD98 MADE-UP active 13:00 to 16:00Z Danger area · GND to FL70",
+        "EDR97 MADE-UP active 09:00 to 15:00Z Reserved area · GND to FL90",
+        "EDR99 MADE-UP active 18:00 to 20:00Z, not as you pass Restricted area · GND to FL80",
+      ],
+    );
+    assert.deepEqual(
+      await list
+        .locator("li .dot")
+        .evaluateAll((all) => all.map(({ className }) => className)),
+      ["dot amber", "dot amber", "dot open"],
+    );
+    // The restricted one is dashed, and the others stand out.
+    assert.deepEqual(await drawnAs(page), [
+      ["fd-at-times"],
+      ["fd-asks"],
+      ["fd-asks"],
+    ]);
+    assert.match(
+      await altitude(page, "5,500 ft").getAttribute("aria-label"),
+      /through a reserved area/,
+    );
+    assert.match(await limitsOf(page), /Active areas as of 13:40Z\./);
+    await tap(page, "profile");
+    await tappable(page);
+    await settled(page);
+    const profile = page.locator(".fd-profile");
+    const words = (await profile.locator("text").allTextContents()).join("|");
+    assert.match(words, /R 99\|GND – FL 80 · not active then/);
+    assert.match(words, /active 13:00 to 16:00Z/);
+    assert.match(
+      await profile.getAttribute("aria-label"),
+      /a danger area 98 from GND to FL 70 \(active 13:00 to 16:00Z\)/,
+    );
+    await page
+      .locator(".big-map .credit")
+      .getByText("NOTAMs and active areas © EasyVFR")
+      .waitFor();
+  },
+);
+
+notamTest(
+  "an active restricted area keeps its mark on a phone, and another altitude has none",
+  PHONE,
+  async ({ page, easy }) => {
+    const low = restricted("EDR99", 1, stripe(7.9, 8.2), {
+      high: level(80),
+      status: "active-aup",
+      activations: [
+        {
+          ...{ start: "2026-06-20T12:00:00Z", end: "2026-06-20T16:00:00Z" },
+          ...{ source: "aup", role: "activation" },
+          ...{ lowerLimit: level(0), upperLimit: level(40) },
+        },
+      ],
+    });
+    await withAreas(page, easy, [low]);
+    const marks = async (name) =>
+      /restricted/.test(await altitude(page, name).getAttribute("aria-label"));
+    assert.deepEqual(
+      [await marks("3,500 ft"), await marks("5,500 ft")],
+      [true, false],
+    );
+    await altitude(page, "3,500 ft").click();
+    await settled(page);
+    assert.match(
+      await textOf(group(page, AREAS_GROUP).locator("summary")),
+      /EDR99 active 12:00 to 16:00Z, FL0 to FL40/,
+    );
+    assert.deepEqual(await drawnAs(page), [["fd-asks"]]);
+    await altitude(page, "5,500 ft").click();
+    await settled(page);
+    assert.deepEqual(await drawnAs(page), []);
+    await page.evaluate(() => {
+      for (const details of globalThis.document.querySelectorAll(".group")) {
+        details.open = true;
+      }
+    });
+    for (const width of [195, 360, 390]) {
+      await page.setViewportSize({ width, height: 740 });
+      await settled(page);
+      assert.deepEqual(await faults(page, { touch: true }), [], `${width} px`);
+    }
+  },
+);
+
+notamTest(
+  "a free account is told what it lacks, and isn't asked for the areas",
+  PC,
+  async ({ page, easy }) => {
+    await withAreas(page, easy, areasAt(at(), at()), "static");
+    assert.deepEqual(easy.looked, []);
+    assert.equal(
+      (await groups(page))[2],
+      "Restricted and danger areas With EasyVFR Live: when they are active",
+    );
+    // What nobody has checked stays as it is.
+    assert.deepEqual(await drawnAs(page), [["fd-asks"]]);
+  },
+);
+
+notamTest(
+  "the NOTAMs are there without the areas, which come in smaller answers, too",
+  { ...PC, wrong: FAILED },
+  async ({ page, easy }) => {
+    await withAreas(page, easy, []);
+    assert.equal(await group(page, AREAS_GROUP).count(), 0);
+    // The NOTAMs don't wait for them.
+    let answer = () => {};
+    const waits = new Promise((resolve) => {
+      answer = resolve;
+    });
+    easy.find = async () => {
+      await waits;
+      return refused(429, "rate_limited");
+    };
+    await page.reload();
+    await group(page, AREAS_GROUP).getByText("On their way").waitFor();
+    assert.equal(await part(page).locator(".getting").count(), 1);
+    answer();
+    await group(page, AREAS_GROUP)
+      .getByText("Not known now: get them again")
+      .waitFor();
+    assert.deepEqual(await drawnAs(page), [["fd-asks"]]);
+    // An answer that gets too long, and then one in two parts.
+    const [first, second] = areasAt(at("18:00-20:00"), at("18:00-20:00"));
+    easy.looked = [];
+    easy.find = ({ limit, cursor }) =>
+      limit === 100
+        ? refused(413, "area_too_large")
+        : cursor
+          ? found([second])
+          : found([first], "next");
+    // By itself, once it may.
+    await page.evaluate((ms) => {
+      const { now } = Date;
+      Date.now = () => now() + ms;
+      document.dispatchEvent(new globalThis.Event("visibilitychange"));
+    }, 0.1 * HOUR);
+    await becomesTrue(() => easy.looked.length === 3);
+    assert.deepEqual(
+      easy.looked.map(({ limit, cursor }) => [limit, cursor]),
+      [
+        [100, undefined],
+        [25, undefined],
+        [25, "next"],
+      ],
+    );
+    await becomesTrue(
+      async () => (await group(page, AREAS_GROUP).locator("li").count()) === 2,
+    );
+    assert.equal(await failed(page).count(), 0);
+    // None without a place, which is told.
+    easy.find = () => found([restricted("EDR99", 1, {})]);
+    await again(page);
+    await failed(page).getByText("Some are missing here").waitFor();
   },
 );

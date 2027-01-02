@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { answered } from "./pilot.js";
 
 const AUTH = "https://auth.easyvfr.app/oauth/";
-const BRIEFINGS = "https://dynam.easyvfr.stream/api/public/v1/briefings";
+const API = "https://dynam.easyvfr.stream/api/public/v1/";
 
 /** The example's day, in which its flight is. */
 export const TODAY = "2026-06-20";
@@ -103,7 +103,7 @@ export const circle = (lon, lat, radius) => ({
   },
 });
 
-const level = (value) => ({ value, unit: 6, referenceDatum: 2 });
+export const level = (value) => ({ value, unit: 6, referenceDatum: 2 });
 
 /**
  * Some with an area on the example's way: an outline the flight is in, a circle
@@ -142,7 +142,7 @@ export const AREAS = [
 /** A briefing with these, as it would be told. */
 export const briefing = (
   records,
-  { isWhole = true, more = 0, credit = CREDIT } = {},
+  { isWhole = true, more = 0, credit = CREDIT, scope = "static" } = {},
 ) =>
   answered(
     JSON.stringify({
@@ -163,12 +163,60 @@ export const briefing = (
         leftOut: { checklistNotams: 1 },
       },
       meta: {
-        scope: "static",
+        scope,
         attribution: {
           text: credit,
           url: "https://notambriefing.com",
         },
       },
+    }),
+    200,
+  );
+
+/**
+ * An area as a record, by its number of EasyVFR's types: with a status, and when
+ * it is active, each as "13:00-16:00" of the example's day.
+ */
+export const restricted = (code, type, area, more = {}) => {
+  const { low, high, status, hours = [], ...mapping } = more;
+  return {
+    _id: `ED${code}`,
+    name: `${code} MADE-UP`,
+    type,
+    ...(low && { lowerLimit: low }),
+    ...(high && { upperLimit: high }),
+    ...area,
+    geometrySource: "airspace",
+    easyvfr: {
+      kind: "airspace",
+      designator: code,
+      lowerLimitText: low ? `FL${low.value}` : "GND",
+      upperLimitText: high ? `FL${high.value}` : "UNL",
+      links: { map: `https://notambriefing.com/airspace/${code}` },
+      ...(status && {
+        dynamicAirspaceMapping: {
+          status,
+          activations: hours.map((one) => activation(one)),
+          ...mapping,
+        },
+      }),
+    },
+  };
+};
+
+/** A time an area is active in, with what it has otherwise than most. */
+export function activation(hours, more = {}) {
+  const [start, end] = hours.split("-").map((at) => `${TODAY}T${at}:00Z`);
+  return { start, end, source: "aup", role: "activation", ...more };
+}
+
+/** A page of areas, and where the next one is. */
+export const found = (records, nextCursor = undefined) =>
+  answered(
+    JSON.stringify({
+      data: records,
+      page: { limit: 100, ...(nextCursor && { nextCursor }) },
+      meta: { scope: "dynam" },
     }),
     200,
   );
@@ -193,6 +241,9 @@ export class EasyVFR {
   revoked = [];
   /** What a briefing is answered with. */
   brief = () => briefing(SOME);
+  /** What was asked for of areas, and what it is answered with. */
+  looked = [];
+  find = () => found([]);
   /** What the sign-in page does: sends the pilot back with these. */
   enter = () => ({ code: "c1" });
   /** What a grant is refused with, null for none. */
@@ -217,13 +268,18 @@ export class EasyVFR {
       this.revoked.push(new URLSearchParams(sent).get("token"));
       return answered("{}", 200);
     }
-    if (url !== BRIEFINGS) {
+    const what = url.startsWith(API) && url.slice(API.length);
+    if (what !== "briefings" && what !== "features/query") {
       return null;
     }
     if (request.headers().authorization !== `Bearer ${this.#access}`) {
       return refused(401, "invalid_token");
     }
     const body = JSON.parse(sent);
+    if (what === "features/query") {
+      this.looked.push(body);
+      return this.find(body);
+    }
     this.asked.push(body);
     return this.brief(body);
   }

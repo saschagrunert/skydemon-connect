@@ -476,17 +476,22 @@ const limitsOf = ({ floor, ceiling }) =>
  * @returns {Form[]}
  */
 function formsOf(space, room) {
+  const { told } = space;
   const limits = limitsOf(space);
+  // When it is active is more than how high it is.
+  const seconds = told ? [`${limits} · ${told}`, told, limits] : [limits];
   const name = space.name && ` ${space.name}`;
   const rest = room - widthOf(space.kind, SIZE, true);
   // As much of its name as says something.
   const short = rest >= 40 ? cut(name, rest, SIZE) : "";
   return [
-    { name, second: limits, isUp: false },
-    { name, second: limits, isUp: true },
+    ...seconds.flatMap((second) => [
+      { name, second, isUp: false },
+      { name, second, isUp: true },
+    ]),
     { name, second: "", isUp: false },
     { name, second: "", isUp: true },
-    { name: short, second: limits, isUp: false },
+    { name: short, second: told ?? limits, isUp: false },
     { name: short, second: "", isUp: false },
     { name: "", second: "", isUp: false },
   ];

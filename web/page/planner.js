@@ -12,7 +12,7 @@
  *   Hours,
  *   HoursArg,
  *   NotamArea,
- *   NotamSpace,
+ *   NotamSpaces,
  *   PartialPicks,
  *   Planner as Calling,
  *   Problem,
@@ -147,7 +147,7 @@ export class Planner {
   #spaces = /** @type {Map<string, Spaces>} */ (new Map());
   /** Those of areas of NOTAMs, each with the areas they are of. */
   #notams =
-    /** @type {Map<string, { areas: NotamArea[], spaces: NotamSpace[] }>} */ (
+    /** @type {Map<string, { areas: NotamArea[], found: NotamSpaces }>} */ (
       new Map()
     );
   /** The pilot's own as Go has them, but for the powers, as JSON. */
@@ -376,12 +376,12 @@ export class Planner {
     const key = spacesKey(flight, picks, air);
     const kept = this.#notams.get(key);
     if (kept?.areas === areas) {
-      return kept.spaces;
+      return kept.found;
     }
     const arg = { flight: flight.id, picks, air, areas };
-    const { spaces } = this.ask("notamSpaces", arg);
-    this.#notams.set(key, { areas, spaces });
-    return spaces;
+    const found = this.ask("notamSpaces", arg);
+    this.#notams.set(key, { areas, found });
+    return found;
   }
 
   /**

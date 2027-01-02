@@ -61,7 +61,14 @@ import { hasWindWords, limitsPart } from "./limits.js";
 import { loadLink } from "./loadsheet.js";
 import { MapPart } from "./map.js";
 import { needBox } from "./needbox.js";
-import { notamSpaces, notamsPart, notamsSource } from "./notams.js";
+import {
+  activeAsOf,
+  activeSpaces,
+  activityKey,
+  notamSpaces,
+  notamsPart,
+  notamsSource,
+} from "./notams.js";
 import { dot, fileInput, fileLink, link } from "./parts.js";
 import {
   craftName,
@@ -377,10 +384,11 @@ class PlanPage {
         this.#capped = JSON.stringify(ceilings);
         return ceilings;
       },
+      spaces: (picks, isPlain = false) =>
+        isPlain ? counted.spaces(picks) : this.#active(picks),
       notams: (/** @type {DrawnPicks} */ picks) => {
-        const notams = this.#notamsOn(picks);
-        this.#warned = JSON.stringify(notams);
-        return notams;
+        this.#warned = JSON.stringify(this.#warnedOf(picks));
+        return this.#notamsOn(picks);
       },
     };
     if (flight.known) {
@@ -455,7 +463,7 @@ class PlanPage {
       });
     } else if (
       JSON.stringify(this.#ceilings()) !== this.#capped ||
-      JSON.stringify(this.#notamsOn(this.picks)) !== this.#warned
+      JSON.stringify(this.#warnedOf(this.picks)) !== this.#warned
     ) {
       // Without a stop to the line on its way, or to what is read out.
       this.#drawing?.updateGround();
@@ -475,6 +483,36 @@ class PlanPage {
     const { app, flight, plan, did } = this;
     const air = airAt(did.air, picks);
     return notamSpaces(app, flight, plan, ownPicks(picks), air);
+  }
+
+  /**
+   * The airspace on the way with these picks, with which of it is active.
+   *
+   * @param {DrawnPicks} picks
+   */
+  #active(picks) {
+    const { app, flight, plan, did } = this;
+    const [own, air] = [ownPicks(picks), airAt(did.air, picks)];
+    if (!app.planner) {
+      throw new Error("no Go part");
+    }
+    const spaces = app.planner.spaces(flight, own, air);
+    return activeSpaces(app, flight, plan, own, air, spaces);
+  }
+
+  /**
+   * What the drawing shows of EasyVFR's.
+   *
+   * @param {DrawnPicks} picks
+   */
+  #warnedOf(picks) {
+    const { app, flight, plan, did } = this;
+    const [own, air] = [ownPicks(picks), airAt(did.air, picks)];
+    return [
+      this.#notamsOn(picks),
+      this.#active(picks).spaces.map(({ asks, told }) => [asks, told]),
+      activityKey(app, flight, plan, own, air),
+    ];
   }
 
   /** What the costs are counted by. */
@@ -569,7 +607,7 @@ class PlanPage {
     );
     fill(this.side, this.#sideParts());
     fill(this.runways, runwaysPart(app, flight, plan));
-    fill(this.notams, notamsPart(app, flight, plan));
+    this.#writeNotams();
     fill(
       this.sources,
       sourcesPart(
@@ -595,6 +633,8 @@ class PlanPage {
       throw error;
     }
     this.#writeTerrain();
+    // The areas there may need the airspace, or the ground below them.
+    this.#writeNotams();
     writeLeasts(this.legs, this.plan.points);
     this.#fit();
   }
@@ -619,8 +659,14 @@ class PlanPage {
         plan,
         spaces,
         notamsSource(app, flight, plan) !== null,
+        activeAsOf(app, flight, plan, ownPicks(this.picks), this.did.air),
       ),
     );
+  }
+
+  #writeNotams() {
+    const { app, flight, plan, picks, did } = this;
+    fill(this.notams, notamsPart(app, flight, plan, ownPicks(picks), did.air));
   }
 
   /** Opens the profile large. */

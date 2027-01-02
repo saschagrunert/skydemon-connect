@@ -367,7 +367,8 @@ wheel or **+**.
 **It is a hint, not a check**: an altitude without a letter may not be free.
 Look at the chart and the [NOTAMs](#notams).
 
-- **When an airspace is active** isn't told. What is reserved at times is
+- **When an airspace is active** is told of restricted, danger and reserved
+  areas alone, with [EasyVFR Live](#active-areas). What is reserved at times is
   dashed.
 - **The data is openAIP's**, made by its community, and up to two weeks old.
   Where it has none the page says `Not checked: airspace`. What is in it is in
@@ -608,8 +609,8 @@ flight you open gets its own **by itself**, until you **sign out** below them.
 
 <p>
 <img src="images/web/notams-390.png" width="300"
-alt="Made-up NOTAMs of a flight: a closed runway at EDKB, a restricted area on the
-way, and two above it or for IFR only">
+alt="Made-up NOTAMs of a flight: an active danger area, a closed runway at EDKB, a
+restricted area on the way, and two above it or for IFR only">
 </p>
 
 - Tap a line to read its NOTAMs. Of many on the way those to look at first
@@ -621,11 +622,30 @@ way, and two above it or for IFR only">
 - The **areas** of those about airspace are on the map and in the drawing. A
   dashed circle is only about where one is. Tap an area on the large map to
   read its NOTAM.
-- A free account has **today's** alone, as UTC has it: for another day the
+- A free account has **today's** NOTAMs alone, as UTC has it: for another day the
   page shows these and says so.
 
 **The simulator doesn't know them**: a runway closed there is open in MSFS. And
 it is no official briefing: for a real flight get yours where you always do.
+
+### Active areas
+
+With **EasyVFR Live**, its paid or trial licence, **Restricted and danger
+areas** there has those your route goes through, each with when it is active,
+e.g. `active 13:00 to 16:00Z`, by the day's airspace use plan, NOTAMs and
+published hours:
+
+- An **amber triangle** is one you are in while it is or may be active.
+- An **open ring** is one that isn't active as you pass, or not at your
+  altitude.
+
+The drawing goes by it, too: a restricted area that isn't active as you pass is
+dashed and gives no altitude its **R**. An active danger area (**Q**) or reserved
+area (**TRA**) is amber, as one to ask for. One that EasyVFR can't say for sure
+counts as active.
+
+The airspace use plan of a day comes the day before and changes: tap **Get them
+again** before you go, and ask the flight information service on the way.
 
 ## Take it along
 

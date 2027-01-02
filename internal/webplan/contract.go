@@ -129,15 +129,20 @@ const (
 	LimitLevel  LimitOf = "level"
 )
 
-// NotamSpaces is where the way of a flight goes through areas of NOTAMs.
+// NotamSpaces is where the way of a flight goes through areas of NOTAMs, and
+// others the page got.
+// Lacks are the numbers of those whose ground isn't read.
 type NotamSpaces struct {
 	Spaces []NotamSpace `json:"spaces"`
+	Lacks  []int        `json:"lacks"`
 }
 
-// NotamSpace is where the way goes through the area of the number Area.
+// NotamSpace is where the way goes through the area of the number Area, and when:
+// Min are the minutes at its ends, nil where nobody knows how the aircraft flies.
 type NotamSpace struct {
 	Area int          `json:"area"`
 	NM   []float64    `json:"nm"`
+	Min  *[2]int      `json:"min"`
 	Low  []int        `json:"low"`
 	High []int        `json:"high"`
 	In   [][2]float64 `json:"in"`

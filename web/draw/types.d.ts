@@ -46,8 +46,12 @@ export interface DrawnFlight extends Omit<Flight, "questions"> {
   ground(picks: DrawnPicks): Ground;
   /** The night and the clouds behind so many minutes of the flight picked. */
   air(picks: DrawnPicks, minutes: number): DrawnAir;
-  /** The airspace on the way of the flight picked. */
-  spaces(picks: DrawnPicks): Spaces;
+  /**
+   * The airspace on the way of the flight picked, with which of it is active,
+   * as far as that was got for it: isPlain is without that, to compare it with
+   * others of which it wasn't.
+   */
+  spaces(picks: DrawnPicks, isPlain?: boolean): DrawnSpaces;
   /** The areas of the NOTAMs on its way, as far as they were got for it. */
   notams(picks: DrawnPicks): DrawnSpace[];
   /**
@@ -67,6 +71,10 @@ export interface DrawnSpace extends Omit<Space, "kind"> {
   isQuiet?: boolean;
   /** Whether it is but a circle around what the NOTAM is of. */
   isAbout?: boolean;
+  /** Whether, or when, it is active for the flight, e.g. "not active then". */
+  told?: string;
+  /** Whether it isn't active as the flight is there. */
+  isOff?: boolean;
 }
 
 /** The airspace on the way, with the areas of its NOTAMs. */
