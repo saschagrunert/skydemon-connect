@@ -36,10 +36,12 @@ let all = /** @type {Destinations | null} */ (null);
 /**
  * @param {App} app
  * @param {Destinations} got
+ * @param {boolean} isFar whether the flight back is too far ahead to be sure of its
+ *   weather
  * @param {(one: Destination) => void} take
  * @returns {Child}
  */
-export function foundPart(app, got, take) {
+export function foundPart(app, got, isFar, take) {
   const { home, back, found, by, wind } = got;
   const shown = all === got ? found : found.slice(0, FIRST);
   const more = found.length - shown.length;
@@ -48,7 +50,7 @@ export function foundPart(app, got, take) {
       "ul",
       { class: "homes" },
       homeRow(home, "Takeoff"),
-      back && homeRow(back, "Back home"),
+      back && homeRow(back, "Back home", isFar),
     ),
     found.length === 0
       ? h(
@@ -92,8 +94,9 @@ export function foundPart(app, got, take) {
  *
  * @param {DestinationPlace} place
  * @param {string} what
+ * @param {boolean} [isFar]
  */
-const homeRow = (place, what) =>
+const homeRow = (place, what, isFar = false) =>
   h(
     "li",
     null,
@@ -102,6 +105,15 @@ const homeRow = (place, what) =>
     h("span", { class: "what" }, `${what} ${zulu(place.at)}`),
     weatherOf(place.weather),
     marksOf(place.marks),
+    isFar && uncertain(),
+  );
+
+/** What is said of the weather on a flight back days from now. */
+export const uncertain = () =>
+  h(
+    "span",
+    { class: "judged" },
+    h("span", null, dot("open"), "Forecast uncertain by then"),
   );
 
 /**

@@ -15,7 +15,7 @@
 
 import { REACH, failureBy, seek, soonest } from "./air.js";
 import { limit, spend } from "./budget.js";
-import { foundPart } from "./destinationlist.js";
+import { foundPart, uncertain } from "./destinationlist.js";
 import {
   TIMES,
   foundWords,
@@ -58,6 +58,12 @@ const HOUR = 60 * MINUTE;
 
 /** How long nobody types until the airfield is read, in ms. */
 const PAUSE = 250;
+
+/**
+ * On how many days one can take off, today's included: a flight is picked by its
+ * weather here, which nobody knows well for later.
+ */
+const DAYS = 4;
 
 /** How long one stays there if the pilot says no more than to fly back, ms. */
 const STAY = 2 * HOUR;
@@ -225,23 +231,31 @@ function panel(app) {
  * @param {App} app
  * @param {NonNullable<typeof last>} last
  */
-const foundOf = (app, { arg, got }) => [
-  h(
-    "p",
-    { class: "asked" },
+function foundOf(app, { arg, got }) {
+  const { back, now } = arg;
+  return [
     h(
-      "span",
-      null,
-      searchWords({ ...arg, from: got.home.airfield.id }, Date.now()),
+      "p",
+      { class: "asked" },
+      h(
+        "span",
+        null,
+        searchWords({ ...arg, from: got.home.airfield.id }, Date.now()),
+      ),
+      link("change", "Change", () => {
+        isForm = true;
+        app.draw();
+        startSheet();
+      }),
     ),
-    link("change", "Change", () => {
-      isForm = true;
-      app.draw();
-      startSheet();
-    }),
-  ),
-  foundPart(app, got, (one) => void take(app, arg, got, one)),
-];
+    foundPart(
+      app,
+      got,
+      back !== null && back >= sureUntil(now),
+      (one) => void take(app, arg, got, one),
+    ),
+  ];
+}
 
 /**
  * The departure, and the flight back, as they can be by now.
@@ -258,6 +272,14 @@ function times(now) {
     back: back && Math.max(back, soonestBack(departure, minutes)),
   };
 }
+
+/**
+ * Until when one can take off: the flight back may be later, by a forecast that is
+ * uncertain then.
+ *
+ * @param {number} now
+ */
+const sureUntil = (now) => startOf(now) + DAYS * 24 * HOUR;
 
 /**
  * The first time to leave for home: as the longest flight there has landed, on
@@ -328,7 +350,7 @@ function formOf(app) {
  */
 function outPart(now, isBusy, change) {
   const { from, departure } = times(now);
-  const to = now + REACH;
+  const to = sureUntil(now);
   const which = { from, to, shown: departure, planned: null };
   return [
     select("destination-day", "Takeoff", {
@@ -376,6 +398,9 @@ function backPart(now, isBusy, change) {
         ...{ shown: back, isBusy },
         pick: (back) => change({ back }),
       }),
+    back !== null &&
+      back >= sureUntil(now) &&
+      h("div", { class: "far-off" }, uncertain()),
   ];
 }
 
