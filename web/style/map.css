@@ -65,6 +65,11 @@
   cursor: default;
 }
 
+.on-map[aria-pressed="true"] {
+  background: var(--picked);
+  box-shadow: 0 0 0 2px var(--sky);
+}
+
 .on-map svg {
   fill: none;
   stroke: currentcolor;
@@ -235,6 +240,89 @@
 
 .map-point button {
   pointer-events: auto;
+}
+
+/* The time of a layer, as of the rain radar. */
+.time-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px 0 8px;
+}
+
+.layer[hidden] {
+  display: none;
+}
+
+.time-play {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: var(--sky);
+}
+
+.time-play svg {
+  width: 20px;
+  height: 20px;
+  fill: currentcolor;
+  stroke: currentcolor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* As wide as its thumb can go: a third of the way is the newest one. */
+.time-bar input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  margin: 0;
+  accent-color: var(--sky);
+}
+
+.time-shown {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  min-width: 4.5em;
+  font-size: var(--t5);
+  line-height: 1.2;
+}
+
+.time-shown small {
+  color: var(--dim);
+  font-size: var(--t6);
+}
+
+/* The colours of the radar's server, from light rain to heavy. */
+.rain-scale {
+  display: inline-block;
+  width: 6.5rem;
+  height: 0.625rem;
+  border-radius: 2px;
+  background: linear-gradient(
+    to right,
+    #33ffff 0 6.7%,
+    #1acc9a 0 13.3%,
+    #019934 0 20%,
+    #4db31b 0 26.7%,
+    #99cc01 0 33.3%,
+    #cce601 0 40%,
+    #ffff01 0 46.7%,
+    #ffc401 0 53.3%,
+    #ff8901 0 60%,
+    #ff4501 0 66.7%,
+    #fe0000 0 73.3%,
+    #e5004c 0 80%,
+    #cc0098 0 86.7%,
+    #6600cb 0 93.3%,
+    #0000fe 0 100%
+  );
+  vertical-align: baseline;
 }
 
 .big-map .credit {

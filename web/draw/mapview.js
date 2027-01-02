@@ -1,5 +1,6 @@
 // A map on the page, as much of it as is looked at: the ground, the chart over
-// that where it is there, and the lines and the names above both.
+// that where it is there, the rain radar over both where it is asked for, and
+// the lines and the names above all.
 
 /** @import { RouteMap } from "../planner.d.ts" */
 /** @import { Box, WayArea, WayMark } from "./types.d.ts" */
@@ -7,6 +8,7 @@
 
 import { Chart } from "./chart.js";
 import { groundElement, mapElement } from "./map.js";
+import { Rain } from "./rain.js";
 import { html, setAttributes } from "./svg.js";
 import { seen, seenAt } from "./view.js";
 
@@ -35,8 +37,12 @@ export class MapView {
   #map = /** @type {RouteMap | null} */ (null);
   #drawLines = () => {};
 
-  /** @param {() => void} changed called as the chart's state changes later */
-  constructor(changed) {
+  /**
+   * @param {() => void} changed called as the chart's state changes later
+   * @param {() => void} [rained] called as a picture of the radar came, or won't
+   */
+  constructor(changed, rained = () => {}) {
+    this.rain = new Rain(rained);
     this.chart = new Chart(() => {
       // What else is on the page of it comes first: names stay clear of that.
       changed();
@@ -47,6 +53,7 @@ export class MapView {
       { class: "fd fd-map" },
       this.#ground,
       this.chart.element,
+      this.rain.element,
       this.#lines,
     );
   }

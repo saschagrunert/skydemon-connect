@@ -33,6 +33,7 @@ for (const [on, options] of Object.entries({ "a phone": PHONE, "a PC": PC })) {
         "Airspace, frequencies, reporting points",
         "Obstacles, IFR waypoints",
         "Chart",
+        "Rain radar",
         "Airfields, runways",
         "Ground",
       ]);

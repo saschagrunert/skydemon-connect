@@ -388,6 +388,12 @@ regions elsewhere; where there is none, the map has the ground, the sea and
 the airfields. **Its data isn't for navigating**, and isn't what the planner
 goes by for the [airspace](#airspace) in the drawing.
 
+**Rain**, on the large map, lays the rain radar of the
+[Deutscher Wetterdienst](https://www.dwd.de) over it, from an hour ago to two
+hours ahead, which is a forecast: drag the time below the map, or play it. It is
+there for a flight that leaves within 2 hours or is on its way, in Germany and
+just beyond its borders. **It is the real weather**, not the simulator's.
+
 ### Cost
 
 A flight costs what your aircraft has as its hourly cost in SkyDemon, for the
@@ -728,6 +734,9 @@ What it sends, and to whom:
   (`nwy-tiles-api.prod.newaydata.com`), for each flight you open, without a
   tap. It sees **which part of the chart you look at, so about where the flight
   goes**.
+- **Rain** loads the radar's pictures from the Deutscher Wetterdienst
+  (`maps.dwd.de`), which sees **which area the map has, so about where the
+  flight goes**.
 - **Get NOTAMs** sends EasyVFR (`dynam.easyvfr.stream`) the points of the route
   and the alternate, to some 10 m, and the day, not your file, your altitude or
   your aircraft. Once you are signed in, the page sends them **without a tap**

@@ -2011,6 +2011,8 @@ browserTest(
       "the flight plan, not who is aboard",
       "Navigraph Charts",
       "the route",
+      "Deutscher Wetterdienst",
+      "for the rain radar: the part of the map, so about where the flight goes",
       "For each flight you open",
       "open flightmaps",
       "by itself, for the chart: the part you see, so about where the flight goes",

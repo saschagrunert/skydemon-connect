@@ -718,13 +718,17 @@ ask it for anything.
   (`nwy-tiles-api.prod.newaydata.com`), by itself with each flight shown, until
   you turn off **Chart** there: those of the squares that the map has, or that
   you look at on the large one, some 6 to 200 km wide, so it can tell about
-  where the flight goes. It gets nothing else. To the requests to SimBrief, to
-  Open-Meteo, to metars.eu, to EasyVFR and to open flightmaps the browser adds
-  the site it is on, `https://saschagrunert.de`. GitHub sees the requests for
+  where the flight goes. It gets nothing else. Once you tap **Rain** on the
+  large map, and only then, the page loads the pictures of the rain radar from
+  the Deutscher Wetterdienst (`maps.dwd.de`): each of all of that map, so it can
+  tell about where the flight goes, and nothing else. To the requests to
+  SimBrief, to Open-Meteo, to metars.eu, to EasyVFR and to open flightmaps the
+  browser adds the site it is on, `https://saschagrunert.de`. GitHub sees the requests for
   the page's files, as for any site: of the flight shown that tells the part of
   the world, 20° by 20°, whose ground the page loads, and after an update those
-  of flights before, where the ground changed. SimBrief, Open-Meteo, metars.eu
-  and open flightmaps see those to them, each with your IP address.
+  of flights before, where the ground changed. SimBrief, Open-Meteo, metars.eu,
+  open flightmaps and the Deutscher Wetterdienst see those to them, each with
+  your IP address.
 - **The sign-in for NOTAMs.** As you tap **Get NOTAMs** the first time, the page
   leads to EasyVFR's (`auth.easyvfr.app`), where you sign in: the page never
   sees your password. What you come back with it turns into an access, by OAuth
@@ -759,7 +763,8 @@ ask it for anything.
   written into the page, and load from nowhere but that site,
   `www.simbrief.com`, `api.open-meteo.com`, `metars.eu`,
   `dynam.easyvfr.stream` and `auth.easyvfr.app`, and pictures, for the chart,
-  from `nwy-tiles-api.prod.newaydata.com`. Of a forecast only
+  from `nwy-tiles-api.prod.newaydata.com`, and for the rain radar from
+  `maps.dwd.de`. Of a forecast only
   numbers are read, up to a size; why Open-Meteo refused one is shown as plain
   text, 200 letters of it at most; of a METAR or TAF only its text, printable
   ASCII up to 400 and 1,600 characters, is read, group by group, and shown as
