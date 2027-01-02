@@ -8,6 +8,7 @@
 
 import { isBlown } from "../draw/scene.js";
 import { alternateName } from "./alternate.js";
+import { isBrief } from "./budget.js";
 import {
   counted,
   daysAhead,
@@ -281,7 +282,9 @@ export function failureWords({ code, detail }) {
       };
     case "wind-limit":
       return {
-        text: "Open-Meteo takes no more requests from this connection for now. Try again later.",
+        text:
+          "Open-Meteo takes no more requests from this connection for now. " +
+          `Try again ${isBrief(detail) ? "in a minute" : "later"}.`,
         brief: ["Open-Meteo's ", "limit is reached"],
         again,
       };

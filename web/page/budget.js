@@ -7,6 +7,7 @@
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
 
 /** Half of its 600 a minute and 5,000 an hour. */
 const A_MINUTE = 300;
@@ -36,12 +37,27 @@ export function spend(url) {
   asked.push({ at: Date.now(), count: countOf(url) });
 }
 
-/** Notes that Open-Meteo takes no more for now. */
-export function limit() {
-  limitedUntil = Date.now() + HOUR;
+/** Whether what it said is about its limit for a minute. */
+export const isBrief = (/** @type {string} */ said) =>
+  /\bminutely\b/i.test(said);
+
+/**
+ * Notes that Open-Meteo takes no more for now: for a minute, or until the next day
+ * by UTC, where it says so, else for an hour.
+ *
+ * @param {string} [said] its answer, or the reason in it
+ */
+export function limit(said = "") {
+  const now = Date.now();
+  const until = isBrief(said)
+    ? now + MINUTE
+    : /\bdaily\b/i.test(said)
+      ? (Math.floor(now / DAY) + 1) * DAY
+      : now + HOUR;
+  limitedUntil = Math.max(limitedUntil, until);
 }
 
-/** Whether it said so within the hour. */
+/** Whether that is so still. */
 export const isLimited = () => Date.now() < limitedUntil;
 
 /**

@@ -64,6 +64,8 @@ type outing struct {
 	Back *time.Time
 	Most time.Duration
 	Now  time.Time
+	// TakeoffKg is what it weighs as it leaves, 0 for not known.
+	TakeoffKg int
 	// Goals are the airfields to ask about.
 	Goals []goal
 }
@@ -142,7 +144,8 @@ func (p *Planner) outingOf(arg *DestinationsArg) (*outing, *DestinationsWhy, err
 	out := &outing{
 		Planner: p, Craft: c, Figures: p.figuresOfCraft(c),
 		From: from, Home: p.airfield(from.point()), Point: from.point(),
-		Off: off, Back: back, Most: most, Now: time.UnixMilli(arg.Now), Goals: nil,
+		Off: off, Back: back, Most: most, Now: time.UnixMilli(arg.Now),
+		TakeoffKg: 0, Goals: nil,
 	}
 
 	why, err := out.pickGoals()
@@ -228,10 +231,9 @@ func (o *outing) goals(perf *route.Performance) ([]goal, error) {
 	}
 
 	var (
-		out      []goal
-		weightKg int
-		left     = o.around(least, most)
-		seen     = map[spot]bool{spotAt(o.Point): true}
+		out  []goal
+		left = o.around(least, most)
+		seen = map[spot]bool{spotAt(o.Point): true}
 	)
 
 	// The departure is asked about, too.
@@ -245,14 +247,14 @@ func (o *outing) goals(perf *route.Performance) ([]goal, error) {
 			continue
 		}
 
-		if weightKg == 0 {
-			weightKg, err = o.takeoffKg(here.Point)
+		if o.TakeoffKg == 0 {
+			o.TakeoffKg, err = o.takeoffKg(here.Point)
 			if err != nil {
 				return nil, err
 			}
 		}
 
-		if !o.takes(&here.Field, weightKg) {
+		if !o.takes(&here.Field) {
 			continue
 		}
 
@@ -377,7 +379,7 @@ func farthestOf(all []remote) int {
 // takeoffKg is what the aircraft weighs at the takeoff as a new route has it, 0 for
 // not known: the flight to a point is as good as any for that.
 func (o *outing) takeoffKg(to *flightplan.Point) (int, error) {
-	s, err := sumsOf(o.line(o.Point, to).pick(Picks{}))
+	s, err := sumsOf(o.line(o.Point, to, o.Off).pick(Picks{}))
 	if err != nil {
 		return 0, err
 	}
@@ -392,7 +394,7 @@ func (o *outing) takeoffKg(to *flightplan.Point) (int, error) {
 // takeoff, dry, without a wind and on a hot day: see runwayAt. For an aircraft
 // without figures it is as long as the longest one of the departure, and plentyM at
 // most.
-func (o *outing) takes(field *Airfield, weightKg int) bool {
+func (o *outing) takes(field *Airfield) bool {
 	least := strip{LengthM: plentyM, Paved: true}
 
 	longest := 0.0
@@ -407,7 +409,7 @@ func (o *outing) takes(field *Airfield, weightKg int) bool {
 	ends := pavedOf(o.endsOf(field))
 
 	for _, op := range []distances.Op{distances.Landing, distances.Takeoff} {
-		best := o.Figures.runwayAt(op, ends, field, weightKg, least)
+		best := o.Figures.runwayAt(op, ends, field, o.TakeoffKg, least)
 		if best == nil || best.Verdict == distances.Tight {
 			return false
 		}
@@ -423,9 +425,10 @@ func pavedOf(ends []distances.End) []distances.End {
 	})
 }
 
-// line is the direct line from one point to another.
-func (o *outing) line(from, to *flightplan.Point) *line {
+// line is the direct line from one point to another for a departure.
+func (o *outing) line(from, to *flightplan.Point, off time.Time) *line {
 	r := o.quickRoute(o.Craft, []flightplan.Point{*from, *to})
+	r.Departure = off
 	levels, lacks := o.quickLevels(r, 0)
 	ceiling := o.Craft.Plane.Flown.CeilingFt
 	out := &line{flight: nil, TooHigh: ceiling > 0 && levels[0] > ceiling, Lacks: lacks}
@@ -452,11 +455,11 @@ func (o *outing) fly() []string {
 
 	for i := range o.Goals {
 		one := &o.Goals[i]
-		one.There = o.line(o.Point, one.Point)
+		one.There = o.line(o.Point, one.Point, o.Off)
 		all = append(all, one.There.Lacks...)
 
 		if o.Back != nil {
-			one.Home = o.line(one.Point, o.Point)
+			one.Home = o.line(one.Point, o.Point, *o.Back)
 		}
 	}
 

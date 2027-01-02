@@ -166,6 +166,17 @@ export function craftPicked({ state: { list } }) {
 }
 
 /**
+ * What an aircraft is called that craftPicked gave, "" where it isn't here any more.
+ *
+ * @param {App} app
+ * @param {ReturnType<typeof craftPicked>} craft
+ */
+export function craftName({ state: { list } }, { aircraft, ready }) {
+  const own = list.aircraft.find(({ id }) => id === aircraft);
+  return aircraft ? own?.registration || own?.name || "" : shortOf(ready);
+}
+
+/**
  * Has a flight made and goes there, in place of what is open, as for one of the
  * last flights. It says whether it is there: else the page isn't drawn yet.
  *
@@ -214,14 +225,15 @@ export async function goToMade(app, { busy, open, onBadCall, failed }) {
 }
 
 /**
- * Makes it in the aircraft picked and opens it, and gives its Flight.id.
+ * Makes it and opens it, and gives its Flight.id.
  *
  * @param {App} app
  * @param {Planner} planner
  * @param {string} text
+ * @param {ReturnType<typeof craftPicked>} [craft] another than the one picked
  */
-export async function openMade(app, planner, text) {
-  const arg = { text, ...craftPicked(app) };
+export async function openMade(app, planner, text, craft = craftPicked(app)) {
+  const arg = { text, aircraft: craft.aircraft, ready: craft.ready };
   let made = planner.make("paste", arg);
   if (made.answer.terrain.length > 0) {
     // Its altitude goes by the ground, but doesn't wait for that for long.

@@ -25,10 +25,13 @@ const plain = (text) => text.replaceAll("\u00a0", " ");
 
 test("what was looked for stands in a line", () => {
   const search = { from: "EDKB", departure: NOW, back: null, minutes: 45 };
-  assert.equal(plain(searchWords(search, NOW)), "EDKB, 12:40Z, up to 45 min");
+  assert.equal(
+    plain(searchWords(search, "D-EXXX", NOW)),
+    "EDKB, 12:40Z, up to 45 min, D-EXXX",
+  );
   const back = { ...search, minutes: 90, back: NOW + 26 * HOUR };
   assert.equal(
-    plain(searchWords(back, NOW)),
+    plain(searchWords(back, "", NOW)),
     "EDKB, 12:40Z, up to 1 h 30, back Sun 14:40Z",
   );
 });

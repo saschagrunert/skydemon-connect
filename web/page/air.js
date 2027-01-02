@@ -30,10 +30,10 @@ import { newerAir } from "./sincewords.js";
 const MINUTE = 60_000;
 
 /**
- * How long the airfields' own forecast may take, ms: the rest is here by then,
- * and does without.
+ * How long a forecast may take that the rest does without, ms, once that is here:
+ * the airfields' own, and for "Where to?" that on the ways there.
  */
-const FIELDS_PATIENCE = 5000;
+export const BESIDE_PATIENCE = 5000;
 
 /** From when on a forecast is old, ms: the GFS model runs every 6 hours. */
 export const OLD = 6 * 60 * MINUTE;
@@ -451,7 +451,7 @@ async function ask(app, flight, request, url, how) {
     // One after the other: without the first the second is of no use.
     const fields =
       answer.status === 200 && fieldsUrl
-        ? await fieldsAnswer(fieldsUrl, signal)
+        ? await answerBeside(fieldsUrl, signal, BESIDE_PATIENCE)
         : null;
     signal.throwIfAborted();
     const read = await app.readWinds(url, answer, fields);
@@ -478,7 +478,7 @@ async function ask(app, flight, request, url, how) {
     }
     const failure = { ...failureBy(error), departure };
     if (failure.code === "wind-limit") {
-      limit();
+      limit(failure.detail);
     }
     const isLost = mine.byItself && wasLeft() && error instanceof FetchFailure;
     return new Promise((resolve) => {
@@ -520,25 +520,22 @@ function doWithout(app, flight, request, failure, here) {
 }
 
 /**
- * Asks for the airfields' own forecast: null where that doesn't come, as the
- * other one does without.
+ * Asks for a forecast that the other one does without: null where it doesn't come.
  *
  * @param {string} url
  * @param {AbortSignal} signal
+ * @param {number} [patience] as answerOf's
  * @returns {Promise<{ url: string, answer: Answer } | null>}
  */
-async function fieldsAnswer(url, signal) {
+export async function answerBeside(url, signal, patience) {
   const stop = new AbortController();
   const stopToo = () => stop.abort(signal.reason);
   signal.addEventListener("abort", stopToo);
   try {
     spend(url);
-    const answer = await answerOf(url, stop, {
-      patience: FIELDS_PATIENCE,
-      redirect: "error",
-    });
+    const answer = await answerOf(url, stop, { patience, redirect: "error" });
     if (answer.status === 429) {
-      limit();
+      limit(new TextDecoder().decode(answer.bytes));
     }
     return { url, answer };
   } catch {

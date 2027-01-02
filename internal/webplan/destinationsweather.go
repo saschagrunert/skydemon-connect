@@ -1,8 +1,12 @@
 package webplan
 
 import (
+	"cmp"
+	"fmt"
 	"slices"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/saschagrunert/skydemon-connect/internal/distances"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
@@ -28,11 +32,14 @@ const (
 // thunderstorm more than anything else, then fog, and what is only on the way less
 // than what is at the airfield.
 const (
-	badStorm    = 100
-	badFog      = 80
-	badSnow     = 50
-	badCross    = 60
-	badFuel     = 40
+	badStorm = 100
+	badFog   = 80
+	badSnow  = 50
+	badCross = 60
+	badShort = 60
+	badFuel  = 40
+	// badRefuel is for a trip there and back that the fuel isn't enough for.
+	badRefuel   = 5
 	badDark     = 30
 	badHigh     = 30
 	badTight    = 25
@@ -72,6 +79,10 @@ type scored struct {
 	Destination
 
 	Score float64
+	// Home is the departure as the flight back lands there, nil without one.
+	Home *DestinationPlace
+	// IsBeside is whether a better one is beside it.
+	IsBeside bool
 }
 
 // destinations answers destinations.
@@ -231,13 +242,11 @@ func (w *wayAir) along(s *sums, off time.Time) waySky {
 
 // found are the best destinations, and the others.
 func (o *outing) found(sky *outingSky) (Destinations, error) {
+	home, _ := o.homeAt(distances.Takeoff, o.TakeoffKg, o.Off, sky.Fields)
 	out := Destinations{
-		Home: o.homeAt(distances.Takeoff, o.Off, sky.Fields), Back: nil,
+		Home: home, Back: nil, BackLast: nil,
 		Found: []Destination{}, Others: []DestinationPlace{},
 		Wind: sky.Way != nil, By: o.by(sky.Fields),
-	}
-	if o.Back != nil {
-		out.Back = new(o.homeAt(distances.Landing, o.Back.Add(o.Most), sky.Fields))
 	}
 
 	var all []scored
@@ -263,11 +272,79 @@ func (o *outing) found(sky *outingSky) (Destinations, error) {
 		}
 	}
 
+	if o.Back != nil && len(out.Found) > 0 {
+		out.Back, out.BackLast = backHome(out.Found, all)
+	}
+
 	return out, nil
 }
 
+// backHome is the departure as the first of the flights back of found lands there,
+// with the marks that it has for each of them, and when the last one lands. What it
+// has for some alone is told at these. The first of all are those of found.
+func backHome(found []Destination, all []scored) (*DestinationPlace, *int64) {
+	first, last := all[0].Home, all[0].Home
+	same := map[string][]Mark{}
+
+	for i := range found {
+		one := all[i].Home
+		if one.At < first.At {
+			first = one
+		}
+
+		if one.At > last.At {
+			last = one
+		}
+
+		for _, mark := range one.Marks {
+			same[markKey(mark)] = append(same[markKey(mark)], mark)
+		}
+	}
+
+	out := *first
+	out.Marks = []Mark{}
+
+	for _, mark := range first.Marks {
+		if like := same[markKey(mark)]; len(like) == len(found) {
+			out.Marks = append(out.Marks, slices.MaxFunc(like, byFigure))
+		}
+	}
+
+	for i := range found {
+		place := &found[i].Back.Place
+
+		for _, mark := range all[i].Home.Marks {
+			if len(same[markKey(mark)]) < len(found) {
+				place.Marks = append(place.Marks, Mark{
+					Kind: mark.Kind, Words: append([]string{"home:"}, mark.Words...),
+				})
+			}
+		}
+	}
+
+	return &out, &last.At
+}
+
+// markKey is the same for marks that differ in a figure alone, as in how many knots
+// are across some minutes later, and byFigure orders these.
+func markKey(mark Mark) string {
+	return string(mark.Kind) + strings.Map(func(r rune) rune {
+		if unicode.IsDigit(r) {
+			return -1
+		}
+
+		return r
+	}, strings.Join(mark.Words, " "))
+}
+
+func byFigure(a, b Mark) int {
+	one, other := strings.Join(a.Words, " "), strings.Join(b.Words, " ")
+
+	return cmp.Or(cmp.Compare(len(one), len(other)), strings.Compare(one, other))
+}
+
 // inTurn orders them, the best first: one beside another that is before it counts
-// less.
+// less, once however many these are.
 func inTurn(all []scored) {
 	for len(all) > 1 {
 		best := 0
@@ -282,7 +359,8 @@ func inTurn(all []scored) {
 		all = all[1:]
 
 		for i := range all {
-			if all[i].isBeside(first) {
+			if !all[i].IsBeside && all[i].isBeside(first) {
+				all[i].IsBeside = true
 				all[i].Score += badBeside
 			}
 		}
@@ -346,8 +424,8 @@ func (o *outing) scored(one *goal, sky *outingSky) (*scored, error) {
 		Place:   outPlace(&one.Field, one.Point, lands, air, look.Marks),
 		Country: o.abroad(one.Point),
 		NM:      tenth(there.NM[1]), Track: trackOf(there.Tracks[1]),
-		Minutes: there.Minutes, LengthM: runway.AvailableM, LeftM: nil, Back: nil,
-		Score: look.Score,
+		Minutes: there.Minutes, LengthM: runway.AvailableM, LeftM: nil, Wet: runway.Wet,
+		Back: nil, Score: look.Score,
 	}
 	if runway.NeedM > 0 {
 		out.LeftM = &runway.LeftM
@@ -356,12 +434,12 @@ func (o *outing) scored(one *goal, sky *outingSky) (*scored, error) {
 	longest := there.Minutes
 
 	if o.Back != nil {
-		back, err := o.back(one, sky)
+		back, err := o.back(one, there, sky)
 		if err != nil || back == nil {
 			return nil, err
 		}
 
-		out.Back = back.Back
+		out.Back, out.Home = back.Back, back.Home
 		out.Score += back.Score
 		longest = max(longest, back.Back.Minutes)
 	}
@@ -376,14 +454,15 @@ func (o *outing) scored(one *goal, sky *outingSky) (*scored, error) {
 	return out, nil
 }
 
-// back is the flight home of a goal, nil as for scored.
-func (o *outing) back(one *goal, sky *outingSky) (*scored, error) {
+// back is the flight home of a goal, where there is the one that got there, nil as
+// for scored.
+func (o *outing) back(one *goal, there *sums, sky *outingSky) (*scored, error) {
 	home, err := o.flown(one.Home, *o.Back, sky)
 	if err != nil || home == nil {
 		return nil, err
 	}
 
-	takeoffKg, _, _ := home.fieldWeights(nil)
+	takeoffKg, landingKg, _ := home.fieldWeights(nil)
 
 	air, runway := o.runwayAt(distances.Takeoff, one, takeoffKg, *o.Back, sky)
 	if runway == nil {
@@ -397,17 +476,19 @@ func (o *outing) back(one *goal, sky *outingSky) (*scored, error) {
 	look.dark(one.Point, &one.Field, *o.Back)
 	look.hours(one.Field.factsAt(o.Craft, o.Back, o.Now))
 
-	// That it is dark at home by then is told once, see homeAt.
-	if darkAt(o.Point, o.Home.ID, o.Back.Add(time.Duration(home.Minutes)*time.Minute)) != nil {
-		look.Score += badDark
+	if fuelLack(there) == "" && fuelLack(home) == "" && !isEnoughFor(there, home) {
+		look.mark(MarkWarning, badRefuel, "refuel there")
 	}
+
+	lands := o.Back.Add(time.Duration(home.Minutes) * time.Minute)
+	place, bad := o.homeAt(distances.Landing, landingKg, lands, sky.Fields)
 
 	return &scored{
 		Back: &DestinationBack{
 			Place:   outPlace(&one.Field, one.Point, *o.Back, air, look.Marks),
 			Minutes: home.Minutes,
 		},
-		Score: look.Score,
+		Score: look.Score + bad, Home: &place,
 	}, nil
 }
 
@@ -430,7 +511,7 @@ func (o *outing) flown(by *line, off time.Time, sky *outingSky) (*sums, error) {
 // nobody knows the air, or none of the runways is long enough in it.
 func (o *outing) runwayAt(
 	use distances.Op, one *goal, weightKg int, when time.Time, sky *outingSky,
-) (*airfieldAir, *distances.EndSums) {
+) (*airfieldAir, *takenEnd) {
 	air := sky.Fields.groundAt(one.Point, when)
 	if air == nil {
 		return nil, nil
@@ -456,25 +537,36 @@ func (o *outing) abroad(to *flightplan.Point) string {
 	return name
 }
 
-// homeAt is the weather at the departure at a time, to take off or to land.
-func (o *outing) homeAt(use distances.Op, when time.Time, fields *winds) DestinationPlace {
-	air := fields.groundAt(o.Point, when)
-	if air == nil {
-		return outPlace(&o.Home, o.Point, when, nil, []Mark{})
+// homeAt is the departure at a time, to take off or to land at a weight, 0 for not
+// known, and what counts against it then.
+func (o *outing) homeAt(
+	use distances.Op, weightKg int, when time.Time, fields *winds,
+) (DestinationPlace, float64) {
+	air, look := fields.groundAt(o.Point, when), o.judge()
+
+	if air != nil {
+		runway := o.runwayIn(use, o.endsOf(&o.Home), &o.Home, weightKg, air)
+		look.field(air, runway)
+		look.runway(runway)
 	}
 
-	runway := o.runwayIn(use, o.endsOf(&o.Home), &o.Home, 0, air)
-	look := o.judge()
-	look.field(air, runway)
 	look.dark(o.Point, &o.Home, when)
+	look.hours(o.Home.factsAt(o.Craft, &when, o.Now))
 
-	return outPlace(&o.Home, o.Point, when, air, look.Marks)
+	return outPlace(&o.Home, o.Point, when, air, look.Marks), look.Score
+}
+
+// takenEnd is the runway taken of an airfield: Wet is whether it counts as that.
+type takenEnd struct {
+	distances.EndSums
+
+	Wet bool
 }
 
 // runwayIn is the runway of ends for an air, as Sums takes it, nil without any.
 func (o *outing) runwayIn(
 	op distances.Op, ends []distances.End, field *Airfield, kg int, air *airfieldAir,
-) *distances.EndSums {
+) *takenEnd {
 	ask := &distances.Field{
 		Op: op, Kg: float64(kg), State: distances.Dry, Ends: ends,
 		ElevationFt: new(float64(field.elevation())),
@@ -489,7 +581,8 @@ func (o *outing) runwayIn(
 		return nil
 	}
 
-	return &sums.Ends[0]
+	return &takenEnd{EndSums: sums.Ends[0], Wet: ask.State == distances.Wet &&
+		sums.Ends[0].NeedM > 0 && !slices.Contains(sums.Assumed, distances.WetNotCounted)}
 }
 
 // outPlace is an airfield with its weather as the flight is there, air nil for not
@@ -567,7 +660,7 @@ func (j *judged) mark(kind MarkKind, bad float64, words string) {
 
 // field judges the weather at an airfield by all models that have it there: what any
 // of them has is told, and by which where that isn't the one that counts.
-func (j *judged) field(air *airfieldAir, runway *distances.EndSums) {
+func (j *judged) field(air *airfieldAir, runway *takenEnd) {
 	all := append([]*airfieldAir{air}, air.Others...)
 
 	for _, one := range []struct {
@@ -619,7 +712,7 @@ func byOther(all []*airfieldAir, i int) string {
 
 // wind judges the wind on a runway, nil for not known, by the model that has the
 // most of it across.
-func (j *judged) wind(all []*airfieldAir, runway *distances.EndSums) {
+func (j *judged) wind(all []*airfieldAir, runway *takenEnd) {
 	gust, gusty, across, most := 0, 0, 0, 0
 
 	for i, one := range all {
@@ -638,7 +731,7 @@ func (j *judged) wind(all []*airfieldAir, runway *distances.EndSums) {
 			continue
 		}
 
-		if kt := blows.mostAcross(runway); kt > across {
+		if kt := blows.mostAcross(&runway.EndSums); kt > across {
 			across, most = kt, i
 		}
 	}
@@ -673,19 +766,62 @@ func (j *judged) way(sky waySky) {
 	j.Score += badWayCloud * sky.Low / percents * sky.Low / percents
 }
 
-// flight judges the flight s, which a runway of a goal is for.
-func (j *judged) flight(s *sums, runway *distances.EndSums) {
-	if runway.Verdict == distances.Tight {
-		j.mark(MarkWarning, badTight, "runway tight")
+// runway judges the runway taken, nil for none.
+func (j *judged) runway(one *takenEnd) {
+	if one == nil {
+		return
 	}
 
-	if s.Fueled && (s.Left < 0 || s.Needed != nil && s.Needed.Spare != nil && *s.Needed.Spare < 0) {
-		j.mark(MarkWarning, badFuel, "needs more fuel than usual")
+	wet := ""
+	if one.Wet {
+		wet = " when wet"
+	}
+
+	switch one.Verdict {
+	case distances.Short:
+		j.mark(MarkBad, badShort, "runway "+prose.Thousands(-one.LeftM)+nbsp+"m too short"+wet)
+	case distances.Tight:
+		j.mark(MarkWarning, badTight, "runway tight"+wet)
+	case distances.OK, distances.None:
+	}
+}
+
+// flight judges the flight s, which a runway of a goal is for.
+func (j *judged) flight(s *sums, runway *takenEnd) {
+	j.runway(runway)
+
+	if lack := fuelLack(s); lack != "" {
+		j.mark(MarkWarning, badFuel, lack)
 	}
 
 	if level := slices.Max(s.Levels); level > highVFRFt {
 		j.mark(MarkKnown, badHigh, "high ground, at "+prose.Thousands(level)+nbsp+"ft")
 	}
+}
+
+// fuelLack is why the fuel s has, the usual, isn't enough, "" where it is, or nobody
+// knows: by the aircraft's own reserves and by the rule, as the flight's page has it.
+func fuelLack(s *sums) string {
+	switch {
+	case !s.Fueled:
+	case s.Left < 0 || s.Needed != nil && s.Needed.Spare != nil && *s.Needed.Spare < 0:
+		return "needs more fuel than usual"
+	case s.LeftMin < s.ruleMin():
+		return fmt.Sprintf("lands with %d%smin of fuel, the rule is %d%smin",
+			s.LeftMin, nbsp, s.ruleMin(), nbsp)
+	}
+
+	return ""
+}
+
+// isEnoughFor reports whether the fuel for two flights, one after the other, is there
+// without refuelling, as the page of their trip has it, also where nobody knows.
+func isEnoughFor(there, home *sums) bool {
+	trip := tripOf("", []*sums{there, home})
+	last := trip.Flights[len(trip.Flights)-1]
+
+	return trip.Left == nil || trip.LeftMin == nil ||
+		*trip.Left >= 0 && *trip.LeftMin >= trip.RuleMin && (last.Spare == nil || *last.Spare >= 0)
 }
 
 // hours judges whether an airfield is open by its facts, nil for none.

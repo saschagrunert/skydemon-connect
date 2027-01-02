@@ -1232,16 +1232,24 @@ Where to fly to by the weather:
     days from now. Later than those days its forecast counts as well, but is
     marked as uncertain.
 60. What counts at the airfield is the weather as you land, and as you leave
-    again, of all models that have it there, and on the way the wind and the sky
-    of GFS alone. Each has points against it, the fewest come first: 100 for a
-    thunderstorm or freezing rain, 80 for fog, 60 for a crosswind over your limit
-    or an airfield closed then, 50 for snow, up to 40 each for low clouds and
-    rain, 30 in the dark, 25 for a tight runway. One within 25 NM of a better one
-    gets 25, and one with a runway of 3,000 m or more 20, as large airports seldom
-    want small aircraft.
-61. Its marks have a ring where a model alone says so, and an amber triangle for a
-    crosswind over your limit, a tight runway, too little fuel, or an airfield
-    that is closed then. METARs, TAFs and your minima count once you open one.
+    again, of all models that have it there, at home the weather as you land
+    there, and on the way the wind and the sky of GFS alone. Each has points
+    against it, the fewest come first: 100 for a thunderstorm or freezing rain,
+    80 for fog, 60 for a crosswind over your limit, a runway too short or an
+    airfield closed then, 50 for snow, up to 40 each for low clouds and rain, 40
+    for less fuel left than your reserves or the final reserve of 9, 30 in the
+    dark, 25 for a tight runway, 5 where you have to refuel there for the way
+    back. A runway counts as wet in rain of 0.1 mm an hour and more, while the
+    flight's page counts it dry until you pick wet. One within 25 NM of a better
+    one gets 25, once, and one with a runway of 3,000 m or more 20, as large
+    airports seldom want small aircraft.
+61. Its marks have a ring where a model alone says so, a red dot for a runway too
+    short, and an amber triangle for a crosswind over your limit, a tight runway,
+    too little fuel, refuelling there, or an airfield that is closed then. What
+    is so at home after every flight is said once, above them all. METARs, TAFs
+    and your minima count once you open one.
+62. What was found stays, in the aircraft it was looked for in, until 30 minutes
+    past the time you leave, or until its weather is 6 hours old.
 
 ## When the cockpit is set up
 

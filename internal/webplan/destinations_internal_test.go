@@ -139,14 +139,30 @@ func outingFields() []string {
 	}
 }
 
-// outingPlanner has these and an aircraft, and each change made to one of the lines.
+// outingPlanner has these and an aircraft, and each change made to one of the lines:
+// more behind it, or behind "=" other runways.
 func outingPlanner(tb testing.TB, more map[string]string) (*Planner, DestinationsArg) {
 	tb.Helper()
 
-	p, lines := quickPlanner(tb), outingFields()
+	return outingIn(tb, quickPlanner(tb), more)
+}
+
+// outingIn is the same of a planner that has the aircraft.
+func outingIn(tb testing.TB, p *Planner, more map[string]string) (*Planner, DestinationsArg) {
+	tb.Helper()
+
+	lines := outingFields()
 	for i, line := range lines {
 		for code, text := range more {
-			if strings.Contains(line, "\t"+code+"\t") {
+			if !strings.Contains(line, "\t"+code+"\t") {
+				continue
+			}
+
+			if runway, ok := strings.CutPrefix(text, "="); ok {
+				parts := strings.Split(line, "\t")
+				parts[6] = runway
+				lines[i] = strings.Join(parts, "\t")
+			} else {
 				lines[i] += text
 			}
 		}
@@ -359,6 +375,12 @@ func TestDestinations(t *testing.T) {
 			want: "EBWW, EDSX, EDNN (PPR from 10:00Z), EDSS (PPR), EDEE (!Closed from 10:00Z)",
 		},
 		{
+			name: "closed as the flight leaves for home",
+			more: map[string]string{"EDEE": "\t\t- * 0700/1600"},
+			back: 3 * time.Hour,
+			want: "EBWW back, EDNN back, EDSS back, EDSX back, EDEE back (!Closed from 16:00Z)",
+		},
+		{
 			name: "a storm when the flight leaves for home, and in the dark",
 			back: 6 * time.Hour,
 			sky: func(lat, _ float64, when time.Time, _ string, v map[string]float64) {
@@ -439,7 +461,9 @@ func TestDestinationsFigures(t *testing.T) {
 
 	if !got.Wind || !slices.Equal(got.By, []string{"ICON-D2"}) ||
 		got.Home.Airfield.ID != "EDKB" || got.Home.Weather.Sky != SkyClear ||
-		got.Home.At != arg.Departure || got.Back.At != *arg.Back+time.Hour.Milliseconds() {
+		got.Home.At != arg.Departure ||
+		got.Back.At != *arg.Back+(40*time.Minute).Milliseconds() ||
+		*got.BackLast != *arg.Back+(58*time.Minute).Milliseconds() {
 		t.Errorf("%+v", got)
 	}
 
@@ -630,7 +654,8 @@ func TestDestinationsWay(t *testing.T) {
 func TestJudged(t *testing.T) {
 	t.Parallel()
 
-	good := &distances.EndSums{Verdict: distances.OK}
+	byDay := &pick{Route: &planned{Head: Route{Rules: RulesVFR}}}
+	good := &takenEnd{Verdict: distances.OK}
 	hours := func(state HoursState, words string) *FieldFacts {
 		return &FieldFacts{Hours: &FieldHours{State: state, Words: words}}
 	}
@@ -641,7 +666,7 @@ func TestJudged(t *testing.T) {
 		bad   float64
 	}{
 		"tight": {func(j *judged) {
-			j.flight(&sums{Levels: []int{2500}}, &distances.EndSums{Verdict: distances.Tight})
+			j.flight(&sums{Levels: []int{2500}}, &takenEnd{Verdict: distances.Tight})
 		}, "!runway tight", badTight},
 		"empty": {func(j *judged) {
 			j.flight(&sums{Levels: []int{2500}, Fueled: true, Left: -1}, good)
@@ -651,8 +676,14 @@ func TestJudged(t *testing.T) {
 			j.flight(&sums{Levels: []int{2500}, Fueled: true, Left: 1, Needed: need}, good)
 		}, "!needs more fuel than usual", badFuel},
 		"enough": {func(j *judged) {
-			j.flight(&sums{Levels: []int{2500}, Fueled: true, Left: 1}, good)
+			j.flight(&sums{Levels: []int{2500}, Pick: byDay, Fueled: true, Left: 1, LeftMin: 30}, good)
 		}, "", 0},
+		"rule": {func(j *judged) {
+			j.flight(&sums{Levels: []int{2500}, Pick: byDay, Fueled: true, Left: 1, LeftMin: 29}, good)
+		}, "!lands with 29 min of fuel, the rule is 30 min", badFuel},
+		"short": {func(j *judged) {
+			j.runway(&takenEnd{Verdict: distances.Short, LeftM: -1200, Wet: true})
+		}, "!!runway 1,200 m too short when wet", badShort},
 		"unknown hours": {func(j *judged) { j.hours(nil); j.hours(&FieldFacts{}) }, "", 0},
 		"ppr":           {func(j *judged) { j.hours(&FieldFacts{PPR: true}) }, "PPR", badAsk},
 		"closed":        {func(j *judged) { j.hours(hours(HoursShut, "closed")) }, "!closed", badShut},

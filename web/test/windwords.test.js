@@ -116,6 +116,10 @@ test("no forecast is told with its reason, and whether to ask again", () => {
   assert.deepEqual(said("late"), ["Open-Meteo doesn't answer.", true]);
   assert.match(said("unreachable")[0], /^Open-Meteo can't be reached/);
   assert.match(said("wind-limit")[0], /no more requests .* Try again later\.$/);
+  assert.match(
+    said("wind-limit", "Minutely API request limit exceeded.")[0],
+    / Try again in a minute\.$/,
+  );
   assert.deepEqual(said("wind-refused", "Bad hour"), [
     "Open-Meteo refused: Bad hour",
     true,

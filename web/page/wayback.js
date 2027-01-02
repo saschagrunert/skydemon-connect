@@ -87,11 +87,12 @@ async function addWayBack(app, flight, plan) {
  * @param {App} app
  * @param {string} id Flight.id
  * @param {number} departure
+ * @returns {Promise<string>} the Flight.id of that, "" for none
  */
 export async function makeWayBack(app, id, departure) {
   const flight = flightOf(app.state.list, id);
   if (!flight || !app.planner) {
-    return;
+    return "";
   }
   const picks = picksOf(planOf(app, flight, null));
   const arg = { flight: id, picks, departure: null };
@@ -105,4 +106,5 @@ export async function makeWayBack(app, id, departure) {
     did.departure = departure;
     did.picks = aircraft ? { aircraft } : {};
   }
+  return back;
 }

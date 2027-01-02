@@ -1838,8 +1838,13 @@ test("airfields to fly to in the weather of then", () => {
   const arg = {
     ...{ search, fieldsStatus: 200, fieldsSize: fields.length, wayStatus: 200 },
   };
-  const { home, back, found, wind } = desk.ask("destinations", arg, answers);
-  assert.deepEqual([home.at, back.at], [search.departure, search.back + 36e5]);
+  const all = desk.ask("destinations", arg, answers);
+  const { home, back, backLast, found, wind } = all;
+  const lands = found.map((one) => search.back + one.back.minutes * 60_000);
+  assert.deepEqual(
+    [home.at, back.at, backLast],
+    [search.departure, Math.min(...lands), Math.max(...lands)],
+  );
   assert.equal(wind, true);
   const [first] = found;
   assert.equal(first.place.airfield.id, "EDFE");

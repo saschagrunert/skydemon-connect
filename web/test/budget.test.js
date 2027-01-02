@@ -69,3 +69,24 @@ test("once Open-Meteo takes no more, that is so for an hour", () => {
   pass(1);
   assert.equal(isLimited(), false);
 });
+
+test("it says itself how long that is so", () => {
+  const until = (said) => {
+    limit(said);
+    const from = Date.now();
+    while (isLimited()) {
+      pass(MINUTE);
+    }
+    return (Date.now() - from) / MINUTE;
+  };
+  const said = (when) =>
+    `{"reason":"${when} API request limit exceeded. Please try again later."}`;
+  assert.equal(until(said("Minutely")), 1);
+  assert.equal(until(said("Hourly")), 60);
+  // One for a minute doesn't end a longer one.
+  limit(said("Hourly"));
+  assert.equal(until(said("Minutely")), 60);
+  // That of a day begins anew with the day, by UTC.
+  const passed = (Date.now() / MINUTE) % (24 * 60);
+  assert.equal(until(said("Daily")), 24 * 60 - passed);
+});
