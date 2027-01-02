@@ -877,6 +877,18 @@ dialog .panel .btn.stay {
   margin-top: 6px;
 }
 
+/* A backup, and back from one. */
+.backup {
+  display: flex;
+  gap: 8px;
+  max-width: 30rem;
+  margin: 12px 0;
+}
+
+.backup .btn {
+  flex: 1 1 0;
+}
+
 .stored .who {
   display: flex;
   flex-wrap: wrap;

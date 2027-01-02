@@ -1,7 +1,8 @@
 /**
  * The sheet a flight leaves the page by, but to SimBrief and SkyDemon: as a
- * link to this page, which holds all of it and of its trip, as a flight plan
- * for VATSIM or any other network, and as a route for Navigraph Charts.
+ * link to this page, which holds all of it and of its trip, or its route alone,
+ * as a flight plan for VATSIM or any other network, and as a route for
+ * Navigraph Charts.
  */
 
 /**
@@ -19,19 +20,20 @@
 /** @import { Child } from "./dom.js" */
 
 import { toClipboard } from "./copy.js";
-import { h } from "./dom.js";
+import { h, s } from "./dom.js";
 import { shownOf } from "./lengthform.js";
 import { titleOf } from "./lastwords.js";
-import { linkOf } from "./link.js";
+import { endsOf, linkOf, routeLinkOf } from "./link.js";
 import { away, button, dot, nb, tick } from "./parts.js";
 import { flightOf, picksOf, tripOf } from "./picks.js";
 import { CallError } from "./planner.js";
+import { qrOf } from "./qr.js";
 import { clock, counted, listed, weight, zulu, zuluOfDay } from "./text.js";
 
 const LABEL = "Send or file";
 
 /** What can be copied in the sheet. */
-/** @typedef {"link" | "plan"} Copied */
+/** @typedef {"link" | "route" | "plan"} Copied */
 
 /** What was done in the sheet since it was opened. */
 let did = nothing();
@@ -91,6 +93,7 @@ function panel(app) {
       { class: "panel sending" },
       h("h2", null, LABEL),
       linkPart(app, shown.flight, shown.plan),
+      shortPart(app, shown.flight, shown.plan),
       planPart(app, shown.flight, shown.plan),
       routePart(app, shown.flight, shown.plan),
       did.isRefused &&
@@ -232,7 +235,7 @@ function linkPart(app, flight, plan) {
       button(
         "share-link",
         "Send as a link",
-        () => void share(app, title, url),
+        () => void share(app, "link", title, url),
         { main: true, small },
       ),
     button(
@@ -251,19 +254,104 @@ function linkPart(app, flight, plan) {
  * of it, but where there is none: then the link is copied.
  *
  * @param {App} app
+ * @param {"link" | "route"} what
  * @param {string} title
  * @param {string} url
  */
-async function share(app, title, url) {
+async function share(app, what, title, url) {
   try {
     await navigator.share({ title, url });
   } catch (error) {
     // Closed by the pilot, or already open.
     const { name } = error instanceof Error ? error : new Error();
     if (name !== "AbortError" && name !== "InvalidStateError") {
-      await copy(app, "link", url, "Link copied");
+      await copy(app, what, url, "Link copied");
     }
   }
+}
+
+/**
+ * The route alone as a link, short enough for a QR code: on a PC that is there,
+ * too, for the phone. Whoever opens it has it in an aircraft of their own.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
+ */
+function shortPart(app, flight, plan) {
+  const { text } = app.planner?.ask("shortRoute", {
+    flight: flight.id,
+    picks: picksOf(plan),
+  }) ?? { text: "" };
+  if (!text) {
+    return null;
+  }
+  const url = routeLinkOf(text);
+  // Not the flight's title, which may be what the pilot called its file.
+  const title = endsOf(text);
+  const { touch } = app.room;
+  const small = "no people, no aircraft";
+  return h(
+    "section",
+    null,
+    headingOf(app, flight, "Route only"),
+    touch && "share" in navigator
+      ? button(
+          "share-route",
+          "Send the route",
+          () => void share(app, "route", title, url),
+          { small },
+        )
+      : button(
+          "copy-route",
+          copyWords("route", "Copy the route link", "Route link copied"),
+          () => void copy(app, "route", url, "Route link copied"),
+          { small },
+        ),
+    !touch && codeOf(url),
+  );
+}
+
+/** How many modules of light a QR code has around it. */
+const QUIET = 4;
+
+/**
+ * A link as a QR code, null where it is too long for one.
+ *
+ * @param {string} url
+ */
+function codeOf(url) {
+  const rows = qrOf(url);
+  if (!rows) {
+    return null;
+  }
+  const side = rows.length + 2 * QUIET;
+  // A bar for each dark run of a row.
+  const bars = rows.flatMap((row, y) =>
+    [
+      ...row
+        .map((dark) => (dark ? "1" : "0"))
+        .join("")
+        .matchAll(/1+/g),
+    ].map(
+      ({ 0: run, index }) =>
+        `M${index + QUIET} ${y + QUIET}h${run.length}v1h-${run.length}z`,
+    ),
+  );
+  return h(
+    "p",
+    { class: "code" },
+    s(
+      "svg",
+      {
+        viewBox: `0 0 ${side} ${side}`,
+        role: "img",
+        "aria-label": "QR code of the route link",
+      },
+      s("path", { d: bars.join("") }),
+    ),
+    h("span", null, "Or scan it with your phone"),
+  );
 }
 
 /**

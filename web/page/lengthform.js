@@ -10,7 +10,7 @@
 import { h } from "./dom.js";
 import { classes, dot } from "./parts.js";
 import { flightOf, planOf } from "./picks.js";
-import { isByLink, keepsMine } from "./store.js";
+import { askToStay, isByLink, keepsMine } from "./store.js";
 import { tripTotals } from "./trip.js";
 
 /**
@@ -116,6 +116,9 @@ export function keptPart({ state: { example } }) {
  */
 export function keepOwn(app, change) {
   const isPromised = keepsMine();
+  if (isPromised && app.isOwn) {
+    askToStay();
+  }
   return app.changeMine(change) || !isPromised;
 }
 

@@ -458,16 +458,14 @@ function isAlikeInFuel(choice, unit, list) {
   );
 }
 
-/** Below so many minutes in the tanks at the landing is little. */
-const LITTLE_LEFT = 30;
-
 /**
- * Whether the fuel lasts, but hardly longer than the flight.
+ * Whether the fuel lasts, but what is left is less than the final reserve that
+ * the rule asks for, see Choice.ruleMin.
  *
- * @param {Pick<Choice, "left" | "leftMin">} choice
+ * @param {Pick<Choice, "left" | "leftMin" | "ruleMin">} choice
  */
-export const isLittle = ({ left, leftMin }) =>
-  left !== null && left >= 0 && leftMin !== null && leftMin < LITTLE_LEFT;
+export const isLittle = ({ left, leftMin, ruleMin }) =>
+  left !== null && left >= 0 && leftMin !== null && leftMin < ruleMin;
 
 /**
  * How much fuel a choice lacks to have its reserves, too, 0 where it has
@@ -528,7 +526,7 @@ function doubtsBeside(choice, unit, list) {
 
 /**
  * What is wrong with a choice: that its fuel doesn't last, that it lasts but
- * is less than with the reserves, or that it hardly lasts, that it is too
+ * is less than with the reserves, or less than the rule asks for, that it is too
  * heavy, and that it is out of balance, each in its forms, longest first,
  * none for what is right. Of the first three it is the first that goes.
  *

@@ -2029,7 +2029,9 @@ browserTest(
       "This browser",
       "your last five flights, as whole files with names and weights of people, until you forget them",
       "A link you send",
-      "the flight's file, with those names and weights",
+      "the flight's file, with those names and weights, or the route alone",
+      "A backup you save",
+      "your aircraft and figures, with names and weights",
     ]);
     assert.doesNotMatch(await words(), /Share/);
     assert.equal(

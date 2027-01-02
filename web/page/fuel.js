@@ -7,6 +7,7 @@
 /**
  * @import {
  *   Airfield,
+ *   Choice,
  *   Diversion,
  *   Fuel,
  *   FuelUnit,
@@ -21,6 +22,7 @@
 /** @import { Mark } from "./parts.js" */
 /** @import { GoingOn } from "./trip.js" */
 
+import { belowMinimum, isLittle } from "../draw/scene.js";
 import { altitudeText, aboutFeet, pointText } from "../draw/words.js";
 import { h } from "./dom.js";
 import { fold } from "./fold.js";
@@ -90,6 +92,9 @@ export function fuelCard(app, plan, about) {
  * @property {string} detail how long, or how much of the trip
  * @property {number} fuel
  */
+
+/** The final reserve by the rule for VFR by day, see Choice.ruleMin. */
+const DAY = 30;
 
 /** The colour of each line in the bar: what is flown, and what is kept. */
 const COLOURS = {
@@ -195,6 +200,7 @@ function neededCard(app, plan, needed, about) {
           goingOn.spare !== null &&
           h("span", null, goingOnWords(goingOn, goingOn.spare)),
       ),
+      ruleLine(flown, route),
       usable !== null && neededBar(lines, total, usable),
       (spare ?? 0) < 0 && change && h("p", { class: "fine" }, change),
     ],
@@ -211,6 +217,30 @@ function neededCard(app, plan, needed, about) {
       nearbyPart(app, plan, about),
     ],
   });
+}
+
+/**
+ * That what is left is less than the rule asks for, null where it isn't, or
+ * where the aircraft's own reserves say more already.
+ *
+ * @param {Choice} flown
+ * @param {Route} route
+ */
+const ruleLine = (flown, route) =>
+  isLittle(flown) &&
+  belowMinimum(flown) === 0 &&
+  h("p", { class: "fine look rule" }, dot(), ruleWords(flown, route));
+
+/**
+ * @param {Pick<Choice, "leftMin" | "ruleMin">} flown
+ * @param {Pick<Route, "rules">} route
+ */
+export function ruleWords({ leftMin, ruleMin }, { rules }) {
+  const isNight = rules === "VFR" && ruleMin > DAY;
+  const when = isNight ? "at night" : rules === "VFR" ? "by day" : "by IFR";
+  return unbroken(
+    `${clock(leftMin ?? 0, true)} left at landing: the rule is ${ruleMin}\u00a0min ${when}.`,
+  );
 }
 
 /** What is in the tanks where the route doesn't say it: see Fuel.from. */
@@ -577,6 +607,7 @@ function usedCard(app, plan, fuel, about) {
           emptyWords(plan, fuel, fuel.empty, inHours),
         ),
       fuel.left < 0 && change && h("p", { class: "fine" }, change),
+      ruleLine(plan.flown, route),
       missing && h("p", { class: "fine look" }, dot("open"), missing),
       alternateWords(plan, route, fuel.unit),
     ],

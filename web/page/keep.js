@@ -68,6 +68,22 @@ async function keep(app, planner, id, allowed) {
 }
 
 /**
+ * Keeps several aircraft, one after the other, as those of a backup. It says
+ * whether the browser stored all.
+ *
+ * @param {App} app
+ * @param {Planner} planner
+ * @param {string[]} ids Aircraft.id of each
+ */
+export async function keepAll(app, planner, ids) {
+  let all = true;
+  for (const id of ids) {
+    all = (await keep(app, planner, id)) && all;
+  }
+  return all;
+}
+
+/**
  * Keeps the aircraft of files just opened, where this device doesn't have
  * them yet, or has the version before: that of an .aircraft file is the
  * pilot's newest, and so is one that came with a route opened again. Another

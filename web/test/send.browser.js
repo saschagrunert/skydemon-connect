@@ -6,16 +6,19 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { filesOf } from "../page/link.js";
+import { qrOf } from "../page/qr.js";
 import { browserTest } from "./browsers.js";
 import {
   CESSNA,
   PC,
   PHONE,
   act,
+  aircraftStored,
   answerOf,
   answers,
   changed,
   fakeClipboard,
+  flightsKept,
   headline,
   importAs,
   load,
@@ -26,6 +29,7 @@ import {
   textOf,
 } from "./pilot.js";
 import { follow } from "./linked.js";
+import { faults } from "./measures.js";
 import { linkTo } from "./zip.js";
 
 const ROUTE = "EDKB-EDFE.flightplan";
@@ -59,6 +63,17 @@ const shared = async (page) => {
   return page.evaluate(() => globalThis.shared);
 };
 const both = (page) => textOf(page.locator(".both"));
+
+/** The modules of a QR code by its drawing, without the light around it. */
+const drawnIn = (code) =>
+  code.evaluate((element) => {
+    const side = element.viewBox.baseVal.width;
+    const path = element.querySelector("path");
+    const isDark = (x, y) => path.isPointInFill({ x: x + 4.5, y: y + 4.5 });
+    return Array.from({ length: side - 8 }, (_, y) =>
+      Array.from({ length: side - 8 }, (_, x) => isDark(x, y)),
+    );
+  });
 
 /** Opens the sheet by its button, of which only one is there. */
 async function openSheet(page) {
@@ -107,6 +122,81 @@ browserTest(
     assert.equal(figures(mine)[0], "Time 42 min");
     assert.deepEqual(figures(await answers(other)), figures(mine));
     await other.close();
+  },
+);
+
+browserTest(
+  "the route alone goes as a link and a QR code, without people or aircraft",
+  PC,
+  async ({ page, url }) => {
+    await fakeClipboard(page);
+    await page.goto(url);
+    await open(page, ROUTE);
+    await title(page);
+    await aircraftStored(page, "D-EXXX");
+    await row(page, "6,500 ft").click();
+    await settled(page);
+
+    await openSheet(page);
+    await tap(page, "copy-route");
+    await act(page, "copy-route").getByText("Route link copied").waitFor();
+    const link = (await copied(page)).at(-1);
+    assert.match(
+      link.slice(url.length),
+      /^#route=EDKB\/N0\d{3}A065_504149N0071833E_502703N0074818E_500317N0083236E_EDFE$/,
+    );
+    const code = sheet(page).getByRole("img", { name: /^QR code/ });
+    assert.deepEqual(await drawnIn(code), qrOf(link));
+
+    // Whoever has it opens it in an aircraft of theirs, by a tap.
+    const other = await page.context().newPage();
+    await other.goto(link);
+    assert.equal(new URL(other.url()).hash, "");
+    const field = other.locator("#paste-text");
+    await field.waitFor();
+    await other.getByText(/^EDKB → 504149N.* → EDFE, 74\sNM$/).waitFor();
+    assert.match(await field.inputValue(), /^EDKB\/N0\d{3}A065 504149N/);
+    await settled(other);
+    assert.deepEqual(await faults(other), []);
+    await flightsKept(other, 1);
+    await tap(other, "paste");
+    await title(other);
+    await settled(other);
+    assert.match(await textOf(other.locator(".legs")), / Waypoint 6,500 /);
+    await other.close();
+  },
+);
+
+browserTest(
+  "a route in a link is there without an aircraft, and comes while the page is open",
+  PHONE,
+  async ({ page, url }) => {
+    await fakeShare(page);
+    await page.goto(url + "#route=EDKB_EDFE");
+    await page
+      .getByText(/^Bonn-Hangelar → Frankfurt-Egelsbach, 74\sNM$/)
+      .waitFor();
+    await act(page, "paste-aircraft").waitFor();
+    await settled(page);
+    assert.deepEqual(await faults(page), []);
+
+    await open(page, ROUTE);
+    await title(page);
+    await openSheet(page);
+    await tap(page, "share-route");
+    const { url: link, title: name } = await page.evaluate(
+      () => globalThis.shared,
+    );
+    assert.equal(name, "EDKB to EDFE");
+    assert.match(link.slice(url.length), /^#route=EDKB\/N0\d{3}A045_5/);
+    // A phone needs no code of its own.
+    assert.equal(await sheet(page).locator(".code").count(), 0);
+
+    await follow(page, new URL(link).hash);
+    const field = page.locator("#paste-text");
+    await page.getByText(/^EDKB → 504149N.* → EDFE, 74\sNM$/).waitFor();
+    assert.match(await field.inputValue(), /^EDKB\/N0/);
+    assert.equal(await sheet(page).count(), 0);
   },
 );
 

@@ -52,19 +52,15 @@ func daylightNote(s *sums, add adder) {
 		return
 	}
 
-	from, last, lands := r.start(), r.start(), off
-	if s.Flown != nil {
-		last, lands = r.end(), off.Add(time.Duration(s.Minutes)*time.Minute)
-	}
-
 	verb, least := "Takes off ", ""
 	if r.Head.Source == SourceSimBrief {
 		verb, least = "Off blocks ", "at least "
-		// The flight may be at night only by how long it taxies.
-		lands = lands.Add(longestTaxi)
 	}
 
-	ends, plan := s.nightEnds(off), planAtNight(from, last, off, lands)
+	ends, plan := s.nightEnds(off), ""
+	if s.isAtNight(off) {
+		plan = nightPlan
+	}
 
 	switch start, end := ends.Start, ends.End; {
 	case start == nil && end == nil:
@@ -77,21 +73,74 @@ func daylightNote(s *sums, add adder) {
 	}
 }
 
-// planAtNight is nightPlan where the civil twilight is over at any minute of a
-// flight, straight from one point to another, else "": a short night of the
-// summer may begin and end on the way.
-func planAtNight(from, last *flightplan.Point, off, lands time.Time) string {
+// isAtNight reports whether any of s, which leaves at off, is at night, see
+// nightBetween.
+func (s *sums) isAtNight(off time.Time) bool {
+	r := s.Pick.Route
+
+	from, last, lands := r.start(), r.start(), off
+	if s.Flown != nil {
+		last, lands = r.end(), off.Add(time.Duration(s.Minutes)*time.Minute)
+	}
+
+	if r.Head.Source == SourceSimBrief {
+		// The flight may be at night only by how long it taxies.
+		lands = lands.Add(longestTaxi)
+	}
+
+	return nightBetween(from, last, off, lands)
+}
+
+// nightBetween reports whether the civil twilight is over at any minute of a
+// flight, straight from one point to another: a short night of the summer may
+// begin and end on the way.
+func nightBetween(from, last *flightplan.Point, off, lands time.Time) bool {
 	north, east := last.Lat-from.Lat, position.Norm180(last.Lon-from.Lon)
 	long := max(lands.Sub(off), time.Minute)
 
 	for at := off; !at.After(lands); at = at.Add(time.Minute) {
 		part := float64(at.Sub(off)) / float64(long)
 		if !isAbove(sunDeep, from.Lat+part*north, from.Lon+part*east, at) {
-			return nightPlan
+			return true
 		}
 	}
 
-	return ""
+	return false
+}
+
+const (
+	// dayReserveMin and nightReserveMin are how many minutes of fuel an aeroplane
+	// is to land with at least, by EASA's AMC1 NCO.OP.125(b): the second at night
+	// and by IFR. It counts them at holding speed, which burns less than the cruise
+	// does that the page counts what is left by.
+	dayReserveMin   = 30
+	nightReserveMin = 45
+)
+
+// ruleMin is which of the two s is to land with. Without a time it is by day, and
+// of a route that is IFR in part nobody knows here that its end isn't.
+func (s *sums) ruleMin() int {
+	if s.Pick.Route.Head.Rules != RulesVFR {
+		return nightReserveMin
+	}
+
+	if off, ok := s.leaves(); ok && s.isAtNight(off) {
+		return nightReserveMin
+	}
+
+	return dayReserveMin
+}
+
+// ruleMinAt is ruleMin of s where it goes on to a point for so many minutes.
+func (s *sums) ruleMinAt(point *flightplan.Point, onward int) int {
+	if off, ok := s.leaves(); ok {
+		there := off.Add(time.Duration(s.Minutes+onward) * time.Minute)
+		if !isAbove(sunDeep, point.Lat, point.Lon, there) {
+			return nightReserveMin
+		}
+	}
+
+	return s.ruleMin()
 }
 
 // bothText is what start and end are in one sentence, with least before the

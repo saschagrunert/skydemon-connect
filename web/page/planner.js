@@ -512,6 +512,7 @@ const CHANGING = new Set([
   "close",
   "keep",
   "restore",
+  "restoreBackup",
   "forget",
   "remember",
   "mine",

@@ -27,6 +27,7 @@ const AIRCRAFT = [
 
 /** The calls that make a file. */
 const MAKERS = [
+  "backup",
   "keep",
   "paste",
   "reroute",
@@ -625,6 +626,18 @@ function checkFiled(desk, flight, { picks, flown }) {
   }
 }
 
+/** The route alone is a text that is read as the route, at its altitudes. */
+function checkShort(desk, flight, picks) {
+  const said = `${flight.title} ${JSON.stringify(picks)}, alone`;
+  const { text } = desk.ask("shortRoute", { flight: flight.id, picks });
+  assert.match(text, /^[\w/]+( [\w/]+)+$/, said);
+  const { points, unknown, whole } = desk.ask("routeText", { text });
+  assert.ok(whole && unknown.length === 0, said);
+  assert.equal(points.length, text.split(" ").length, said);
+  const written = /^\S*\/N\d{4}[AF](\d{3})/.exec(text);
+  assert.equal(points[1].levelFt, Number(written?.[1] ?? 0) * 100, said);
+}
+
 /** The route for Navigraph Charts has an ICAO code or a position at each end. */
 function checkCharts(desk, flight, picks) {
   const said = `${flight.title} ${JSON.stringify(picks)}, for Charts`;
@@ -734,6 +747,7 @@ async function flyAll(t, names, contentOf = read) {
         checkLink(desk, flight, picks);
         checkFiled(desk, flight, plan);
         checkCharts(desk, flight, picks);
+        checkShort(desk, flight, picks);
       }
       await checkSent(desk, flight, planOf(desk, flight, {}));
     });
@@ -1205,6 +1219,26 @@ test("aircraft are kept, brought back, forgotten and compared", () => {
     assert.equal(back.aircraft.id, id);
     assert.equal(back.name, kept.name);
   }
+  // All at once as a backup, which another page tells and keeps.
+  const mine = {
+    ...{ distances: [], runways: [], rates: [], prices: [], powers: [] },
+    minima: [{ ceilingFt: 2000, visibilityM: 8000 }],
+  };
+  const saving = { saved: 1, currency: "EUR", mine };
+  const { answer: made, bytes: backup } = later.call("backup", saving);
+  const other = Desk.start();
+  const read = other.ask("readBackup", {}, backup);
+  assert.deepEqual(read, {
+    ...made,
+    aircraft: made.aircraft.map((one) => ({ ...one, kept: "no" })),
+  });
+  assert.deepEqual(read.mine, mine);
+  const { aircraft: restored } = other.ask("restoreBackup", {}, backup);
+  assert.deepEqual(
+    restored,
+    later.ask("list").aircraft.map((one) => one.id),
+  );
+
   for (const { id } of later.ask("list").aircraft) {
     later.ask("forget", { aircraft: id });
   }
@@ -1647,6 +1681,8 @@ test("every call says what is wrong with it", () => {
     ["open", { name: "a" }, text("%PDF-1.7"), "not-skydemon"],
     ["open", { name: "a" }, read(ROUTES[0]).slice(0, 700), "damaged"],
     ["restore", { name: "a" }, read(ROUTES[0]), "not-skydemon"],
+    ["readBackup", {}, read(ROUTES[0]), "not-skydemon"],
+    ["restoreBackup", {}, read(ROUTES[0]), "not-skydemon"],
     ["airports", {}, text("nothing"), "damaged"],
     ["towns", {}, text("nothing"), "damaged"],
     ["towns", {}, TOWNS.subarray(0, -20), "damaged"],
@@ -1685,6 +1721,7 @@ test("every call says what is wrong with it", () => {
     ["simbriefLink", { ...flight, now }, undefined, "gone"],
     ["flightPlan", { ...flight, now }, undefined, "gone"],
     ["chartsRoute", { flight: "t1", picks: {} }, undefined, "gone"],
+    ["shortRoute", { flight: "t1", picks: {} }, undefined, "gone"],
     [
       "plan",
       { flight: known, picks: {}, air: gone, now },

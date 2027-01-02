@@ -369,6 +369,31 @@ browserTest(
 );
 
 browserTest(
+  "less than the rule's final reserve is marked, which is more at night",
+  PHONE,
+  async ({ page, url }) => {
+    const few = [has("HoldingMinutes", 0), tank(37)];
+    const rule = page.locator(".rule");
+    await fly(page, url, few);
+    assert.match(await answers(page), /Left at landing [\d.]+ L for 3\d min/);
+    assert.equal(await rule.count(), 0);
+
+    // Its time counts a second in ten millions: seven hours later.
+    const night = (text) =>
+      text.replace(/Time="134264376\d+"/, 'Time="134264628000000000"');
+    await fly(page, url, [...few, night]);
+    assert.match(await answers(page), /only for 3\d min/);
+    await unfold(page, "fuel");
+    assert.match(
+      await textOf(rule),
+      /^3\d min left at landing: the rule is 45 min at night\.$/,
+    );
+    await settled(page);
+    assert.deepEqual(await faults(page), []);
+  },
+);
+
+browserTest(
   "a route less is known of than of the others says so",
   PC,
   async ({ page, url }) => {

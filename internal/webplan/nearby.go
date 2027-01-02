@@ -379,7 +379,8 @@ func (s *sums) nearbyAt(
 	out := &Nearby{
 		Airfield: *field, NM: tenth(onto.NM), Track: trackOf(onto.Track),
 		Minutes: minutes(onto.Flown.end()), Fuel: s.burned(onto.Flown.end()), Wind: onto.InWind,
-		Spare: nil, Left: nil, LeftMin: nil, LeftM: nil, LengthM: runway.AvailableM,
+		Spare: nil, Left: nil, LeftMin: nil, RuleMin: s.ruleMinAt(point, minutes(onto.Flown.end())),
+		LeftM: nil, LengthM: runway.AvailableM,
 		Tight: runway.Verdict == distances.Tight, Facts: nil, Weather: nil,
 	}
 

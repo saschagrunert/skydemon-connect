@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { uncounted } from "../page/alternate.js";
-import { enoughOf, linesOf } from "../page/fuel.js";
+import { enoughOf, linesOf, ruleWords } from "../page/fuel.js";
 
 /** A text with its fixed spaces as plain ones. */
 const plain = (text) => text.replaceAll("\u00a0", " ");
@@ -232,4 +232,23 @@ test("the lines are SkyDemon's, without those it leaves out", () => {
     lines(needed(0), { ...EDFM, coded: false })[2],
     "Diversion 1 h 35 min 10",
   );
+});
+
+test("fuel below the final reserve says which one the rule asks for", () => {
+  const words = (leftMin, ruleMin, rules) =>
+    plain(ruleWords({ leftMin, ruleMin }, { rules }));
+  assert.equal(
+    words(28, 30, "VFR"),
+    "28 min left at landing: the rule is 30 min by day.",
+  );
+  assert.equal(
+    words(38, 45, "VFR"),
+    "38 min left at landing: the rule is 45 min at night.",
+  );
+  for (const rules of ["IFR", "VFR + IFR"]) {
+    assert.equal(
+      words(38, 45, rules),
+      "38 min left at landing: the rule is 45 min by IFR.",
+    );
+  }
 });

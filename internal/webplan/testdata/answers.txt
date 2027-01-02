@@ -241,6 +241,7 @@ choices.choices[0].points[3] {"coded":true,"extra":false,"id":"NOVEM","kind":"Re
 choices.choices[0].points[4] {"coded":true,"extra":false,"id":"EDFE","kind":"Aerodrome","leg":6,"nm":74,"procedure":null,"track":146,"wind":null}
 choices.choices[0].qnh null
 choices.choices[0].reached true
+choices.choices[0].ruleMin 30
 choices.choices[0].short "via SGB"
 choices.choices[0].sub ["74 NM, at 4,500 ft","74 NM, at 4,500 ft","74 NM, 4,500 ft","74 NM"]
 choices.choices[0].takeoffKg 1050
@@ -285,6 +286,7 @@ choices.choices[1].points[4] {"coded":true,"extra":false,"id":"NOVEM","kind":"Re
 choices.choices[1].points[5] {"coded":true,"extra":false,"id":"EDFE","kind":"Aerodrome","leg":6,"nm":86,"procedure":null,"track":146,"wind":null}
 choices.choices[1].qnh null
 choices.choices[1].reached true
+choices.choices[1].ruleMin 30
 choices.choices[1].short "via KOBLN"
 choices.choices[1].sub ["86 NM, up to 3,500 ft","86 NM, to 3,500 ft","86 NM, 3,500 ft","86 NM"]
 choices.choices[1].takeoffKg 1050
@@ -329,6 +331,7 @@ choices.choices[2].points[4] {"coded":true,"extra":false,"id":"SIERR","kind":"Re
 choices.choices[2].points[5] {"coded":true,"extra":false,"id":"EDFE","kind":"Aerodrome","leg":7,"nm":81,"procedure":null,"track":187,"wind":null}
 choices.choices[2].qnh null
 choices.choices[2].reached true
+choices.choices[2].ruleMin 30
 choices.choices[2].short "via GIESN"
 choices.choices[2].sub ["81 NM, up to 5,500 ft","81 NM, to 5,500 ft","81 NM, 5,500 ft","81 NM"]
 choices.choices[2].takeoffKg 1050
@@ -374,6 +377,7 @@ choices.choices[0].points[3] {"coded":true,"extra":false,"id":"NOVEM","kind":"Re
 choices.choices[0].points[4] {"coded":true,"extra":false,"id":"EDFE","kind":"Aerodrome","leg":6,"nm":74,"procedure":null,"track":146,"wind":null}
 choices.choices[0].qnh null
 choices.choices[0].reached true
+choices.choices[0].ruleMin 30
 choices.choices[0].short "D-EXXX"
 choices.choices[0].sub ["Diamond DA40D","DA40"]
 choices.choices[0].takeoffKg 1050
@@ -418,6 +422,7 @@ choices.choices[1].points[3] {"coded":true,"extra":false,"id":"NOVEM","kind":"Re
 choices.choices[1].points[4] {"coded":true,"extra":false,"id":"EDFE","kind":"Aerodrome","leg":6,"nm":74,"procedure":null,"track":146,"wind":null}
 choices.choices[1].qnh null
 choices.choices[1].reached true
+choices.choices[1].ruleMin 30
 choices.choices[1].short "D-EYYY"
 choices.choices[1].sub ["Cessna 172","C172"]
 choices.choices[1].takeoffKg 1026
@@ -593,6 +598,7 @@ plan.flown.points[3] {"coded":true,"extra":false,"id":"NOVEM","kind":"Reporting 
 plan.flown.points[4] {"coded":true,"extra":false,"id":"EDFE","kind":"Aerodrome","leg":6,"nm":74,"procedure":null,"track":146,"wind":null}
 plan.flown.qnh null
 plan.flown.reached true
+plan.flown.ruleMin 30
 plan.flown.short "4,500"
 plan.flown.sub []
 plan.flown.takeoffKg 1050
@@ -628,6 +634,7 @@ plan.nearby[0].leftMin 163
 plan.nearby[0].lengthM 4000
 plan.nearby[0].minutes 3
 plan.nearby[0].nm 4.3
+plan.nearby[0].ruleMin 30
 plan.nearby[0].spare 29.5
 plan.nearby[0].tight false
 plan.nearby[0].track 320
@@ -834,6 +841,7 @@ plan.flown.points[3] {"coded":true,"extra":false,"id":"NOVEM","kind":"Reporting 
 plan.flown.points[4] {"coded":true,"extra":false,"id":"EDFE","kind":"Aerodrome","leg":6,"nm":74,"procedure":null,"track":146,"wind":null}
 plan.flown.qnh null
 plan.flown.reached true
+plan.flown.ruleMin 30
 plan.flown.short "6,500"
 plan.flown.sub []
 plan.flown.takeoffKg 1026
@@ -869,6 +877,7 @@ plan.nearby[0].leftMin 169
 plan.nearby[0].lengthM 4000
 plan.nearby[0].minutes 3
 plan.nearby[0].nm 4.3
+plan.nearby[0].ruleMin 30
 plan.nearby[0].spare 57.6
 plan.nearby[0].tight false
 plan.nearby[0].track 320
@@ -965,6 +974,8 @@ flightPlan {"aboard":2,"departure":1781964000000,"enduranceMin":217,"message":"(
 
 chartsRoute {"app":"navigraph-charts://flights/import?route=EDKB%20DCT%20504149N0071833E%20DCT%20SGB%20DCT%20500317N0083236E%20DCT%20EDFE&cruisingAltitude=6500&rules=VFR","coded":true,"url":"https://charts.navigraph.com/flights/import?route=EDKB%20DCT%20504149N0071833E%20DCT%20SGB%20DCT%20500317N0083236E%20DCT%20EDFE&cruisingAltitude=6500&rules=VFR"}
 
+shortRoute {"text":"EDKB/N0111A065 504149N0071833E 502703N0074818E 500317N0083236E EDFE"}
+
 send.aboard[0] {"kg":80,"name":"Pilot"}
 send.aboard[1] {"kg":78,"name":"Front Passenger"}
 send.aboard[2] {"kg":12,"name":"Baggage"}
@@ -1020,6 +1031,7 @@ trip.flights[1].taxi 8
 trip.left 25.4
 trip.leftMin 91
 trip.minutes 83
+trip.ruleMin 30
 trip.taxi 16
 trip.trip "j#10"
 trip.unit "L"
@@ -1214,6 +1226,7 @@ plan.flown.points[1] {"coded":true,"extra":false,"id":"SGB","kind":"Radio aid","
 plan.flown.points[2] {"coded":true,"extra":false,"id":"EDFE","kind":"Aerodrome","leg":42.8,"nm":73.8,"procedure":null,"track":132,"wind":null}
 plan.flown.qnh null
 plan.flown.reached true
+plan.flown.ruleMin 30
 plan.flown.short "4,500"
 plan.flown.sub []
 plan.flown.takeoffKg 1053
@@ -1294,6 +1307,8 @@ simbriefLink.url "https://dispatch.simbrief.com/options/custom?orig=EDKB&dest=ED
 flightPlan {"aboard":2,"departure":1781964000000,"enduranceMin":228,"message":"(FPL-DEXXX-VG\n-DA40/L-SDGLOVY/S\n-EDKB1400\n-N0115VFR DCT SGB\n-EDFE0041 EDFM\n-DOF/260620 REG/DEXXX)","missing":[],"vatsim":"https://my.vatsim.net/pilots/flightplan?aircraft=DA40&wake_category=L&equipment=SDGLOVY&transponder=S&altitude=4500&speed=115&enroute_time=0041&fuel_time=0348&alternate=EDFM&rmk=&pbn=&nav=&com=&code=&raw=%28FPL-DEXXX-VG%0A-DA40%2FL-SDGLOVY%2FS%0A-EDKB1400%0A-N0115VFR+DCT%0A-EDFE0041+EDFM%0A-DOF%2F260620+REG%2FDEXXX%29&route=DCT+SGB","withoutAlternate":false}
 
 chartsRoute {"app":"navigraph-charts://flights/import?route=EDKB%20DCT%20SGB%20DCT%20EDFE&alternates=EDFM&cruisingAltitude=4500&rules=VFR","coded":true,"url":"https://charts.navigraph.com/flights/import?route=EDKB%20DCT%20SGB%20DCT%20EDFE&alternates=EDFM&cruisingAltitude=4500&rules=VFR"}
+
+shortRoute {"text":"EDKB/N0114A045 502703N0074818E EDFE"}
 
 send.aboard[0] {"kg":80,"name":"Pilot"}
 send.aboard[1] {"kg":80,"name":"Front Passenger"}
@@ -1601,6 +1616,7 @@ plan.flown.points[6] {"coded":true,"extra":true,"id":"FOXXY","kind":"Waypoint","
 plan.flown.points[7] {"coded":true,"extra":false,"id":"KBBB","kind":"Aerodrome","leg":20.8,"nm":205.8,"procedure":"STAR","track":125,"wind":null}
 plan.flown.qnh null
 plan.flown.reached true
+plan.flown.ruleMin 45
 plan.flown.short "FL330"
 plan.flown.sub []
 plan.flown.takeoffKg null
@@ -1744,6 +1760,8 @@ flightPlan.vatsim "https://my.vatsim.net/pilots/flightplan?aircraft=BE36&wake_ca
 flightPlan.withoutAlternate false
 
 chartsRoute {"app":"navigraph-charts://flights/import?route=KAAA%20DCT%20BRAVO%20DCT%20CHRLY%20DCT%20DELTA%20DCT%20KBBB&alternates=KCCC&cruisingAltitude=33000&rules=IFR","coded":true,"url":"https://charts.navigraph.com/flights/import?route=KAAA%20DCT%20BRAVO%20DCT%20CHRLY%20DCT%20DELTA%20DCT%20KBBB&alternates=KCCC&cruisingAltitude=33000&rules=IFR"}
+
+shortRoute {"text":"470000N1220000W/N0100F330 464800N1213000W 462400N1203600W 455400N1193600W 450000N1180000W"}
 
 send {"aboard":[],"flights":1,"registrations":[],"wholeAircraft":false}
 

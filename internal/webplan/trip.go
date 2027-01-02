@@ -84,7 +84,7 @@ func tripOf(id string, all []*sums) TripTotals {
 		return out
 	}
 
-	out.Unit = all[0].Pick.Flight.Head.FuelUnit
+	out.Unit, out.RuleMin = all[0].Pick.Flight.Head.FuelUnit, all[len(all)-1].ruleMin()
 	minutes, burned, taxied, known := 0, 0.0, 0.0, true
 
 	// What each aircraft has left, by the flight it flew first.

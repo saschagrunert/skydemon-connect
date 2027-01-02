@@ -267,7 +267,14 @@ test("the balance has words alone, beside others and for little room", () => {
 test("in no form two choices of different states read alike", () => {
   const flown = (balance, takeoffKg, ...outside) => ({
     ...{ balance, takeoffKg, maxKg: 1150, outside },
-    ...{ note: [], left: 40, leftMin: 160, uncounted: [], marks: [] },
+    ...{
+      note: [],
+      left: 40,
+      leftMin: 160,
+      ruleMin: 30,
+      uncounted: [],
+      marks: [],
+    },
   });
   const all = [
     flown("inside", 1100),

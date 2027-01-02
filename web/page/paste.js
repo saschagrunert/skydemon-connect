@@ -8,7 +8,8 @@
  * closed as any other. The page says what it read before it opens that, and
  * which words it left out, as nobody would see afterwards that a point is
  * missing. It isn't planned around airspace: that stands here, and as a note
- * with the flight, see Route.direct and Route.pasted.
+ * with the flight, see Route.direct and Route.pasted. A link may bring the text,
+ * see link.js: then it stands here as if the pilot had pasted it.
  */
 
 /** @import { RouteText } from "../planner.d.ts" */
@@ -174,6 +175,23 @@ async function use(app) {
   // Where the Go part didn't start app.js says so.
   await app.own().catch(() => {});
   app.draw();
+}
+
+/**
+ * Has the route of a link in the field, for the pilot to open: nothing else
+ * comes of a link.
+ *
+ * @param {App} app
+ * @param {string} text
+ */
+export async function takeRoute(app, text) {
+  app.closeSheet();
+  if (app.state.page !== "start") {
+    app.go("start");
+  }
+  type(app, text);
+  await use(app);
+  form?.querySelector("button")?.focus();
 }
 
 /**

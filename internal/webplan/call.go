@@ -84,12 +84,17 @@ func calls() map[string]handler {
 	return map[string]handler{
 		"version": plain((*Planner).versionOf),
 
-		"open":      reads((*Planner).open),
-		"close":     plain((*Planner).closeFile),
-		"list":      plain((*Planner).list),
-		"keep":      writes((*Planner).keep),
-		"restore":   reads((*Planner).restore),
-		"forget":    plain((*Planner).forget),
+		"open":    reads((*Planner).open),
+		"close":   plain((*Planner).closeFile),
+		"list":    plain((*Planner).list),
+		"keep":    writes((*Planner).keep),
+		"restore": reads((*Planner).restore),
+		"forget":  plain((*Planner).forget),
+
+		"backup":        writes((*Planner).backup),
+		"readBackup":    reads((*Planner).readBackup),
+		"restoreBackup": reads((*Planner).restoreBackup),
+
 		"skydemon":  writes((*Planner).skydemon),
 		"send":      writes((*Planner).send),
 		"wayBack":   writes((*Planner).wayBack),
@@ -119,6 +124,7 @@ func calls() map[string]handler {
 		"simbriefLink":    plain((*Planner).simbriefLink),
 		"flightPlan":      plain((*Planner).flightPlan),
 		"chartsRoute":     plain((*Planner).chartsRoute),
+		"shortRoute":      plain((*Planner).shortRoute),
 		"airports":        reads((*Planner).airports),
 		"towns":           reads((*Planner).towns),
 		"terrain":         reads((*Planner).readTerrain),

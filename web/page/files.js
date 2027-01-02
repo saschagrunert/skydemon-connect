@@ -7,6 +7,7 @@
 /** @import { StoredFile } from "./store.js" */
 /** @import { App, Notice, Opening, Source } from "./types.d.ts" */
 
+import { mayBeBackup, restoreFrom } from "./backup.js";
 import { h } from "./dom.js";
 import { settleTaps } from "./frame.js";
 import { keepNewAircraft } from "./keep.js";
@@ -198,21 +199,27 @@ export function watchDrops(app) {
  */
 
 /**
- * Opens files, one after the other, and shows what was in them.
+ * Opens files, one after the other, and shows what was in them. A backup is
+ * restored instead, after the others, and one at a time.
  *
  * @param {App} app
  * @param {File[]} files
  * @param {boolean} forFlight
  */
 export async function openFiles(app, files, forFlight) {
-  const sources = files.map((file) => ({
+  const all = files.map((file) => ({
     name: file.name,
     size: file.size,
     saved: file.lastModified,
     read: async () => new Uint8Array(await file.arrayBuffer()),
   }));
+  const sources = all.filter((one) => !mayBeBackup(one));
   if (sources.length > 0) {
     await openSources(app, sources, { forFlight });
+  }
+  const backup = all.find(mayBeBackup);
+  if (backup) {
+    await restoreFrom(app, backup);
   }
 }
 
