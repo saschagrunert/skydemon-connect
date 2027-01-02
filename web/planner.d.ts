@@ -380,8 +380,10 @@ export interface SuggestArg {
 export interface PasteArg {
   /** As RouteTextArg.text. */
   text: string;
-  /** Aircraft.id. */
+  /** Aircraft.id, "" for a ready-made one. */
   aircraft: string;
+  /** The name of that, as in its file, e.g. "Cessna 172S (sim only)", else "". */
+  ready: string;
 }
 
 export interface RerouteArg {

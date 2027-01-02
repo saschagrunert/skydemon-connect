@@ -3,7 +3,7 @@
  * opens at a tap. What to beware of stands where the data is.
  */
 
-/** @import { Plan } from "../planner.d.ts" */
+/** @import { Flight, Plan } from "../planner.d.ts" */
 /** @import { App } from "./types.d.ts" */
 /** @import { Child } from "./dom.js" */
 
@@ -13,7 +13,9 @@ import { h } from "./dom.js";
 import { fold } from "./fold.js";
 import { addressOf } from "./load.js";
 import { away, classes, nb } from "./parts.js";
+import { craftOf } from "./picks.js";
 import { rainCredit } from "./rain.js";
+import { isReadyMade } from "./ready.js";
 import { hasReports, whoseReports } from "./reportwords.js";
 import { CC_BY, OPEN_METEO } from "./windsheet.js";
 import { creditWords } from "./windwords.js";
@@ -22,17 +24,25 @@ import { creditWords } from "./windwords.js";
 
 /**
  * @param {App} app
+ * @param {Flight} flight
  * @param {Plan} plan
  * @param {boolean} isWindy whether the flight is counted in a forecast
  * @param {Source | null} notams whose those shown are, null for none
  */
-export const sourcesPart = (app, plan, isWindy, notams) =>
+export const sourcesPart = (app, flight, plan, isWindy, notams) =>
   fold(app, "sources", {
     tag: "div",
     of: "",
     isAlways: true,
     head: (open) => open("Sources"),
-    more: h("dl", null, rowsOf(plan, isWindy, notams).map(row)),
+    more: h(
+      "dl",
+      null,
+      [
+        ...(isReadyMade(craftOf(app, flight, plan).name) ? [READY_MADE] : []),
+        ...rowsOf(plan, isWindy, notams),
+      ].map(row),
+    ),
   });
 
 /**
@@ -40,6 +50,12 @@ export const sourcesPart = (app, plan, isWindy, notams) =>
  *
  * @typedef {{ what: string, whose: Child, isPrinted?: boolean }} Row
  */
+
+/** @type {Row} */
+const READY_MADE = {
+  what: "Aircraft",
+  whose: "Ready-made by a handbook, not a real one",
+};
 
 /** @param {Row} row */
 const row = ({ what, whose, isPrinted = true }) =>

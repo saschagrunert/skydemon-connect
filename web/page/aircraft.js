@@ -30,6 +30,7 @@ import {
 } from "./parts.js";
 import { performancePart } from "./performance.js";
 import { flightOf, flownKey } from "./picks.js";
+import { isReadyMade, shortOf } from "./ready.js";
 import { importLatest } from "./simbrief.js";
 import { starterPanel } from "./starter.js";
 import { keepingOf, storedPart } from "./stored.js";
@@ -264,9 +265,10 @@ function headPart(app, crafts, craft, page) {
   const { text, act, more } = keepingOf(app, craft.aircraft);
   const { big } = app.room;
   const several = crafts.length > 1;
-  const title = titleOf(page);
+  // What is for the simulator only says so beside its name.
+  const title = shortOf(titleOf(page));
   // A plan has no name for it, and alone it has the headline.
-  const name = craft.name || (page.simbrief?.type ?? "");
+  const name = shortOf(craft.name || (page.simbrief?.type ?? ""));
   // The example's go once a pilot's own file is opened.
   const add =
     !app.state.example &&
@@ -276,7 +278,8 @@ function headPart(app, crafts, craft, page) {
       h("span", { "aria-hidden": "true" }, "+ Aircraft"),
       fileInput("add-craft", "Add an aircraft: open its file from SkyDemon"),
     );
-  const model = name === title && craft.registration ? "" : name;
+  const isNamed = Boolean(craft.registration) || isReadyMade(craft.name);
+  const model = name === title && isNamed ? "" : name;
   return h(
     "section",
     { class: "head air-head" },

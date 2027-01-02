@@ -1,0 +1,41 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Aircraft AirframeType="Aeroplane" MinimumRunwayLengthMetres="400" Name="Diamond DA20-A1 (sim only)" Registration="" HexCode="000000" BRS="False" FuelType="Avgas" AlternateFuelType="Mogas" FuelMeasurementType="Volume" FuelMeasurementVolumeType="Litres" FuelMeasurementMassType="Kilograms" TaxiFuel="2.000000" LandingFuel="0.000000" FinalReserveMinutes="45" MaxFuel="74.000000" WeightBalanceType="Standard" EmptyWeight="520.000000" MaximumWeight="730.000000" EmptyArmLon="285.39" EmptyArmLat="0.00" MinimumArmLat="0.00" MaximumArmLat="0.00" Type="DV20" ColourMarkings="WHITE" ServiceCeiling="13120" Equipment1="GOVY" Equipment2="S" OtherCommsEquipment="" OtherNavEquipment="" PbnEquipment="" FuelContingency="0.05" HoldingMinutes="0" HourlyCost="0" HourlyCostIncludesFuel="True" GlideAirspeed="72.00" GlideRatio="14.00" DefaultLevel="2000" EnvelopeType="DatumDistance" Envelope="250.00,520.000000,250.00,730.000000,390.00,730.000000,390.00,520.000000">
+  <ClimbProfile FpmSL="680.000000" FpmSC="100.000000" IndicatedAirspeed="65.000000" FuelBurnSL="24.700000" FuelBurnSC="12.300000" />
+  <DescentProfile Fpm="-500.000000" IndicatedAirspeed="105.000000" FuelBurn="12.300000" />
+  <CruiseProfiles>
+    <CruiseProfile Name="75 %" AirspeedType="True" FuelBurn="16.600000" IndicatedAirspeed="99.000000" Airspeed="99.000000">
+      <Entry Level="0" Airspeed="99.000000" FuelBurn="16.600000" />
+      <Entry Level="2000" Airspeed="103.000000" FuelBurn="16.600000" />
+      <Entry Level="4000" Airspeed="106.000000" FuelBurn="16.600000" />
+      <Entry Level="6000" Airspeed="110.000000" FuelBurn="16.600000" />
+      <Entry Level="8000" Airspeed="114.000000" FuelBurn="16.600000" />
+      <Entry Level="10000" Airspeed="110.000000" FuelBurn="14.500000" />
+      <Entry Level="13000" Airspeed="98.000000" FuelBurn="12.300000" />
+    </CruiseProfile>
+    <CruiseProfile Name="65 %" AirspeedType="True" FuelBurn="14.500000" IndicatedAirspeed="92.000000" Airspeed="92.000000">
+      <Entry Level="0" Airspeed="92.000000" FuelBurn="14.500000" />
+      <Entry Level="2000" Airspeed="95.000000" FuelBurn="14.500000" />
+      <Entry Level="4000" Airspeed="99.000000" FuelBurn="14.500000" />
+      <Entry Level="6000" Airspeed="103.000000" FuelBurn="14.500000" />
+      <Entry Level="8000" Airspeed="106.000000" FuelBurn="14.500000" />
+      <Entry Level="10000" Airspeed="110.000000" FuelBurn="14.500000" />
+      <Entry Level="13000" Airspeed="98.000000" FuelBurn="12.300000" />
+    </CruiseProfile>
+    <CruiseProfile Name="55 %" AirspeedType="True" FuelBurn="12.300000" IndicatedAirspeed="81.000000" Airspeed="81.000000">
+      <Entry Level="0" Airspeed="81.000000" FuelBurn="12.300000" />
+      <Entry Level="2000" Airspeed="84.000000" FuelBurn="12.300000" />
+      <Entry Level="4000" Airspeed="87.000000" FuelBurn="12.300000" />
+      <Entry Level="6000" Airspeed="89.000000" FuelBurn="12.300000" />
+      <Entry Level="8000" Airspeed="92.000000" FuelBurn="12.300000" />
+      <Entry Level="10000" Airspeed="94.000000" FuelBurn="12.300000" />
+      <Entry Level="12000" Airspeed="97.000000" FuelBurn="12.300000" />
+      <Entry Level="13000" Airspeed="98.000000" FuelBurn="12.300000" />
+    </CruiseProfile>
+  </CruiseProfiles>
+  <LoadingPoints>
+    <FuelLoadingPoint Name="Fuel Tank" LeverArm="824.00" LeverArmLat="0.00" DefaultValue="74.00" Capacity="74.00" Unusable="0.00" />
+    <LoadingPoint Name="Pilot" LeverArm="143.00" LeverArmLat="0.00" DefaultValue="80.00" />
+    <LoadingPoint Name="Passenger" LeverArm="143.00" LeverArmLat="0.00" DefaultValue="0.00" />
+    <LoadingPoint Name="Baggage" LeverArm="824.00" LeverArmLat="0.00" DefaultValue="10.00" />
+  </LoadingPoints>
+</Aircraft>

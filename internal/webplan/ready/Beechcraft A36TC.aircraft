@@ -1,0 +1,66 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Aircraft AirframeType="Aeroplane" MinimumRunwayLengthMetres="700" Name="Beechcraft A36TC (sim only)" Registration="" HexCode="000000" BRS="False" FuelType="Avgas" AlternateFuelType="Avgas" FuelMeasurementType="Volume" FuelMeasurementVolumeType="USGallons" FuelMeasurementMassType="Kilograms" TaxiFuel="10.094431" LandingFuel="0.000000" FinalReserveMinutes="45" MaxFuel="280.120472" WeightBalanceType="Standard" EmptyWeight="1073.700000" MaximumWeight="1655.600000" EmptyArmLon="1935.85" EmptyArmLat="0.00" MinimumArmLat="0.00" MaximumArmLat="0.00" Type="BE36" ColourMarkings="WHITE" ServiceCeiling="25000" Equipment1="GLOVY" Equipment2="S" OtherCommsEquipment="" OtherNavEquipment="" PbnEquipment="" FuelContingency="0.05" HoldingMinutes="0" HourlyCost="0" HourlyCostIncludesFuel="True" GlideAirspeed="110.00" GlideRatio="10.30" DefaultLevel="2000" EnvelopeType="DatumDistance" Envelope="1879.60,1043.300000,1879.60,1406.100000,2057.40,1655.600000,2227.58,1655.600000,2227.58,1043.300000">
+  <ClimbProfile FpmSL="975.000000" FpmSC="555.000000" IndicatedAirspeed="120.000000" FuelBurnSL="105.991530" FuelBurnSC="105.991530" />
+  <DescentProfile Fpm="-700.000000" IndicatedAirspeed="150.000000" FuelBurn="42.396612" />
+  <CruiseProfiles>
+    <CruiseProfile Name="31 in 2400" AirspeedType="True" FuelBurn="67.400000" IndicatedAirspeed="162.000000" Airspeed="162.000000">
+      <Entry Level="0" Airspeed="162.000000" FuelBurn="67.400000" />
+      <Entry Level="2000" Airspeed="166.000000" FuelBurn="67.800000" />
+      <Entry Level="4000" Airspeed="169.000000" FuelBurn="68.100000" />
+      <Entry Level="6000" Airspeed="173.000000" FuelBurn="68.100000" />
+      <Entry Level="8000" Airspeed="176.000000" FuelBurn="68.500000" />
+      <Entry Level="10000" Airspeed="180.000000" FuelBurn="68.500000" />
+      <Entry Level="12000" Airspeed="183.000000" FuelBurn="68.500000" />
+      <Entry Level="14000" Airspeed="186.000000" FuelBurn="68.100000" />
+      <Entry Level="16000" Airspeed="189.000000" FuelBurn="67.800000" />
+      <Entry Level="18000" Airspeed="192.000000" FuelBurn="67.000000" />
+      <Entry Level="20000" Airspeed="194.000000" FuelBurn="65.900000" />
+      <Entry Level="22000" Airspeed="196.000000" FuelBurn="64.700000" />
+      <Entry Level="24000" Airspeed="198.000000" FuelBurn="63.600000" />
+      <Entry Level="25000" Airspeed="199.000000" FuelBurn="63.200000" />
+    </CruiseProfile>
+    <CruiseProfile Name="28 in 2300" AirspeedType="True" FuelBurn="54.500000" IndicatedAirspeed="150.000000" Airspeed="150.000000">
+      <Entry Level="0" Airspeed="150.000000" FuelBurn="54.500000" />
+      <Entry Level="2000" Airspeed="155.000000" FuelBurn="56.000000" />
+      <Entry Level="4000" Airspeed="159.000000" FuelBurn="57.200000" />
+      <Entry Level="6000" Airspeed="162.000000" FuelBurn="57.500000" />
+      <Entry Level="8000" Airspeed="165.000000" FuelBurn="57.500000" />
+      <Entry Level="10000" Airspeed="168.000000" FuelBurn="57.500000" />
+      <Entry Level="12000" Airspeed="171.000000" FuelBurn="57.500000" />
+      <Entry Level="14000" Airspeed="174.000000" FuelBurn="57.500000" />
+      <Entry Level="16000" Airspeed="177.000000" FuelBurn="57.200000" />
+      <Entry Level="18000" Airspeed="179.000000" FuelBurn="56.800000" />
+      <Entry Level="20000" Airspeed="181.000000" FuelBurn="56.000000" />
+      <Entry Level="22000" Airspeed="184.000000" FuelBurn="55.600000" />
+      <Entry Level="24000" Airspeed="185.000000" FuelBurn="54.900000" />
+      <Entry Level="25000" Airspeed="186.000000" FuelBurn="54.500000" />
+    </CruiseProfile>
+    <CruiseProfile Name="24 in 2300" AirspeedType="True" FuelBurn="43.500000" IndicatedAirspeed="135.000000" Airspeed="135.000000">
+      <Entry Level="0" Airspeed="135.000000" FuelBurn="43.500000" />
+      <Entry Level="2000" Airspeed="140.000000" FuelBurn="44.700000" />
+      <Entry Level="4000" Airspeed="144.000000" FuelBurn="45.800000" />
+      <Entry Level="6000" Airspeed="148.000000" FuelBurn="46.600000" />
+      <Entry Level="8000" Airspeed="152.000000" FuelBurn="47.300000" />
+      <Entry Level="10000" Airspeed="155.000000" FuelBurn="47.300000" />
+      <Entry Level="12000" Airspeed="158.000000" FuelBurn="47.700000" />
+      <Entry Level="14000" Airspeed="161.000000" FuelBurn="47.700000" />
+      <Entry Level="16000" Airspeed="163.000000" FuelBurn="47.700000" />
+      <Entry Level="18000" Airspeed="166.000000" FuelBurn="47.700000" />
+      <Entry Level="20000" Airspeed="168.000000" FuelBurn="47.300000" />
+      <Entry Level="22000" Airspeed="169.000000" FuelBurn="46.900000" />
+      <Entry Level="24000" Airspeed="170.000000" FuelBurn="46.600000" />
+      <Entry Level="25000" Airspeed="170.000000" FuelBurn="46.600000" />
+    </CruiseProfile>
+  </CruiseProfiles>
+  <LoadingPoints>
+    <FuelLoadingPoint Name="Left Fuel Tank" LeverArm="1905.00" LeverArmLat="0.00" DefaultValue="140.06" Capacity="140.06" Unusable="0.00" />
+    <FuelLoadingPoint Name="Right Fuel Tank" LeverArm="1905.00" LeverArmLat="0.00" DefaultValue="140.06" Capacity="140.06" Unusable="0.00" />
+    <LoadingPoint Name="Pilot" LeverArm="1912.47" LeverArmLat="0.00" DefaultValue="80.00" />
+    <LoadingPoint Name="Front Passenger" LeverArm="1912.47" LeverArmLat="0.00" DefaultValue="0.00" />
+    <LoadingPoint Name="Row 2 Left" LeverArm="2808.94" LeverArmLat="0.00" DefaultValue="0.00" />
+    <LoadingPoint Name="Row 2 Right" LeverArm="2808.94" LeverArmLat="0.00" DefaultValue="0.00" />
+    <LoadingPoint Name="Row 3 Left" LeverArm="3854.82" LeverArmLat="0.00" DefaultValue="0.00" />
+    <LoadingPoint Name="Row 3 Right" LeverArm="3854.82" LeverArmLat="0.00" DefaultValue="0.00" />
+    <LoadingPoint Name="Baggage" LeverArm="4499.43" LeverArmLat="0.00" DefaultValue="10.00" />
+  </LoadingPoints>
+</Aircraft>

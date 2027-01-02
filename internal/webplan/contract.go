@@ -1615,10 +1615,12 @@ type Suggestion struct {
 	Before string     `json:"before"`
 }
 
-// PasteArg asks for the route of a text in an aircraft.
+// PasteArg asks for the route of a text in an aircraft, or, where that is "",
+// in the ready-made one of the name.
 type PasteArg struct {
 	Text     string `json:"text"`
 	Aircraft string `json:"aircraft"`
+	Ready    string `json:"ready"`
 }
 
 // PastedFile is the file made of it, and the files of the ground it lacks.

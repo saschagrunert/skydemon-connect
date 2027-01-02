@@ -166,10 +166,7 @@ func (k *pick) leavesBack(departure *int64) (time.Time, error) {
 func (k *pick) backName() string {
 	title := k.Route.title(&k.Flight.Head)
 
-	last := k.Route.File.madeName(title)
-	if k.Route.simulatorOnly() {
-		last += " " + simOnly
-	}
+	last := k.Route.File.madeName(title) + " " + k.Route.simMark()
 
 	head := &k.Flight.Head
 	if head.From.Coded && head.To.Coded {

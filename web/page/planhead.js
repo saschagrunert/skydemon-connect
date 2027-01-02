@@ -26,6 +26,7 @@ import {
   unpick,
 } from "./picks.js";
 import { unpickPower } from "./powers.js";
+import { shortOf } from "./ready.js";
 import { isByLink } from "./store.js";
 import {
   clock,
@@ -321,7 +322,12 @@ export function craftLine(app, flight, plan) {
       "p",
       null,
       // The first to go where a line has no room for all.
-      h("bdi", { class: classes(registration && filling && "model") }, name),
+      h(
+        "bdi",
+        { class: classes(registration && filling && "model") },
+        // The flight says that it is for the simulator.
+        flight.simulatorOnly ? shortOf(name) : name,
+      ),
       name && registration && " ",
       nb(registration, filling),
     ),

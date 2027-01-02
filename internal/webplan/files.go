@@ -127,9 +127,16 @@ func readFile(name string, data []byte) (*opened, error) {
 
 	f := &opened{
 		Head: OpenFile{
-			ID: "f" + digest(data), Name: name, Kind: kind,
-			Flights: nil, Aircraft: nil, Routes: 0, Skipped: nil, Generated: nil,
-			SimulatorOnly: kind == FileSimBrief || kind == FileRoute && ofSimBrief(name),
+			ID:        "f" + digest(data),
+			Name:      name,
+			Kind:      kind,
+			Flights:   nil,
+			Aircraft:  nil,
+			Routes:    0,
+			Skipped:   nil,
+			Generated: nil,
+			SimulatorOnly: kind == FileSimBrief ||
+				kind == FileRoute && (ofSimBrief(name) || isSimOnly(name)),
 		},
 		Data:       data,
 		Parsed:     nil,
@@ -315,7 +322,7 @@ func (d *document) craft(e *element) (*craft, error) {
 			Type:          plane.Type,
 			Kept:          KeptNo,
 			File:          nil,
-			SimulatorOnly: strings.Contains(plane.Name, simOnly),
+			SimulatorOnly: isSimOnly(plane.Name),
 			Flies:         flies(plane),
 		},
 		Plane: plane, XML: text, Data: nil, Stored: "",

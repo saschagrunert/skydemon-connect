@@ -55,7 +55,8 @@
 //     where in it these are, change.go replaces them and compares what comes
 //     out, names.go names it. wayback.go makes the way back of a flight,
 //     paste.go a route from a text, be it two airfields, at the altitude that
-//     quick.go has for it, and reroute.go one by other points, which find.go
+//     quick.go has for it, in an aircraft that is here or a ready-made one of
+//     ready.go, and reroute.go one by other points, which find.go
 //     looks for: each a file to open here. send.go packs a flight, or its trip,
 //     for a link.
 //     simbrieflink.go fills in SimBrief's page, and flightplan.go VATSIM's form
