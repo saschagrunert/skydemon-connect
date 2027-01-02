@@ -2,6 +2,8 @@
  * Keeps the reader's place while the page makes its elements anew.
  */
 
+import { room } from "./device.js";
+
 /**
  * Has change make elements anew, with the page scrolled to where it was
  * and the focus back on the element that stands in the same one's place,
@@ -109,7 +111,8 @@ const isLost = () =>
 
 /**
  * Gives the focus to the one element of a selector that is shown: the bar
- * and the right column have the same buttons. It says whether there is one.
+ * and the right column have the same buttons. It says whether there is one, also
+ * for a list that a finger picks from, which is left without.
  *
  * @param {string} selector "" for none
  */
@@ -117,6 +120,10 @@ function focusOn(selector) {
   const all = selector ? document.querySelectorAll(selector) : [];
   for (const found of all) {
     if (found.getClientRects().length > 0) {
+      // An iPhone would open its list, which the pilot has just picked from.
+      if (room.touch && found.matches("select")) {
+        return true;
+      }
       /** @type {HTMLElement | SVGElement} */ (found).focus({
         preventScroll: true,
       });

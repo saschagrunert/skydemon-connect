@@ -275,18 +275,18 @@
 }
 
 /* The place of the form, as high until page/paste.js has it, so that nothing
-   moves. */
+   moves, or knows that the pilot has an aircraft, which is less of it. */
 .as-text {
   display: flow-root;
 }
 
 @media (scripting: enabled) {
-  html:not(.again) .as-text {
+  html:not(.again) .as-text:not(:has(.own)) {
     min-height: 155px;
   }
 
   @media (max-width: 22em) {
-    html:not(.again) .as-text {
+    html:not(.again) .as-text:not(:has(.own)) {
       min-height: 233px;
     }
   }

@@ -165,7 +165,8 @@
 .windy select,
 .typed select {
   width: 100%;
-  min-height: 48px;
+  /* Not the least height: an iPhone has its own for that of a list, 29 px. */
+  height: max(48px, 2em);
   padding: 0 10px;
   border: 1px solid var(--outline);
   border-radius: 12px;

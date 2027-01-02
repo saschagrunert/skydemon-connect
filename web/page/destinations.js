@@ -27,7 +27,13 @@ import { find, h, refill } from "./dom.js";
 import { STOPPED, answerOf } from "./fetch.js";
 import { settleTaps, startSheet } from "./frame.js";
 import { keptLast } from "./lastkept.js";
-import { craftPicked, goToMade, openMade, writeCraft } from "./made.js";
+import {
+  craftPicked,
+  craftsOf,
+  goToMade,
+  openMade,
+  pickCraft,
+} from "./made.js";
 import { button, dot, link } from "./parts.js";
 import { readAs } from "./pastewords.js";
 import { flightOf } from "./picks.js";
@@ -106,6 +112,7 @@ function makePlace(app) {
     "div",
     { class: "from" },
     h("label", { for: "from-text" }, "From"),
+    h("p", { class: "is", id: "from-is", role: "status" }),
     h("input", {
       ...{ id: "from-text", type: "text", "data-do": "from" },
       ...{ placeholder: "Airfield, e.g. EDKB", autocomplete: "off" },
@@ -130,7 +137,6 @@ function makePlace(app) {
       },
     }),
     suggestions.element,
-    h("p", { class: "is", id: "from-is", role: "status" }),
   );
 }
 
@@ -272,17 +278,24 @@ const soonestBack = (departure, minutes) =>
 function formOf(app) {
   const now = Date.now();
   const isBusy = asking !== null;
-  const craft = h("div", { class: "in" });
-  writeCraft(app, craft, "destination-aircraft");
   const change = (/** @type {Partial<typeof wanted>} */ to) => {
     Object.assign(wanted, to);
     app.draw();
   };
   return [
     place,
-    outPart(now, isBusy, change),
-    backPart(now, isBusy, change),
-    craft,
+    h(
+      "div",
+      { class: "choices" },
+      outPart(now, isBusy, change),
+      backPart(now, isBusy, change),
+      select("destination-minutes", "Fly up to", {
+        options: TIMES.map((minutes) => [minutes, timeText(minutes)]),
+        ...{ shown: wanted.minutes, isBusy },
+        pick: (minutes) => change({ minutes }),
+      }),
+      craftPart(app, isBusy),
+    ),
     failure &&
       h(
         "p",
@@ -308,53 +321,46 @@ function formOf(app) {
 /** @typedef {(to: Partial<typeof wanted>) => void} Change */
 
 /**
- * When to leave.
+ * When to leave: the day, and the time with what it is on the device's clock.
  *
  * @param {number} now
  * @param {boolean} isBusy
  * @param {Change} change
+ * @returns {Child}
  */
 function outPart(now, isBusy, change) {
   const { from, departure } = times(now);
   const to = now + REACH;
   const which = { from, to, shown: departure, planned: null };
-  return h(
-    "div",
-    { class: "when" },
+  return [
     select("destination-day", "Takeoff", {
       options: daysOf(from, to, departure, now).map(optionOf),
       ...{ shown: startOf(departure), isBusy },
       pick: (day) =>
         change({ departure: sameHour(departure, day, timesOf(day, which)) }),
     }),
-    select("destination-time", `At, ${hereWords(departure, now)} here`, {
+    select("destination-time", hereLabel("Takeoff at, ", departure, now), {
       options: timesOf(startOf(departure), which).map(timeOption),
       ...{ shown: departure, isBusy },
       pick: (departure) => change({ departure }),
     }),
-  );
+  ];
 }
 
 /**
- * How long to fly, and whether to fly back, and when.
+ * Whether to fly back, and when, likewise.
  *
  * @param {number} now
  * @param {boolean} isBusy
  * @param {Change} change
+ * @returns {Child}
  */
 function backPart(now, isBusy, change) {
   const { departure, back } = times(now);
   const first = soonestBack(departure, wanted.minutes);
   const shown = back ?? Math.ceil((first + STAY) / HOUR) * HOUR;
   const which = { from: first, to: now + REACH, shown, planned: null };
-  return h(
-    "div",
-    { class: "when" },
-    select("destination-minutes", "Fly up to", {
-      options: TIMES.map((minutes) => [minutes, timeText(minutes)]),
-      ...{ shown: wanted.minutes, isBusy },
-      pick: (minutes) => change({ minutes }),
-    }),
+  return [
     select("destination-back", "Flight back", {
       options: [
         [0, "None"],
@@ -367,12 +373,51 @@ function backPart(now, isBusy, change) {
         }),
     }),
     back !== null &&
-      select("destination-back-time", `Back at, ${hereWords(back, now)} here`, {
+      select("destination-back-time", hereLabel("Back at, ", back, now), {
         options: backTimes(startOf(back), which).map(timeOption),
         ...{ shown: back, isBusy },
         pick: (back) => change({ back }),
       }),
-  );
+  ];
+}
+
+/**
+ * What a time is here, as the label of its list, which stands beside that of the
+ * day it goes with.
+ *
+ * @param {string} what it is for, for a screen reader
+ * @param {number} time
+ * @param {number} now
+ * @returns {Child}
+ */
+const hereLabel = (what, time, now) => [
+  h("span", { class: "sr" }, what),
+  `${hereWords(time, now)} here`,
+];
+
+/**
+ * The aircraft: a list, or the only one there is.
+ *
+ * @param {App} app
+ * @param {boolean} isBusy
+ * @returns {Child}
+ */
+function craftPart(app, isBusy) {
+  const { crafts, now } = craftsOf(app);
+  const shown = crafts.findIndex(({ id }) => id === now);
+  return crafts.length > 1
+    ? select("destination-aircraft", "Aircraft", {
+        options: crafts.map(({ name }, i) => [i, name]),
+        ...{ shown, isBusy },
+        pick: (i) => pickCraft(crafts[i].id),
+      })
+    : crafts.length === 1 &&
+        h(
+          "div",
+          { class: "only-one" },
+          h("span", null, "Aircraft"),
+          h("b", null, crafts[0].name),
+        );
 }
 
 /** @type {(one: { day: number, words: string }) => [number, string]} */
@@ -416,7 +461,9 @@ async function search(app) {
   const mine = new AbortController();
   asking = mine;
   failure = null;
-  say("");
+  if (wrong) {
+    say("");
+  }
   app.draw();
   try {
     const found = await ask(app, mine);
@@ -426,6 +473,7 @@ async function search(app) {
     if (found) {
       last = found;
       isForm = false;
+      say(found.got.home.airfield.name);
     }
   } catch (error) {
     if (mine.signal.aborted && mine.signal.reason === STOPPED) {
