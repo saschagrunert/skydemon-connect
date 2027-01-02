@@ -12,7 +12,7 @@ import { fill, h } from "./dom.js";
 import { settleTaps } from "./frame.js";
 import { areKept, noteMade } from "./last.js";
 import { keptLast } from "./lastkept.js";
-import { LoadError } from "./load.js";
+import { LoadError, tellMistake } from "./load.js";
 import { styled } from "./pace.js";
 import { flightOf } from "./picks.js";
 import { CallError } from "./planner.js";
@@ -195,6 +195,7 @@ export async function goToMade(app, { busy, open, onBadCall, failed }) {
       notice = app.nameless(error);
     } else {
       // Of the Go part itself app.js says so.
+      tellMistake(error);
       notice = app.state.notice;
     }
   }

@@ -154,10 +154,11 @@ export const stopAfter = (page, count) =>
     const { now } = performance;
     let time = 0;
     let turns = 0;
-    // So that it gives the browser its turn before each file, see pace.js.
+    // So that it gives the browser its turn before each file, and once before
+    // all of them, see pace.js and #open in session.js.
     performance.now = () => (time += 1000);
     globalThis.setTimeout = (act, ms) => {
-      if (ms !== 0 || turns++ !== count) {
+      if (ms !== 0 || turns++ !== count + 1) {
         return setTimeout(act, ms);
       }
       performance.now = now;

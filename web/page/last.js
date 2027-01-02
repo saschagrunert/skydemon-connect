@@ -40,8 +40,9 @@ import {
   without,
   withOthers,
 } from "./lastwords.js";
+import { tellMistake } from "./load.js";
 import { nb } from "./parts.js";
-import { aircraftOf, flightOf } from "./picks.js";
+import { aircraftOf, flightOf, soundPicks } from "./picks.js";
 import { sourceOf } from "./session.js";
 import { carryLooks } from "./sincewords.js";
 import { endImport } from "./simbrief.js";
@@ -512,7 +513,7 @@ export async function openLast(app, last) {
   state.notice = null;
   app.wait(busy);
   app.draw();
-  const files = await openAlone(app, last).catch(() => undefined);
+  const files = await openAlone(app, last).catch(tellMistake);
   opening = "";
   if (state.busy === busy) {
     app.wait("");
@@ -528,7 +529,7 @@ export async function openLast(app, last) {
   } else if (files?.flight) {
     app.go("plan", files);
   } else {
-    // The Go part didn't start, which app.js says, or can't open them.
+    // It went wrong, which is said already, or none of them can be opened.
     state.notice = files?.notice ?? state.notice;
     app.draw();
   }
@@ -645,7 +646,7 @@ function takeBack(app, { files, flights, did, crafts, shown }) {
     if (!isAlone || !isNew || !isAny) {
       continue;
     }
-    const picks = { ...one.picks };
+    const picks = soundPicks(one.picks);
     const { aircraft, route } = picks;
     // As in carry.js: with another first route its steps would be moved
     // otherwise.
@@ -943,5 +944,8 @@ export async function keepOpened(app, allowed, older) {
 export const reopenLast = (app, last) =>
   openAlone(app, last).then(
     (files) => Boolean(files?.flight),
-    () => false,
+    (error) => {
+      tellMistake(error);
+      return false;
+    },
   );

@@ -219,6 +219,7 @@ const pageGlobals = readonly(
   "navigator",
   "performance",
   "removeEventListener",
+  "reportError",
   "requestAnimationFrame",
   "sessionStorage",
   "setTimeout",

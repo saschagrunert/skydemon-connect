@@ -28,6 +28,7 @@ import { isOfSimBrief } from "./handover.js";
 import { noteMade } from "./last.js";
 import { called, symbol } from "./legs.js";
 import { focusField, form, leave, shownOf, submit } from "./lengthform.js";
+import { tellMistake } from "./load.js";
 import { button, dot, goes, link, nb } from "./parts.js";
 import { flightOf, picksOf, routeOf } from "./picks.js";
 import { CallError } from "./planner.js";
@@ -170,8 +171,9 @@ async function named(app, opened) {
   try {
     await app.named();
     opened.names = "";
-  } catch {
+  } catch (error) {
     opened.names = "failed";
+    tellMistake(error);
   }
   if (typed === opened) {
     app.draw();

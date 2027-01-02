@@ -191,7 +191,7 @@ export function planOf(
   }
   const did = app.flightState(flight.id);
   const { route = flight.planned.route } = picks;
-  return app.planner.ask("plan", {
+  return app.planner.plan({
     flight: flight.id,
     picks,
     fields: fieldPicks(flight, did),
@@ -225,13 +225,21 @@ export const loadsKey = ({ loads }) =>
     : "";
 
 /**
- * Picks that were kept, without loads that are none: another version of the
- * page may have had them otherwise, and Go refuses these.
+ * Picks that were kept, without those of a question, or loads, that are none:
+ * another version of the page may have had them otherwise, and Go refuses these.
  *
- * @param {PartialPicks} picks
+ * @param {{ loads?: any, [question: string]: unknown }} kept
  * @returns {PartialPicks}
  */
-export function soundPicks({ loads, ...picks }) {
+export function soundPicks({ loads, ...kept }) {
+  /** @type {PartialPicks} */
+  const picks = {};
+  for (const question of QUESTIONS) {
+    const id = kept[question];
+    if (typeof id === "string") {
+      picks[question] = id;
+    }
+  }
   const isSound =
     typeof loads === "object" &&
     loads !== null &&
@@ -240,7 +248,7 @@ export function soundPicks({ loads, ...picks }) {
     (loads.fuel === null || Number.isFinite(loads.fuel)) &&
     Array.isArray(loads.payload) &&
     loads.payload.every(
-      (one) =>
+      (/** @type {any} */ one) =>
         typeof one === "object" &&
         one !== null &&
         typeof one.name === "string" &&
@@ -250,7 +258,12 @@ export function soundPicks({ loads, ...picks }) {
     return picks;
   }
   const { name, registration, fuel, payload } = loads;
-  const own = payload.map(({ name, kg }) => ({ name, kg }));
+  const own = payload.map(
+    (/** @type {{ name: string, kg: number }} */ one) => ({
+      name: one.name,
+      kg: one.kg,
+    }),
+  );
   return { ...picks, loads: { name, registration, fuel, payload: own } };
 }
 

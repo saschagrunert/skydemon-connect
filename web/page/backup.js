@@ -14,6 +14,7 @@ import { h } from "./dom.js";
 import { MOST } from "./fetch.js";
 import { settleTaps } from "./frame.js";
 import { keepAll } from "./keep.js";
+import { tellMistake } from "./load.js";
 import { isCurrency } from "./money.js";
 import { button, nb, tick } from "./parts.js";
 import { CallError } from "./planner.js";
@@ -104,11 +105,8 @@ export async function restoreFrom(app, source) {
     app.tell(unread(source.name));
     return;
   }
-  let planner;
-  try {
-    planner = await app.own();
-  } catch {
-    // The Go part didn't start, which app.js says.
+  const planner = await app.own().catch(tellMistake);
+  if (!planner) {
     return;
   }
   let backup;

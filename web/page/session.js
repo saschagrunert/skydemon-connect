@@ -91,7 +91,7 @@ const BRINGS_NAMES = new Set(["names", "simbrief"]);
  * @property {() => void} left the example was closed for the pilot's own
  *   files, or they for the example: nothing on the page is open any more
  * @property {(error: unknown) => void} nameless the names of places can't
- *   be loaded
+ *   be loaded, or anything else is gone with an older version of the page
  * @property {() => void} townless those of towns can't be loaded
  * @property {() => void} terrain what was asked for of the ground or the
  *   airspace came, or didn't
@@ -318,7 +318,10 @@ export class Session {
       }
     }
     const wasOwn = this.isOwn;
+    const breathe = breather();
     await this.#own(planner);
+    // All airports may have been read by that.
+    await breathe();
     if (wasOwn) {
       // Another tab may have kept more names since, or forgotten all.
       this.#recall(planner);
@@ -334,7 +337,6 @@ export class Session {
     const wrong = [];
     /** @type {Map<Opened, StoredFile>} */
     const named = new Map();
-    const breathe = breather();
     for (const file of files) {
       await breathe(() => {
         // Not before one of them is there, as all may come back, see reopen.
@@ -617,10 +619,15 @@ export class Session {
         return null;
       }
       this.#clear(planner);
+      // The first calls take long: between them, and before the page is drawn
+      // with them, the browser has its turn.
+      const breathe = breather();
       planner.ask("airports", {}, airports);
       for (const [i, bytes] of files.entries()) {
+        await breathe();
         planner.ask("open", { name: EXAMPLE[i] }, bytes);
       }
+      await breathe();
       this.#whose = "example";
       planner.ask("mine", this.mine);
       return planner;
@@ -908,11 +915,20 @@ export class Session {
     } catch (error) {
       // They stay as they are, without a word of why.
       this.told.townless();
-      if (error instanceof LoadError && error.why === "gone") {
-        this.told.nameless(error);
-      }
+      this.#tellGone(error);
     } finally {
       this.#isNaming = false;
+    }
+  }
+
+  /**
+   * Tells of a file that is gone with its version, which only a reload brings.
+   *
+   * @param {unknown} error
+   */
+  #tellGone(error) {
+    if (error instanceof LoadError && error.why === "gone") {
+      this.told.nameless(error);
     }
   }
 
@@ -946,8 +962,8 @@ export class Session {
   /**
    * Loads files of a folder, once the browser has drawn the flight. Those that
    * don't come aren't asked for again with each pick, but see tilesAgain, and
-   * nobody is told: the page then says nothing of what is in them, but that it
-   * isn't checked.
+   * nobody is told, unless there is a new version: the page then says nothing of
+   * what is in them, but that it isn't checked.
    *
    * @param {Tiles} tiles
    * @param {string[]} files
@@ -968,9 +984,10 @@ export class Session {
         this.planner?.ask(tiles.of, {}, bytes);
       }
       tiles.lacks = false;
-    } catch {
+    } catch (error) {
       // Drawn all the same: another flight may wait for its own meanwhile.
       tiles.lacks = true;
+      this.#tellGone(error);
     } finally {
       tiles.isComing = false;
     }

@@ -304,9 +304,9 @@ Below the points stands the wind of each leg, e.g. `270°/25`, 25 kt from 270°
 true. Its arrow blows onto the flight, which goes to the right.
 
 From then on each flight you open on that device gets its forecast by itself,
-and a newer one when you come back after 6 hours or more. Tap **Forecast** for
-the weather models behind it, another departure, still air, or to turn off
-**Always add the forecast**.
+and a newer one once it is 6 hours old. Tap **Forecast** for the weather models
+behind it, another departure, still air, or to turn off **Always add the
+forecast**.
 
 <p>
 <img src="images/web/wind-1440.png" width="720"

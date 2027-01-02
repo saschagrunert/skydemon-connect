@@ -31,29 +31,108 @@ const opened = () => caches.open(CACHE).catch(() => null);
 /** The folder that is being kept, or was last, "" for none. */
 let coming = "";
 
+/** The folder of a page, by its first script, undefined for none. */
+const folderIn = (/** @type {string | undefined} */ html) =>
+  /src="(app-[0-9a-f]+\/)app\.js"/.exec(html ?? "")?.[1];
+
 /**
- * The files of a folder's list, each with its hash.
+ * The files of a folder's list, each as an address has it, with its hash.
  *
- * @param {Response} [sums]
+ * @param {string} [sums]
  */
-const filesIn = async (sums) =>
+const filesIn = (sums = "") =>
   new Map(
-    ((await sums?.text()) ?? "")
+    sums
       .split("\n")
       .filter(Boolean)
       // Between the two are two spaces.
-      .map((line) => [line.slice(66), line.slice(0, 64)]),
+      .map((line) => [encodeURI(line.slice(66)), line.slice(0, 64)]),
   );
 
 /**
+ * What a folder has, and what the one kept so far has of the same.
+ *
+ * @typedef {object} Update
+ * @property {string} sums its list
+ * @property {Map<string, string>} files see filesIn
+ * @property {Map<string, string>} same where the files are kept that are the
+ *   same in both, by their names
+ */
+
+/** Each folder's, while it is asked for and kept. */
+const updates = /** @type {Map<string, Promise<Update>>} */ (new Map());
+
+/**
+ * The update to a folder, asked for once by all that wait for it.
+ *
+ * @param {Cache} cache
+ * @param {string} folder
+ */
+function updateTo(cache, folder) {
+  let update = updates.get(folder);
+  if (!update) {
+    update = readUpdate(cache, folder);
+    updates.set(folder, update);
+    // The next one asks again.
+    update.catch(() => updates.delete(folder));
+  }
+  return update;
+}
+
+/**
+ * @param {Cache} cache
+ * @param {string} folder
+ * @returns {Promise<Update>}
+ */
+async function readUpdate(cache, folder) {
+  const response = await fetch(PAGE + folder + SUMS);
+  if (!response.ok) {
+    throw new Error(`${SUMS}: ${response.status}`);
+  }
+  const sums = await response.text();
+  const files = filesIn(sums);
+  const before = (await keptFolder(cache)) ?? "";
+  const had = await cache.match(PAGE + before + SUMS);
+  const same = new Map();
+  for (const [name, hash] of filesIn(await had?.text())) {
+    if (files.get(name) === hash) {
+      same.set(name, PAGE + before + name);
+    }
+  }
+  return { sums, files, same };
+}
+
+/** The folder of the page that is kept, undefined for none. */
+const keptFolder = async (/** @type {Cache} */ cache) =>
+  folderIn(await (await cache.match(PAGE))?.text());
+
+/**
+ * A file of the folder kept so far that another one has too, null for none.
+ *
+ * @param {Cache} cache
+ * @param {Update} update to the other one
+ * @param {string} name
+ */
+async function sameIn(cache, { same }, name) {
+  const address = same.get(name);
+  const kept = address && (await cache.match(address));
+  // Made anew, as one from the cache has the address it was kept by: a script
+  // would import the others from there.
+  return kept
+    ? new Response(await kept.blob(), { headers: kept.headers })
+    : null;
+}
+
+/**
  * Keeps the page and all of its folder, in the place of the version before:
- * not before the last file is there, so that what is kept always starts.
+ * not before the last file is there, so that what is kept always starts. What
+ * is the same in both isn't loaded again.
  *
  * @param {Response} response the page
  */
 async function keep(response) {
   const html = await response.text();
-  const folder = /src="(app-[0-9a-f]+\/)app\.js"/.exec(html)?.[1];
+  const folder = folderIn(html);
   const cache = await opened();
   if (!folder || !cache) {
     return;
@@ -61,16 +140,20 @@ async function keep(response) {
   const list = PAGE + folder + SUMS;
   if (!(await cache.match(list))) {
     coming = folder;
-    const sums = await fetch(list);
-    if (!sums.ok) {
-      // Else what is kept would be a folder without its files.
-      return;
-    }
-    const files = await filesIn(sums.clone());
-    const names = [...files.keys()].filter((name) => !LATER.test(name));
-    await cache.addAll(names.map((name) => PAGE + folder + name));
-    await keepLate(cache, folder, files);
-    await cache.put(list, sums);
+    // Without it this fails, as what is kept would be a folder without its
+    // files.
+    const update = await updateTo(cache, folder);
+    const names = [...update.files.keys()].filter((name) => !LATER.test(name));
+    const lacks = await Promise.all(
+      names.map(async (name) => {
+        const same = await sameIn(cache, update, name);
+        await (same && cache.put(PAGE + folder + name, same));
+        return same ? [] : PAGE + folder + name;
+      }),
+    );
+    await cache.addAll(lacks.flat());
+    await keepLate(cache, folder, update);
+    await cache.put(list, new Response(update.sums));
   }
   await cache.put(
     PAGE,
@@ -81,6 +164,7 @@ async function keep(response) {
       await cache.delete(url);
     }
   }
+  updates.clear();
 }
 
 /**
@@ -90,17 +174,20 @@ async function keep(response) {
  *
  * @param {Cache} cache
  * @param {string} folder
- * @param {Map<string, string>} files see filesIn
+ * @param {Update} update
  */
-async function keepLate(cache, folder, files) {
+async function keepLate(cache, folder, update) {
   for (const { url } of await cache.keys()) {
     const name = url.slice(PAGE.length);
     const [before] = FOLDER.exec(name) ?? [];
     const file = name.slice(before?.length);
-    if (before && before !== folder && LATER.test(file) && files.has(file)) {
-      const had = await filesIn(await cache.match(PAGE + before + SUMS));
-      const same =
-        had.get(file) === files.get(file) ? await cache.match(url) : null;
+    if (
+      before &&
+      before !== folder &&
+      LATER.test(file) &&
+      update.files.has(file)
+    ) {
+      const same = await sameIn(cache, update, file);
       const address = PAGE + folder + file;
       await (same ? cache.put(address, same) : cache.add(address)).catch(
         () => {},
@@ -131,27 +218,72 @@ async function page(published) {
 }
 
 /**
- * A file of a version's folder, which never changes: the one kept, else as
- * it comes, which is kept then where that version is, or is about to be.
+ * A file of a version's folder, which never changes: the one kept, or the same
+ * of the version before, else as it comes, which is kept then where that
+ * version is, or is about to be.
  *
  * @param {Request} request
  * @param {string} folder
+ * @param {string} name as its address has it, without what follows a "?": any
+ *   site can lead the browser here with something else there each time
  */
-async function file(request, folder) {
+async function file(request, folder, name) {
   const cache = await opened();
-  const kept = await cache?.match(request.url);
+  if (!cache) {
+    return fetch(request);
+  }
+  const address = PAGE + folder + name;
+  const kept =
+    (await cache.match(address)) ?? (await sameBefore(cache, folder, name));
   if (kept) {
     return kept;
   }
   const response = await fetch(request);
-  if (
-    response.ok &&
-    (folder === coming || (await cache?.match(PAGE + folder + SUMS)))
-  ) {
+  if (response.ok && (await filesOf(cache, folder)).has(name)) {
     // Without room for it, it is asked for again.
-    await cache?.put(request.url, response.clone()).catch(() => {});
+    await cache.put(address, response.clone()).catch(() => {});
   }
   return response;
+}
+
+/**
+ * The same file of the version kept so far, null for none: the page needn't
+ * wait for keep to take it over.
+ *
+ * @param {Cache} cache
+ * @param {string} folder
+ * @param {string} name
+ */
+async function sameBefore(cache, folder, name) {
+  if (!updates.has(folder)) {
+    const kept = await keptFolder(cache);
+    if (!kept || kept === folder) {
+      return null;
+    }
+  }
+  try {
+    return await sameIn(cache, await updateTo(cache, folder), name);
+  } catch {
+    // Without its list it comes from the net.
+    return null;
+  }
+}
+
+/**
+ * The files of a folder that is kept, or is about to be, none of another one.
+ *
+ * @param {Cache} cache
+ * @param {string} folder
+ */
+async function filesOf(cache, folder) {
+  const sums = await cache.match(PAGE + folder + SUMS);
+  if (!sums && folder === coming) {
+    return updateTo(cache, folder).then(
+      ({ files }) => files,
+      () => filesIn(),
+    );
+  }
+  return filesIn(await sums?.text());
 }
 
 worker.addEventListener("install", (/** @type {any} */ event) => {
@@ -173,7 +305,7 @@ worker.addEventListener("fetch", (/** @type {any} */ event) => {
   const name = address.slice(PAGE.length);
   const [folder] = FOLDER.exec(name) ?? [];
   if (folder) {
-    event.respondWith(file(request, folder));
+    event.respondWith(file(request, folder, name.slice(folder.length)));
   } else if (request.mode === "navigate" && /^(index\.html)?$/.test(name)) {
     const published = fetch(request);
     // Copied before the browser reads it.

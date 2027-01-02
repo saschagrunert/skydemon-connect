@@ -28,6 +28,7 @@ import {
 import { keptLast, missLast, wholeOf } from "./lastkept.js";
 import { titleOf } from "./lastwords.js";
 import { filesOf, notWhole, shownIn } from "./link.js";
+import { tellMistake } from "./load.js";
 import { nb } from "./parts.js";
 import {
   dropTab,
@@ -117,10 +118,9 @@ async function open(app, { sources, shown }, isAsked) {
   isOpening = true;
   app.wait(busy);
   app.draw();
-  // Where the Go part didn't start app.js says so.
   const already = isAsked
     ? null
-    : await openAlready(app, sources).catch(() => null);
+    : await openAlready(app, sources).catch(tellMistake);
   const opening = already
     ? undefined
     : await app
@@ -128,8 +128,7 @@ async function open(app, { sources, shown }, isAsked) {
         .then((files) =>
           files?.opened.length ? openAsKept(app, files) : files,
         )
-        // The Go part didn't start, which app.js says.
-        .catch(() => undefined);
+        .catch(tellMistake);
   if (app.state.busy === busy) {
     app.wait("");
   }
@@ -295,9 +294,7 @@ async function keep(app) {
     if (!allowed.isExceeded || unkept(app).words === words) {
       app.state.notice = notKept(missing);
     }
-  }).catch(() => {
-    // The Go part didn't start, which app.js says.
-  });
+  }).catch(tellMistake);
 }
 
 /** What of the tab isn't kept where that is all of it, see keepOpened. */

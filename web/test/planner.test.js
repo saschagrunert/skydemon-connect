@@ -64,6 +64,40 @@ test("the choices of the same picks are asked for once", () => {
   assert.equal(go.asked.length, 4);
 });
 
+test("the figures of the same picks are asked for once a minute, and anew with what is open", () => {
+  const go = goPart(() => ({ figures: [] }));
+  const planner = new Planner(go);
+  const noon = Date.UTC(2026, 5, 20, 12);
+  const asked = { flight: "f", picks: PLANNED, now: noon };
+  const first = planner.plan(asked);
+  assert.equal(planner.plan({ ...asked, now: noon + 59_999 }), first);
+  assert.equal(go.asked.length, 1);
+  // For the time it was asked at, as some of it is said by the clock.
+  assert.deepEqual(go.asked[0][1], asked);
+
+  const isNew = (what, one = asked) => {
+    const before = go.asked.length;
+    const plan = planner.plan(one);
+    assert.equal(go.asked.length, before + 1, what);
+    assert.equal(planner.plan(one), plan, what);
+    assert.equal(go.asked.length, before + 1, what);
+  };
+  isNew("another pick", { ...asked, picks: { ...PLANNED, altitude: "6500" } });
+  isNew("the next minute", { ...asked, now: noon + 60_000 });
+  planner.ask("list", {});
+  const before = go.asked.length;
+  planner.plan({ ...asked, now: noon + 60_000 });
+  assert.equal(go.asked.length, before, "a question changes nothing");
+  for (const [name, bytes] of [
+    ["terrain", new Uint8Array(1)],
+    ["report", new Uint8Array(1)],
+    ["close", undefined],
+  ]) {
+    planner.ask(name, {}, bytes);
+    isNew(name, { ...asked, now: noon + 60_000 });
+  }
+});
+
 test("the choices are other ones in the wind, and in each", () => {
   const go = goPart(() => ({ choices: [] }));
   const planner = new Planner(go);

@@ -2,6 +2,8 @@
 
 /** Of wasm_exec.js, Go's script that runs a program built for a browser. */
 declare class Go {
+  /** What the program gets as its arguments, its name first. */
+  argv: string[];
   /** What the program's module imports. */
   readonly importObject: WebAssembly.Imports;
   /** Runs the program, done once its main returns. */

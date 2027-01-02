@@ -22,7 +22,7 @@ import { unpressed } from "./device.js";
 import { h } from "./dom.js";
 import { answerOf } from "./fetch.js";
 import { settleTaps } from "./frame.js";
-import { goes } from "./parts.js";
+import { goes, link } from "./parts.js";
 import { flightOf, planOf } from "./picks.js";
 import { CallError } from "./planner.js";
 
@@ -57,6 +57,8 @@ let held = /** @type {Came[]} */ ([]);
 const restsUntil = { field: 0, way: 0, nearby: 0 };
 /** Whether the line is there, see reportsLine. */
 let hasLine = false;
+/** For which flight the pilot tapped "Try again" last, and when. */
+let tapped = { flight: "", at: 0 };
 
 /** The runways' part, while its page is shown, and what ends with that. */
 let section = /** @type {HTMLElement | null} */ (null);
@@ -144,6 +146,9 @@ const isSeen = () =>
  */
 export function askReports(app, flight, plan) {
   const now = Date.now();
+  // Also of a page made anew, while others of those it asked for are on their
+  // way still: the line then waits for these, see reportsLine and show.
+  hasLine ||= isMissed(plan) && isAsking("field");
   if (!isWanted(app, flight.id, now)) {
     return;
   }
@@ -179,8 +184,25 @@ function isWanted(app, flight, now) {
     winds !== null &&
     !document.hidden &&
     navigator.onLine &&
-    ((isAlways() === true && !app.state.example) || now - winds.got < REST)
+    ((isAlways() === true && !app.state.example) ||
+      now - winds.got < REST ||
+      (tapped.flight === flight && now - tapped.at < REST))
   );
+}
+
+/**
+ * Asks once more for all that didn't come, at a tap.
+ *
+ * @param {App} app
+ * @param {string} flight Flight.id
+ */
+function askAgain(app, flight) {
+  settleTaps();
+  if (navigator.onLine) {
+    Object.assign(restsUntil, { field: 0, way: 0, nearby: 0 });
+    tapped = { flight, at: Date.now() };
+  }
+  app.draw();
 }
 
 /**
@@ -348,15 +370,30 @@ function show(app, isTapped = false) {
 }
 
 /**
+ * Whether an airfield lacks a report since none came for a while: also where
+ * that was for another flight, as nothing is asked for this one then.
+ *
+ * @param {Plan} plan
+ */
+const isMissed = ({ asks, fields }) =>
+  Date.now() < restsUntil.field &&
+  asks.some(
+    (ask) => ask.for === "field" && fields.some((field) => !field[ask.kind]),
+  );
+
+/**
  * The line above the airfields, while none of what was asked for is shown: it
- * has its place from the draw on that asks, and as long as it is in sight.
+ * has its place from the draw on that asks, and as long as it is in sight, or
+ * as nothing is asked for since none came.
  *
  * @param {App} app
  * @param {Plan} plan
  * @returns {Child}
  */
-export function reportsLine(app, { fields }) {
-  if (!hasLine) {
+export function reportsLine(app, plan) {
+  const { fields, flight } = plan;
+  const isLate = isMissed(plan);
+  if (!hasLine && !isLate) {
     return null;
   }
   const isAny = fields.some(({ metar, taf }) => metar ?? taf);
@@ -370,6 +407,10 @@ export function reportsLine(app, { fields }) {
             settleTaps();
             show(app, true);
           })
-        : `No ${isAny ? "other " : ""}METAR or TAF came`,
+        : [
+            `No ${isAny ? "other " : ""}METAR or TAF came`,
+            isLate &&
+              link("reports-again", "Try again", () => askAgain(app, flight)),
+          ],
   );
 }

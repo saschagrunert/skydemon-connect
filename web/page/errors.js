@@ -7,7 +7,7 @@
 
 /** @import { Notice, Way } from "./types.d.ts" */
 
-import { LoadError, RELOAD, addressOf } from "./load.js";
+import { LoadError, RELOAD, addressOf, version } from "./load.js";
 import { CallError } from "./planner.js";
 import { inBrackets } from "./text.js";
 
@@ -18,12 +18,9 @@ import { inBrackets } from "./text.js";
  * @returns {Way}
  */
 function report() {
-  const version = document
-    .querySelector('meta[name="version"]')
-    ?.getAttribute("content");
   const form = new URLSearchParams({
     template: "planner.yml",
-    version: version ?? "",
+    version: version(),
   });
   return { label: "Report it", href: `${ISSUES}/new?${form}` };
 }

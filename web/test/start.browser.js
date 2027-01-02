@@ -24,6 +24,7 @@ import {
   open,
   row,
   settled,
+  stopAfter,
   tap,
   textOf,
   refuseFlights,
@@ -61,6 +62,31 @@ browserTest(
     await tap(page, "example");
     await act(page, "undo").waitFor();
     assert.match(await answers(page), /43 min/);
+  },
+);
+
+browserTest(
+  "the browser has its turn between the example's files, and before it is drawn",
+  PC,
+  async ({ page, url }) => {
+    await page.goto(url);
+    await awake(page);
+    for (const count of [0, 2]) {
+      await stopAfter(page, count);
+      await tap(page, "example");
+      await page.waitForFunction(() => "goOn" in globalThis);
+      assert.equal(await page.locator(".facts").count(), 0);
+      // What is tapped meanwhile does what it does.
+      await goTo(page, "aircraft");
+      await page.evaluate(() => {
+        globalThis.goOn();
+        delete globalThis.goOn;
+      });
+      await page.locator(".brand").click();
+      await awake(page);
+    }
+    await tap(page, "example");
+    await page.locator(".facts").waitFor();
   },
 );
 

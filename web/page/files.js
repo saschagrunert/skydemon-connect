@@ -13,6 +13,7 @@ import { settleTaps } from "./frame.js";
 import { keepNewAircraft } from "./keep.js";
 import { closeUnlike, openBefore, openedAgain } from "./last.js";
 import { closedByPilot } from "./lastkept.js";
+import { tellMistake } from "./load.js";
 import { nb } from "./parts.js";
 import { flightOf } from "./picks.js";
 import { sourceOf } from "./session.js";
@@ -249,8 +250,7 @@ async function openSources(app, sources, asked) {
       closeUnlike(app, before, files);
       return files;
     })
-    // The Go part didn't start, which app.js says.
-    .catch(() => null);
+    .catch(tellMistake);
   app.draw();
   const opening = await coming;
   // Not what is said of others, which were opened meanwhile.

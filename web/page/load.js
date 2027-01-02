@@ -18,6 +18,10 @@ export function addressOf(name) {
   return new URL("../" + path, import.meta.url).href;
 }
 
+/** The page's version, which only its head has, e.g. "v0.9.0". */
+export const version = () =>
+  document.querySelector('meta[name="version"]')?.getAttribute("content") ?? "";
+
 /**
  * A file that didn't come.
  *
@@ -79,6 +83,19 @@ export async function loadUngzipped(name) {
       ? new Response(response.body.pipeThrough(new DecompressionStream("gzip")))
       : response,
   );
+}
+
+/**
+ * For the catch of what waits for the Go part: that it didn't come or didn't
+ * start app.js says, wherever the page is. Anything else is a mistake of ours,
+ * which watchErrors is to hear of while the page goes on without.
+ *
+ * @param {unknown} error
+ */
+export function tellMistake(error) {
+  if (!(error instanceof LoadError)) {
+    reportError(error);
+  }
 }
 
 /** @param {Response} response */

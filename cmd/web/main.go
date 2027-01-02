@@ -7,15 +7,21 @@
 package main
 
 import (
+	"os"
 	"syscall/js"
 
 	"github.com/saschagrunert/skydemon-connect/internal/webplan"
 )
 
-// version is set at build time, as cmd/skydemon-connect's.
-var version = "dev"
-
 func main() {
+	// The version is the page's to say, see web/page/planner.js: built in, as
+	// cmd/skydemon-connect's, it would make another file of each commit, for
+	// every browser to load again.
+	version := "dev"
+	if len(os.Args) > 1 {
+		version = os.Args[1]
+	}
+
 	publish(webplan.New(version))
 
 	select {}

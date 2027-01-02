@@ -16,6 +16,7 @@
 /** @import { App } from "./types.d.ts" */
 
 import { find, h, refill } from "./dom.js";
+import { tellMistake } from "./load.js";
 import { goToMade, hasCraft, openMade, writeCraft } from "./made.js";
 import { dot } from "./parts.js";
 import { readAs, rowsOf, unknownAs, wrongOf } from "./pastewords.js";
@@ -174,8 +175,7 @@ async function use(app) {
   paste.isUsed = true;
   app.fetchNames();
   app.draw();
-  // Where the Go part didn't start app.js says so.
-  await app.own().catch(() => {});
+  await app.own().catch(tellMistake);
   app.draw();
 }
 
