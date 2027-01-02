@@ -333,10 +333,10 @@
     "balance": {
       "state": "outside",
       "tone": "bad",
-      "where": "After 2:25 h",
+      "where": "After 2 h 25 min",
       "says": "9 mm too far aft",
       "note": "Change people, baggage or fuel in SkyDemon, then save the route again. Arms and limits as SkyDemon has them, the fuel taken from all tanks alike, in still air.",
-      "warn": "balance 9 mm too far aft after 2:25 h",
+      "warn": "balance 9 mm too far aft after 2 h 25 min",
       "limit": "aft",
       "topKg": 1655,
       "cut": true,

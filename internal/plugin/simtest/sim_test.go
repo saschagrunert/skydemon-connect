@@ -100,9 +100,10 @@ type request struct {
 	Routes []planned `json:"routes"`
 	// Number, of pick, is the route's in the newest file.
 	Number int `json:"number"`
-	// Lat, Lon, Knots, Track and OnGround are aircraft's.
+	// Lat, Lon, AltFt, Knots, Track and OnGround are aircraft's.
 	Lat      float64 `json:"lat"`
 	Lon      float64 `json:"lon"`
+	AltFt    float64 `json:"altFt"`
 	Knots    float64 `json:"knots"`
 	Track    float64 `json:"track"`
 	OnGround bool    `json:"onGround"`
@@ -337,6 +338,7 @@ func (c *connect) start(token string) error {
 		Token:         c.token,
 		Flight:        c.feed.Flight,
 		SimFlight:     c.feed.SimFlight,
+		Takeoff:       c.feed.Takeoff,
 		Version:       "v0.0.0-sim",
 		Window:        c.window,
 		Setup:         &c.setup,
@@ -559,7 +561,8 @@ func (c *connect) aircraft(r *request) {
 	}
 
 	c.feed.Update(position.Sample{
-		Lat: r.Lat, Lon: r.Lon, GSKnots: r.Knots, TrackTrue: r.Track, HeadingTrue: r.Track,
+		Lat: r.Lat, Lon: r.Lon, AltM: r.AltFt * position.FeetToMeters, GSKnots: r.Knots,
+		TrackTrue: r.Track, HeadingTrue: r.Track,
 		OnGround: r.OnGround, SimRate: 1,
 	})
 }

@@ -702,7 +702,7 @@ limit:
 
 - `57 mm inside` or `On the limit`: the flight stays inside.
 - `9 mm too far aft`, `40 kg too heavy` and the like, in red, with from when
-  on, e.g. `After 2:25 h`: change people, baggage or fuel in SkyDemon, then
+  on, e.g. `After 2 h 25 min`: change people, baggage or fuel in SkyDemon, then
   save the route again.
 - `At worst, by tank`, in amber: which tank you use first decides it.
 - `Too far aft`, in amber, with e.g. `With less than 96 L left`: you land
@@ -710,7 +710,7 @@ limit:
 
 <img src="images/efb/balance-leaves-936.png" width="420"
 alt="The card Balance as planned: the takeoff inside the envelope, the way red
-past the aft limit, and the landing beyond it: After 2:25 h, 9 mm too far aft">
+past the aft limit, and the landing beyond it: After 2 h 25 min, 9 mm too far aft">
 
 Inside at the takeoff, but the fuel burned moves this flight out of its
 limits.
@@ -733,7 +733,7 @@ Where the cockpit set-up kept the fuel aboard at a stop, it warns only where
 that is too little for the leg or makes the aircraft too heavy.
 
 Where they agree but the [balance](#the-balance-as-planned) is outside, it
-says that instead, in red, e.g. `Balance 9 mm too far aft after 2:25 h`.
+says that instead, in red, e.g. `Balance 9 mm too far aft after 2 h 25 min`.
 Loading doesn't help then: change people, baggage or fuel in SkyDemon, and
 save the route again.
 

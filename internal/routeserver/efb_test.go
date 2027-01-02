@@ -14,6 +14,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
@@ -951,6 +952,39 @@ func TestSimFlightAnswered(t *testing.T) {
 		rec.Body.String(), "simFlight") {
 		t.Errorf("without SimFlight: %s", rec.Body)
 	}
+}
+
+// Each answer to the EFB app tells the takeoff of the flight in the air, as
+// Takeoff gives it: left out without one, and for the route plugin.
+func TestTakeoffAnswered(t *testing.T) {
+	t.Parallel()
+
+	var flies atomic.Bool
+
+	s := routeserver.New(&routeserver.Config{
+		Log: testutil.Log(t), Off: true,
+		Takeoff: func() (position.Takeoff, bool) {
+			return position.Takeoff{
+				Lat: 50.5, Lon: 8.25, Ago: 90*time.Second + 400*time.Millisecond, Landings: 1,
+			}, flies.Load()
+		},
+	})
+	routePlugin := "/route?" + routeserver.PluginParam + "=" + plugin
+
+	tells := func(path, want string) {
+		t.Helper()
+
+		body := get(t, s, routeserver.Addr, path, coui).Body.String()
+		if got := strings.Contains(body, "takeoff"); got != (want != "") ||
+			!strings.Contains(body, want) {
+			t.Errorf("%s: %s, want %q", path, body, want)
+		}
+	}
+
+	tells(efbAsks(""), "")
+	flies.Store(true)
+	tells(efbAsks(""), `"takeoff":{"agoSec":90,"lat":50.5,"lon":8.25,"landings":1}`)
+	tells(routePlugin, "")
 }
 
 // Each answer, with a route or without, also while SkyDemon routes are

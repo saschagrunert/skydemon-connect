@@ -402,8 +402,13 @@
       this.climb += FLOW_SMOOTHING * (fpm - this.climb);
 
       const agl = onGround ? 0 : read("PLANE ALT ABOVE GROUND", "feet");
+      const took = this.times.takeoff !== null && this.times;
       if (this.blocks.look(zulu, gs, agl, onGround, running)) {
         this.landedOn = this.routeId;
+      }
+      if (took === this.times && took.takeoff === null) {
+        // A hop, see Blocks.takeBack: back at the route's start.
+        this.restartRoute();
       }
       // Follow and predict from the same fix. Without one keep the leg
       // and the times passed, but show no estimates from 0°/0°.
@@ -431,6 +436,7 @@
       const following = !!route && route.points.length >= 2;
       if (following && located) {
         this.follow(route, zulu, onGround, ac);
+        this.startTold(route);
       }
       const flown =
         following && look
@@ -473,6 +479,26 @@
         this.liveWay(live, route, this.legIndex, flown, fields, here);
       }
       return { live, times: t, log };
+    }
+
+    /**
+     * Times route's start, as follow does for a takeoff near it, where
+     * SkyDemonConnect told of the takeoff, see Blocks.tookOff.
+     * @param {ServerRoute} route
+     */
+    startTold(route) {
+      const { told, times } = this.blocks;
+      const start = route.points[0];
+      if (
+        told &&
+        this.routeId === route.id &&
+        this.passed[0] === null &&
+        distanceM(told.lat, told.lon, start.lat, start.lon) <= NEAR_START_M
+      ) {
+        this.passed[0] = times.takeoff;
+        // As one timed when the leg was picked, see follow.
+        this.timed = (this.timed || 0) + 1;
+      }
     }
 
     /**

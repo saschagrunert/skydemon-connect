@@ -1144,8 +1144,13 @@
       '<div class="sdc-huge">' + value + "<span> " + unit + "</span></div>";
     const figures = [big(aheadText(next.nm), "NM")];
     if (next.ete !== null) {
-      const [value, unit] = toGoText(next.ete).split(" ");
-      figures.push(big(value, unit + " to go"));
+      const [value, hours] = toGoText(next.ete)
+        .replace(/ min$/, "")
+        .split(" h ")
+        .reverse();
+      figures.push(
+        big((hours ? hours + "<span> h </span>" : "") + value, "min to go"),
+      );
     }
     // Neither to a point ATC vectors the aircraft to.
     if (next.heading || diverted || (d.marks || [])[i] !== VECTORS_MARK) {

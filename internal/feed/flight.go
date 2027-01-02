@@ -42,8 +42,10 @@ type flightTracker struct {
 	pausedAt  time.Time
 	stopped   time.Duration
 	mu        sync.Mutex
-	have      bool
-	paused    bool
+	// takeoff watches for the takeoff of the flight, see Feed.Takeoff.
+	takeoff takeoffWatch
+	have    bool
+	paused  bool
 	// placed is whether the sim has placed the aircraft in the flight,
 	// see position.Flight.Placed.
 	placed bool
@@ -83,6 +85,7 @@ func (ft *flightTracker) update(s position.Sample, now time.Time) {
 		ft.stoppedAt = now
 	}
 
+	ft.takeoff.update(s, now, ft.pausedLocked(now), ft.stopped)
 	ft.sample, ft.have = s, true
 }
 
@@ -126,6 +129,7 @@ func (ft *flightTracker) stopStepLocked(s position.Sample, now time.Time) time.D
 func (ft *flightTracker) endFlightLocked() {
 	ft.airborneAt, ft.placed = time.Time{}, false
 	ft.have, ft.stopped, ft.stoppedAt, ft.paused = false, 0, time.Time{}, false
+	ft.takeoff = takeoffWatch{}
 }
 
 // setLive records whether the sim is connected and in a flight, see
@@ -205,6 +209,14 @@ func (ft *flightTracker) flight() (position.Flight, bool) {
 		Sample: ft.sample, AirborneAt: ft.airborneAt, Stopped: ft.stopped, Live: true,
 		Placed: ft.placed,
 	}, true
+}
+
+// tookOff is the takeoff of the flight, see Feed.Takeoff.
+func (ft *flightTracker) tookOff() (position.Takeoff, bool) {
+	ft.mu.Lock()
+	defer ft.mu.Unlock()
+
+	return ft.takeoff.takeoff()
 }
 
 // simFlight is the flight the sim runs, see Feed.SimFlight.

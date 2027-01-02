@@ -72,8 +72,8 @@ func TestPicturedWords(t *testing.T) {
 		"inside": "inside|ok|forward|Forward limit|57 mm inside||",
 		"near":   "inside|ok|aft|Aft limit|10 mm inside||",
 		"limit":  "inside|ok|aft|Aft limit|On the limit||",
-		"leaves": "outside|bad|aft|After 2:25 h|9 mm too far aft|" +
-			"balance 9 mm too far aft after 2:25 h|" + changeNote,
+		"leaves": "outside|bad|aft|After 2 h 25 min|9 mm too far aft|" +
+			"balance 9 mm too far aft after 2 h 25 min|" + changeNote,
 		"enters": "outside|bad|forward|At takeoff|15 mm too far forward|" +
 			"balance 15 mm too far forward at takeoff|" + changeNote,
 		"heavy": "outside|bad|heavy|From takeoff on|40 kg too heavy|" +

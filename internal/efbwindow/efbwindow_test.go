@@ -781,3 +781,64 @@ func TestOpenedWhileAsked(t *testing.T) {
 		}
 	})
 }
+
+// The EFB app hands its earlier flights over once for a window, and says after
+// that they are the same: the page gets them each time. Without them, for
+// another window or of another tablet, they are refused, so that the app hands
+// them over again.
+func TestSameEarlier(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		w := newWindow(t)
+		ask(t, w)
+
+		n := 0
+		hands := func(id, body, page string, want int) {
+			t.Helper()
+
+			n++
+
+			h := proven(w, n, body)
+			h.id = id
+
+			if code := hand(t, w, h); code != want {
+				t.Fatalf("%s: %d, want %d", body, code, want)
+			}
+
+			if _, got := ask(t, w); got != page {
+				t.Fatalf("%s: shown %s, want %s", body, got, page)
+			}
+
+			time.Sleep(time.Second)
+		}
+
+		hands(tablet, `{"a":1,"earlier":null}`, "", http.StatusUnprocessableEntity)
+		hands(tablet, `{"a":2,"earlier":[{"b":"}"}]}`, `{"a":2,"earlier":[{"b":"}"}]}`,
+			http.StatusNoContent)
+
+		for range 2 {
+			hands(tablet, `{"a":3,"earlier":null}`, `{"a":3,"earlier":[{"b":"}"}]}`,
+				http.StatusNoContent)
+		}
+
+		hands(tablet, `{"a":4,"earlier":[]}`, `{"a":4,"earlier":[]}`, http.StatusNoContent)
+		hands(tablet, `{"a":5,"earlier":null}`, `{"a":5,"earlier":[]}`, http.StatusNoContent)
+
+		// Another tablet, once the first hands nothing over.
+		for range 10 {
+			time.Sleep(time.Second)
+			ask(t, w)
+		}
+
+		hands("tablet2", `{"a":6,"earlier":null}`, "", http.StatusUnprocessableEntity)
+
+		// Another window.
+		hands(tablet, `{"a":7,"earlier":[7]}`, `{"a":7,"earlier":[7]}`, http.StatusNoContent)
+		time.Sleep(5 * time.Second)
+		// Which shows the last page until the next comes.
+		ask(t, w)
+		hands(tablet, `{"a":8,"earlier":null}`, `{"a":7,"earlier":[7]}`,
+			http.StatusUnprocessableEntity)
+	})
+}

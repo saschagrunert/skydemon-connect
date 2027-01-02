@@ -357,6 +357,11 @@ func (f *Feed) SetTargets(t, named []netip.AddrPort, missing ...string) {
 // leaves the flight in progress, see SimFlight.
 func (f *Feed) Flight() (position.Flight, bool) { return f.flight.flight() }
 
+// Takeoff is the takeoff of the flight the aircraft is in the air of, and
+// whether it was seen: not on the ground, nor in a flight that started in the
+// air, or whose takeoff came before the session.
+func (f *Feed) Takeoff() (position.Takeoff, bool) { return f.flight.tookOff() }
+
 // SimFlight counts the flights the sim started running in the session
 // with it, as its Sim event tells, see SetLive: 1 for the first, one more
 // with each after, also one MSFS restarted, which passes no menu. A new

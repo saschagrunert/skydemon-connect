@@ -225,7 +225,7 @@ func linksOf(
 		msfs:       func() bool { return !c.demo && f.Status().Connected },
 		owners:     pluginOwners(),
 	}
-	links.server.simFlight = f.SimFlight
+	links.server.simFlight, links.server.takeoff = f.SimFlight, f.Takeoff
 	links.server.weather = f
 	links.server.window = newPageWindow(l, links.problems)
 	links.server.notConnected = newSkyDemonWatch(appDir(), f.PortsHere, f.Flight, l).notConnected
@@ -347,7 +347,12 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 	liveOutputs(settings, udp, sinks.trafficOn, f)
 	settings.useNewPlans = imports.SetAuto
 
-	stop, endSession := endOf(cancel, requestQuit, ending, &routes, &wg, outs, l,
+	cancelAll := func(cause error) {
+		udp.close()
+		cancel(cause)
+	}
+
+	stop, endSession := endOf(cancelAll, requestQuit, ending, &routes, &wg, outs, l,
 		links.server.close, closeImports(imports, links.server))
 
 	return &running{

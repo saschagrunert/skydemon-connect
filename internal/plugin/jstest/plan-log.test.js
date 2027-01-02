@@ -670,8 +670,8 @@ test("the times to go: to the next point with seconds, as its card, which run on
   assert.equal(f.flownTo(), "ALFA");
   const page = f.page();
   assert.match(rowOf(page, "TAGIL"), /\d\dZ 1\d min \|/);
-  assert.match(rowOf(page, "FARAW"), /\d\dZ 1:3\d h \|/);
-  assert.match(rowOf(page, "EDBB"), /\d\dZ 2:\d\d h \|/);
+  assert.match(rowOf(page, "FARAW"), /\d\dZ 1 h 3\d min \|/);
+  assert.match(rowOf(page, "EDBB"), /\d\dZ 2 h \d\d min \|/);
   fly("", 30);
   assert.equal(f.t.log, null);
   // By a Direct-To to one of the avionics' own: right at once, at 103 kt,

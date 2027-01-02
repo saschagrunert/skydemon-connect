@@ -413,6 +413,28 @@ async function tappedFlight(world) {
 }
 
 module.exports = {
+  // The EFB app starts only as the pilot opens the tablet in the air: when it
+  // took off, SkyDemonConnect tells.
+  "the EFB app started in flight": withoutRoutePlugin(async (world) => {
+    const { pilot, skyDemon } = world;
+    skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+    await pilot.prepare();
+    await pilot.depart(EDBB);
+    const { takeoff } = world.efb.times();
+    await pilot.flyTo(along(EDAA, 90, 6));
+    world.reloadEfb();
+    const page = world.efb.open();
+    await pilot.flyTo(along(EDAA, 90, 10));
+    const told = world.efb.times().takeoff;
+    assert.ok(Math.abs(told - takeoff) <= 2, told + " for " + takeoff);
+    await pilot.arrive(EDBB);
+    assert.match(
+      page.said("landed"),
+      /^Landed at EDBB .*Flight time \| 0:\d\d/,
+    );
+    assert.ok(!page.said("landed").includes("Fuel used"));
+  }),
+
   // Each next route is handed out once the flight before it is over, and
   // loads by itself. The cockpit is set up once the engine is stopped.
   "three routes": async (world) => {

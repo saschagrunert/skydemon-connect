@@ -90,7 +90,7 @@ test("sunHtml: what it says, in amber where a VFR flight falls into the night", 
   assert.equal(said({ min: 0 }), "Sunset 16:31Z · lands right then");
   assert.equal(
     said({ min: 112, night: true }),
-    "Sunset 16:31Z · lands 1:52 h after, at night",
+    "Sunset 16:31Z · lands 1 h 52 min after, at night",
   );
   assert.equal(
     said({ set: false, min: -40, night: true }),

@@ -350,23 +350,30 @@
     without("07L", "asphalt, 0.6 % up", 1000, -13, 1, TAILWIND),
     without("07R", "grass, 0.6 % up", 600, -13, 1, TAILWIND),
   ];
-  const RWY_26 = needed(
-    without("26", "asphalt, 0.2 % down", 1400, 9, -4, ""),
-    [580, 230, 830],
-    [],
-  );
-  const LANDING = sums("wind", [
-    RWY_26,
-    without("08", "asphalt, 0.2 % up", 1400, -9, 4, TAILWIND),
-  ]);
-  // The same with an approach to 08 loaded, in less of that wind.
+  /** Runway 26 of EDFE, in wind from ahead and across, in knots. */
+  const rwy26 = (headKt, crossKt) =>
+    needed(
+      without("26", "asphalt, 0.2 % down", 1400, headKt, crossKt, ""),
+      [580, 230, 830],
+      [],
+    );
+  /** What the landing at EDFE needs in that wind. */
+  const landing = (headKt, crossKt) =>
+    sums("wind", [
+      rwy26(headKt, crossKt),
+      without("08", "asphalt, 0.2 % up", 1400, -headKt, -crossKt, TAILWIND),
+    ]);
+  // By EDDF's METAR, as at EDFZ, and by EDFE's own, see arriving.
+  const LANDING = landing(13, -2);
+  const OWN_LANDING = landing(9, -3);
+  // The same with an approach to 08 loaded, in less wind, see approach.
   const AGAINST = sums("planned", [
     needed(
-      without("08", "asphalt, 0.2 % up", 1400, -6, 3, ""),
+      without("08", "asphalt, 0.2 % up", 1400, -7, 2, ""),
       [790, 330, 1130],
       [],
     ),
-    RWY_26,
+    rwy26(7, -2),
   ]);
   const ALTERNATE = sums("wind", [RWY_25R, RWY_25L, ...OTHERS]);
   // A grass strip too short, a landing over a displaced threshold, and a
@@ -381,7 +388,7 @@
   const DISPLACED = sums("wind", [
     Object.assign(
       needed(
-        without("26", "asphalt, 0.2 % down", 1130, 9, -4, ""),
+        without("26", "asphalt, 0.2 % down", 1130, 13, -2, ""),
         [580, 230, 830],
         [],
       ),
@@ -1367,7 +1374,7 @@
     TOURER,
   );
 
-  // A flight of 3:25 h, to Cannes, which burns the fuel ahead of the baggage.
+  // A flight of 3 h 25 min, to Cannes, which burns the fuel ahead of the baggage.
   const SOUTH = Object.assign(
     loaded(263.9, {
       Pilot: 90,
@@ -1620,6 +1627,7 @@
         await flying(app);
         // The alternate's grass runway, picked, is too short.
         withOwnMetar(app, "EDFE 151450Z 24010KT 9999 SCT045 14/05 Q1018", {
+          to: OWN_LANDING,
           alternate: sums("picked", [RWY_25L, RWY_25R, ...OTHERS]),
         });
       },

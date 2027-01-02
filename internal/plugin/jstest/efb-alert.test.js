@@ -300,7 +300,7 @@ test("view: the aircraft above its maximum once loaded is red on the status line
   assert.equal(line(), HEAVY);
   // It goes with what the page says.
   sender.mass.set({ kg: 1111, maxKg: 1111 });
-  assert.equal(line(), "Balance 9 mm too far aft after 2:25 h");
+  assert.equal(line(), "Balance 9 mm too far aft after 2 h 25 min");
   assert.deepEqual(marks(), ["bad", undefined, undefined]);
 });
 

@@ -111,6 +111,7 @@ func fullRoute() route.Route {
 			ID: 1764500000001, Text: "openAIP refused the API key, …4f2a.", Warning: true,
 		}},
 		SimFlight:    2,
+		Takeoff:      &route.Takeoff{AgoSec: 754, Lat: 50.866, Lon: 7.1427, Landings: 1},
 		GDL90Weather: 3,
 		Wanted:       &route.Wanted{Do: "load", Route: "3F2A"},
 		Alternate: &route.Alternate{

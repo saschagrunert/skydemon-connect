@@ -50,7 +50,7 @@ test("a cruise of 50 NM: beside the plan once steady, the descent called once, t
     assert.ok(page.amber("live"));
     assert.match(
       page.said("nextCard"),
-      / \| Sunrise 07:\d\dZ \| · \| lands \d:\d\d h before, at night/,
+      / \| Sunrise 07:\d\dZ \| · \| lands \d h \d\d min before, at night/,
     );
     // It began at night as well.
     assert.ok(!page.amber("nextCard"));

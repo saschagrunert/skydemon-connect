@@ -1668,9 +1668,14 @@
 
     /**
      * A tap on the status line: opens its page, and there the card of what it
-     * warns of, that of the balance unfolded, as that says what to do.
+     * warns of, that of the balance unfolded, as that says what to do. Where it
+     * says that SkyDemonConnect doesn't answer, it asks that at once, as the
+     * pilot may have started it just now: by itself it asks every RETRY_MS.
      */
     openStatus() {
+      if (this.sender.failing !== null) {
+        this.sender.pollNow();
+      }
       const page = this.statusPage();
       const part = this.alert
         ? this.alert.part

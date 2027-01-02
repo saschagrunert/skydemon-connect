@@ -561,13 +561,100 @@ test("a skip on the takeoff run is no landing, one after a touch and go is", () 
   assert.equal(go.flown().landings.length, 2);
   assert.equal(go.flown().planned, null);
 
-  // Never climbed to 50 ft, it is the landing.
-  const hop = pilot(null);
-  hop.fly(60, START);
-  hop.fly(10, { "GROUND VELOCITY": 55 });
-  skip(hop);
-  hop.fly(30, TAXI);
-  assert.equal(hop.flown().landings.length, 1);
+  // Never climbed to 50 ft in a flight of some minutes, it is the landing.
+  const low = pilot(null);
+  low.fly(60, START);
+  low.fly(10, { "GROUND VELOCITY": 55 });
+  low.fly(120, Object.assign({}, CRUISE, { "PLANE ALT ABOVE GROUND": 40 }));
+  low.fly(5, LAND);
+  low.fly(30, TAXI);
+  assert.equal(low.flown().landings.length, 1);
+});
+
+test("a takeoff rejected after a hop is none: the next is the flight's, and the taxi back is no flight time", () => {
+  const p = pilot(ROUTE);
+  const start = p.values["PLANE LONGITUDE"];
+  p.fly(60, START);
+  p.fly(120, TAXI);
+  p.fly(10, { "GROUND VELOCITY": 55 });
+  p.fly(4, { "SIM ON GROUND": 0, "PLANE ALT ABOVE GROUND": 20 });
+  p.fly(5, LAND);
+  assert.notEqual(p.tracker.times.takeoff, null);
+  p.fly(30, Object.assign({ "PLANE ALT ABOVE GROUND": 0 }, TAXI));
+  assert.equal(p.tracker.times.takeoff, null);
+  assert.equal(p.tracker.times.landing, null);
+  assert.equal(p.flown(), null);
+  assert.deepEqual(plain(p.tracker.passed), [null, null]);
+  p.fly(120, TAXI);
+  p.values["PLANE LONGITUDE"] = start;
+  p.fly(10, { "GROUND VELOCITY": 55 });
+  const off = p.values["E:ZULU TIME"] + 1;
+  p.fly(1160, CRUISE);
+  p.fly(5, LAND);
+  p.fly(30, TAXI);
+  assert.equal(p.tracker.times.takeoff, off);
+  assert.equal(p.flown().landings.length, 1);
+  assert.match(p.text()[0], /^Flight time \| 0:19 \| 0:21 /);
+  // From engine start, as a flight without a hop.
+  assert.ok(p.flown().fuelGal > 2.6);
+});
+
+test("a flight first seen in the air, its takeoff told by SkyDemonConnect, has its times and its plan, not the fuel nor the way", () => {
+  const seen = (told) => {
+    const p = pilot(ROUTE);
+    Object.assign(p.values, START, CRUISE);
+    p.values["PLANE LONGITUDE"] = 7.2;
+    p.tracker.reset();
+    p.fly(5, {});
+    for (const takeoff of [null, told, told]) {
+      p.tracker.blocks.tookOff(takeoff && Object.assign({}, takeoff));
+      p.fly(5, {});
+    }
+    return p;
+  };
+  const end = (p) => {
+    p.fly(900, CRUISE);
+    p.values["PLANE LONGITUDE"] = 8;
+    p.fly(5, LAND);
+    p.fly(30, TAXI);
+    return p.text();
+  };
+  const at = { agoSec: 300, lat: 50, lon: 7, landings: 0 };
+  const p = seen(at);
+  // As of the look before it was told.
+  const off = p.values["E:ZULU TIME"] - 10 - 300;
+  assert.equal(p.tracker.times.takeoff, off);
+  assert.equal(p.tracker.blocks.airStart, false);
+  assert.deepEqual(plain(p.tracker.passed), [off, null]);
+  assert.deepEqual(
+    end(p).filter((line) => /^(Flight time|Fuel used|Distance)/.test(line)),
+    ["Flight time | 0:20 | 0:21 | \u22121 min"],
+  );
+  assert.equal(p.flown().parts, null);
+  assert.equal(p.flown().takeoff, null);
+  assert.deepEqual(
+    plain(p.flown().points).map(({ sec, gal }) => [sec, gal === null]),
+    [
+      [0, true],
+      [p.tracker.times.landing - off, false],
+    ],
+  );
+
+  // After circuits, or off another field, it isn't the route's time.
+  for (const other of [{ landings: 1 }, { lat: 51 }]) {
+    const q = seen(Object.assign({}, at, other));
+    assert.equal(q.tracker.times.takeoff, off);
+    assert.match(end(q)[0], /^Flight time 0:20/);
+    assert.equal(q.flown().planned, null);
+  }
+
+  // One seen is as it is.
+  const own = pilot(ROUTE);
+  own.fly(60, START);
+  own.fly(60, CRUISE);
+  const { takeoff } = own.tracker.times;
+  own.tracker.blocks.tookOff(at);
+  assert.equal(own.tracker.times.takeoff, takeoff);
 });
 
 test("no touchdown without the sim's figure, no flight time without a takeoff", () => {
@@ -1575,6 +1662,32 @@ test("of more than 8 altitudes the ones held longest are measured", () => {
       "9500 ft 6 min",
       "11500 ft 60 min",
     ],
+  );
+});
+
+test("an active pause is no cruise, however long, but doesn't end one", () => {
+  // The sim's clock, the speeds and the tanks go on, the aircraft stands.
+  const pause = (p, sec) => {
+    const lon = p.values["PLANE LONGITUDE"];
+    p.fly(sec, {}, { each: () => (p.values["PLANE LONGITUDE"] = lon) });
+  };
+  assert.deepEqual(
+    cruiseOf((p) => {
+      for (let ft = 1000; ft < 2200; ft += 10) {
+        p.fly(1, Object.assign({}, CRUISE, { "INDICATED ALTITUDE": ft }));
+      }
+      pause(p, 400);
+      p.fly(360, CRUISE);
+    }),
+    ["5500 ft 118 kt 8.2 gal/h 6 min"],
+  );
+  assert.deepEqual(
+    cruiseOf((p) => {
+      p.fly(181, CRUISE);
+      pause(p, 400);
+      p.fly(181, CRUISE);
+    }),
+    ["5500 ft 118 kt 8.2 gal/h 6 min"],
   );
 });
 

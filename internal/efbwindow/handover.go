@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -47,7 +48,12 @@ var (
 	errTooSoon   = errors.New("handed over a moment ago")
 	errTooLarge  = errors.New("the page is too large")
 	errNoPage    = errors.New("not what the EFB app's page shows")
+	errNoEarlier = errors.New("the flights before aren't known")
 )
+
+// sameEarlier ends a page whose earlier flights are those handed over before,
+// in the place of all of them: see WindowFeed.body of the EFB app.
+const sameEarlier = `"earlier":null}`
 
 // Proof proves a hand-over to be of the EFB app installed with token: the
 // HMAC-SHA256, in hex, of "/efb-page" and the hand-over's challenge, ID,
@@ -149,7 +155,7 @@ func (w *Window) hand(out http.ResponseWriter, r *http.Request, token string) ([
 		return nil, errNoPage
 	}
 
-	return w.keep(query.Get(windowParam), body)
+	return w.keep(query.Get(windowParam), query.Get(idParam), body)
 }
 
 // bodySum is body's SHA-256 in hex, see Proof.
@@ -190,9 +196,10 @@ func (w *Window) oldLocked(id string, number uint64, now time.Time) bool {
 		w.from != "" && w.from != id && now.Sub(w.taken) < newsFor
 }
 
-// keep keeps page, handed over for the window of challenge, to be shown,
-// unless that was closed meanwhile, and returns the taps that wait.
-func (w *Window) keep(challenge string, page []byte) ([]Tap, error) {
+// keep keeps page, handed over by the EFB app id for the window of challenge,
+// to be shown, with its earlier flights, see whole, unless that was closed
+// meanwhile, and returns the taps that wait.
+func (w *Window) keep(challenge, id string, page []byte) ([]Tap, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
@@ -200,9 +207,40 @@ func (w *Window) keep(challenge string, page []byte) ([]Tap, error) {
 		return nil, errClosed
 	}
 
+	page, err := w.wholeLocked(id, page)
+	if err != nil {
+		return nil, err
+	}
+
 	now := time.Now()
 	w.page, w.taken, w.other = page, now, time.Time{}
 	w.number++
 
 	return w.fetchLocked(now), nil
+}
+
+// wholeLocked is page with its earlier flights: those the EFB app id handed
+// over before where it says that they are the same, see sameEarlier, else its
+// own, which are kept for its next ones.
+func (w *Window) wholeLocked(id string, page []byte) ([]byte, error) {
+	if start, same := bytes.CutSuffix(page, []byte(sameEarlier)); same {
+		if w.earlier == nil || w.earlierOf != id {
+			return nil, errNoEarlier
+		}
+
+		return slices.Concat(start, []byte(`"earlier":`), w.earlier, []byte("}")), nil
+	}
+
+	var has struct {
+		Earlier json.RawMessage `json:"earlier"`
+	}
+
+	err := json.Unmarshal(page, &has)
+	if err != nil {
+		return nil, errNoPage
+	}
+
+	w.earlier, w.earlierOf = has.Earlier, id
+
+	return page, nil
 }

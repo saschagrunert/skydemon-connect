@@ -117,6 +117,17 @@ type Flight struct {
 	Placed bool
 }
 
+// Takeoff is the takeoff of the flight the user aircraft is in the air of.
+type Takeoff struct {
+	// Lat and Lon are where it left the ground.
+	Lat, Lon float64
+	// Ago is how much of the sim's time ago that was, but for its pauses.
+	Ago time.Duration
+	// Landings is how often it touched down since, once it had climbed away,
+	// e.g. a touch and go's.
+	Landings int
+}
+
 // IsNullIsland reports whether s sits at 0°/0°, which the simulator reports
 // when it has no aircraft position.
 func (s *Sample) IsNullIsland() bool { return NullIsland(s.Lat, s.Lon) }

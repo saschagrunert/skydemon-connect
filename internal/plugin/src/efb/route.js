@@ -20,6 +20,7 @@
     "routeChosen",
     "notices",
     "simFlight",
+    "takeoff",
     "gdl90Weather",
     "wanted",
     "alternates",

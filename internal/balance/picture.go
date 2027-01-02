@@ -562,13 +562,13 @@ func beyondBy(b Breach) string {
 	return prose.Thousands(b.By) + unit + beyond(b.Limit)
 }
 
-// clock is a time as the EFB app has it: "16 min", from an hour on "1:05 h".
+// clock is a time as the EFB app has it: "16 min", from an hour on "1 h 05 min".
 func clock(minutes int) string {
 	if minutes < minutesPerHour {
 		return fmt.Sprintf("%d min", minutes)
 	}
 
-	return fmt.Sprintf("%d:%02d h", minutes/minutesPerHour, minutes%minutesPerHour)
+	return fmt.Sprintf("%d h %02d min", minutes/minutesPerHour, minutes%minutesPerHour)
 }
 
 // capital is words with a capital at the start.

@@ -9,6 +9,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/background"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/forms"
+	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver/formopen"
@@ -137,6 +138,9 @@ type serverLink struct {
 	// routeserver.Config.SimFlight, nil for none. Set before the route
 	// server is made.
 	simFlight func() int
+	// takeoff is the takeoff of the flight in the air, see
+	// routeserver.Config.Takeoff, set alike, nil for none.
+	takeoff func() (position.Takeoff, bool)
 	// weather takes the sim's METARs for GDL90, see
 	// routeserver.Config.Weather, nil for none. Set before the route
 	// server is made.

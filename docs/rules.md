@@ -588,6 +588,11 @@ Guide: [The block times](efb.md#the-block-times).
 3. Setting the sim's clock moves these and points' times.
 4. A COWS DA40 NG's engine runs by its own RPM. Where MSFS has no fuel
    flow of a COWS DA40, its G1000's counts.
+5. A takeoff that never got 50 ft up and was down again within a minute is
+   none once you slow below 30 kt: the flight's is the next.
+6. With the tablet first opened in the air, the takeoff's time is the one
+   SkyDemonConnect saw on the PC, if it did, later by any active pause since,
+   without engine start and off blocks.
 
 ## The flight summed up
 
@@ -606,15 +611,16 @@ Guide: [The flight summed up](efb.md#the-flight-summed-up).
    up: wind, by true airspeed and ground speed; the way and climb, from
    150 ft/min, against the plan's; an active pause; else speed.
 4. The fuel used is from engine start, after a hot turnaround from
-   moving off, to engine stop; none with fuel added or taken out.
-5. The cruise's fuel is what the tanks lost, none over twice or under
-   half the fuel flow. An altitude's longest stretch counts,
-   beside a plan the longest alone, with what to type into SkyDemon
-   from 3 % off in speed or 5 % in burn, unless tanks and fuel flow
+   moving off, to engine stop; none with fuel added or taken out. With the
+   tablet first opened in the air, there is neither that nor a distance.
+5. The cruise's fuel is what the tanks lost, none over twice or under half
+   the fuel flow. An altitude's longest stretch counts, without an active
+   pause in it, beside a plan the longest alone, with what to type into
+   SkyDemon from 3 % off in speed or 5 % in burn, unless tanks and fuel flow
    differ by over 10 %. For the profile planned with, over 5 % off in burn,
    stands the aircraft's one within 10 % and at most half as far off, its
-   airspeed no farther; of burns within 2 %, the nearer airspeed's.
-   Unlimited fuel leaves out fuel used and cruise.
+   airspeed no farther; of burns within 2 %, the nearer airspeed's. Unlimited
+   fuel leaves out fuel used and cruise.
 6. **Next** is the route the page has, once you landed at the
    [end](#words-used-on-this-page) of the one flown, within 5 NM of its
    start: of a file, by [rule 4](#routes-with-several-landings).
