@@ -12,6 +12,10 @@ a name for it:
   waypoints, VORs and NDBs, e.g. IFR waypoints;
 - [GeoNames](#town-names-from-geonames): towns, without a key.
 
+See also [how points are matched and named](#how-points-are-matched-and-named),
+[which name goes where](#which-name-goes-where) and
+[the FIS of an airport](#the-fis-of-an-airport).
+
 A point none of them names gets a name of its kind, e.g. `VRP01`; for
 each, **Open log** says how far the nearest point of openAIP's and of
 the sim's was, see [the log](rules.md#names-in-the-log). The route

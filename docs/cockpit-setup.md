@@ -64,14 +64,9 @@ tapped, lists each value the app set with where it came from, and what it
 didn't set and why; the page's last line has [the switches](#the-switch):
 
 <img src="images/efb/cockpit-expanded-936.png" width="420"
-alt="The EFB app's page Cockpit with two lines tapped: below All it set, and
-why Handed to the avionics at 14:32Z with Send again, each value and where it
-came from, e.g. Autopilot altitude 2,500 ft: the route's first leg, the
-Heading 110 degrees with runway 11, set at takeoff, and what it didn't set
-and why, e.g. ADF not set: no NDB on the route; below Set-up switches,
-create aircraft the switches Cockpit set-up, With fuel and payload,
-Refuel at stops, Next frequency on standby and Heading bug and course,
-all on, Create SkyDemon aircraft, and SkyDemonConnect's version">
+alt="The EFB app's page Cockpit with two lines tapped: All it set, and why lists
+each value with where it came from, and what it didn't set; Set-up switches,
+create aircraft shows the five switches, all on">
 
 The page **Cockpit**, both its lines tapped.
 
@@ -107,10 +102,9 @@ or away from the start, so not for a route saved in flight elsewhere.
 
 <p>
 <img src="images/efb/battery-936.png" width="420"
-alt="The EFB app's page Cockpit, cold and dark at the route's start: the
-status line Turn on the battery, on blue; the steps Route, At its
-start and Fuel, payload ticked, Battery marked, Avionics and Cockpit set to
-come; and the values that will be set">
+alt="The EFB app's page Cockpit, cold and dark at the route's start: Turn on the
+battery, on blue; the first three steps ticked, Battery marked; and the values
+that will be set">
 <img src="images/efb/avionics-936.png" width="420"
 alt="The same with the battery on: the status line Turn on the avionics or
 start the engine; Battery ticked too, Avionics marked">
@@ -172,10 +166,9 @@ The line says which are off without a tap:
 
 <p>
 <img src="images/efb/switched-off-936.png" width="420"
-alt="The EFB app's page Cockpit with two switches off: Fuel and payload not
-loaded: left to you, as their switch is off, with Load fuel and payload;
-Cockpit for EDKB-EDFE with the values set; and below Set-up switches, create
-aircraft: Off: fuel and payload, next frequency on standby">
+alt="The EFB app's page Cockpit with two switches off: the fuel and payload are
+left to you, with Load fuel and payload, and the line of the switches says which
+two are off">
 </p>
 
 ### Read back and set again

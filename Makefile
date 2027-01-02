@@ -722,10 +722,12 @@ test-web: web web-image ## Build the planner's page and test it in Chromium, Web
 
 # The committed pictures of the page, docs/images/web, which docs/web.md
 # shows, and web/social.png, which links to the page show: to be taken
-# anew by hand once the page looks otherwise.
+# anew by hand before a release. WEB_PICTURE, a part of a name, has it take
+# those alone, e.g. a new section's own: make web-pictures WEB_PICTURE=map.
+WEB_PICTURE ?=
 .PHONY: web-pictures
 web-pictures: web ## Take the pictures of the planner's page anew, docs/images/web and web/social.png (needs curl, and podman or CONTAINER_RUNTIME=docker)
-	$(call WEB_TOOL,rw) web/test/pictures.js
+	$(call WEB_TOOL,rw) web/test/pictures.js $(WEB_PICTURE)
 
 .PHONY: demo
 demo: ## Fly the demo circle in a console (sends to this PC and the local networks, ports 49002 and 4000, GDL90)

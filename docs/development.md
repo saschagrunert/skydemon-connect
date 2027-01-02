@@ -88,8 +88,11 @@ wiring of the packages below into the tray's run and the console's.
 - `internal/doclinks`: reads the Markdown pages' links and heading
   anchors as GitHub renders them, for the tests that check every
   relative link, every one to main's files on GitHub, and the pages and
-  anchors the workflows, the issue forms and the code point at. Another
-  test checks that the message list quotes each sentence of the Go code.
+  anchors the workflows, the issue forms and the code point at. Others
+  check that a page's list of contents has all of it, that a guide page
+  stays within its words (`mostWords`), that the pictures are sharp and their
+  `alt` texts short, and that the message list quotes each sentence of the Go
+  code.
 - `internal/efbwindow`: serves the EFB app's page to its window in the
   PC's browser, takes what the EFB app hands over for it, and gives it
   the taps there with the answer, see `taps.go`. Its `page` stands in
@@ -349,48 +352,61 @@ how far off an aerodrome may be or which names are tanks', are checked by
 
 ### The screenshots
 
-The screenshots of the EFB app's page in `docs/images/efb`, which
-`docs/efb.md`, `docs/cockpit-setup.md` and the README show, but for some
-that are there to be looked at before a release, of what goes wrong or of
-long names, e.g. `setup-not-taken` or `file-routes`, are made by
-`internal/plugin/screenshots/render.js`: it loads the app's script of
-`internal/plugin/package` into Chromium, unchanged, with stand-ins for the
-EFB's globals (`harness.js`), sets up each state of `states.js`, e.g.
-`plan` or `taxi`, of a made-up aircraft and route, and saves the page,
-as high as it is, at each width the state names, 936 px, the tablet's app
-area in portrait, or 1280 px, a wide window in landscape, on the EFB's
-background, as `<state>-<width>.png`. A state runs what the app does where
-it can: the cockpit set-up by its key events, the tracker tick by tick as the
-aircraft moves, the check before takeoff. It runs in the
-linux/amd64 build of Playwright's image, which
-`tools/playwright/Containerfile` pins by digest, with the Playwright of
-`tools/js`, and every text is in the Inter of `fonts/`, so that no system
-font matters; the clock and the sim's time are fixed, and no animation
-runs. So each render, on any machine, is of the same Chromium and gives
-the same pixels; on an arm64 machine podman or docker runs it emulated,
-slower: on a Mac as it is, on Linux with `qemu-user-static` (binfmt)
-installed. After a change to the page, its styles or the states, run
-`make screenshots` and commit the images it changed: it writes only those
-whose pixels changed, or are new, optimised losslessly by the oxipng of
-`tools/js`, a few seconds each, so that the others stay as committed. A
-state or width dropped leaves its images, to delete. Show a new image in
-the docs by its relative path, with an `alt` text that says what it shows
-and a `width` of half its pixels or less. The release zip ships no images:
-its pages show the `alt` texts, GitHub the images. Both targets also fail
-where a live value of the page **Flight** no longer fits its line, in any
-unit, a runway or the route on the page **Plan** its own, or one of a few pages
-its window, from 530 to 1280 px, where the page has not the columns its
-window's size is to have, and where no state shows a part of the page: add
-one that does. The window of the PC's browser is drawn with scroll bars, as
-there.
-`make screenshots-check` renders them and fails, listing them, unless each
-is the committed one, pixel for pixel, a channel's 2 of 255 aside, and
-writes each that differs, optimised, into `build/screenshots`, with
-`<name>-diff.png`, the differences in pink over the committed image. CI's
-`screenshots` job runs it when the app's script, the renderer, its states
-or font, the images, Playwright's pins, the workflow or the Makefile's
-lines of them change, and keeps `build/screenshots` as the artifact
-`screenshots` when it fails: if in doubt, commit that artifact's images.
+The pictures in `docs/images/efb` are screenshots of the EFB app's page, which
+`docs/efb.md`, `docs/cockpit-setup.md` and the README show. Some are there only
+to be looked at before a release, of what goes wrong or of long names, e.g.
+`setup-not-taken` or `file-routes`.
+
+How `internal/plugin/screenshots/render.js` makes them:
+
+- It loads the app's script of `internal/plugin/package` into Chromium,
+  unchanged, with stand-ins for the EFB's globals (`harness.js`).
+- It sets up each state of `states.js`, e.g. `plan` or `taxi`, of a made-up
+  aircraft and route. A state runs what the app does where it can: the cockpit
+  set-up by its key events, the tracker tick by tick as the aircraft moves, the
+  check before takeoff.
+- It saves the page, as high as it is, at each width the state names, as
+  `<state>-<width>.png`, on the EFB's background: 936 px, the tablet's app area
+  in portrait, or 1280 px, a wide window in landscape. The window of the PC's
+  browser is drawn with scroll bars, as there.
+
+Each render, on any machine, gives the same pixels:
+
+- It runs in the linux/amd64 build of Playwright's image, which
+  `tools/playwright/Containerfile` pins by digest, with the Playwright of
+  `tools/js`. An arm64 machine runs it emulated, slower: a Mac as it is, Linux
+  with `qemu-user-static` (binfmt) installed.
+- Every text is in the Inter of `fonts/`, so that no system font matters.
+- The clock and the sim's time are fixed, and no animation runs.
+
+After a change to the page, its styles or the states:
+
+1. Run `make screenshots`. It writes only the images whose pixels changed, or
+   are new, optimised losslessly by the oxipng of `tools/js`, a few seconds each:
+   the others stay as committed.
+2. Commit those. A state or width dropped leaves its images, to delete.
+3. Show a new image in the docs by its relative path, with an `alt` text that
+   says what it shows, of 40 words at most, and a `width` of half its pixels or
+   less. The release zip ships no images: its pages show the `alt` texts, GitHub
+   the images.
+
+`make screenshots-check` renders them and fails, listing them, unless each is the
+committed one, pixel for pixel, a channel's 2 of 255 aside. It writes each that
+differs, optimised, into `build/screenshots`, with `<name>-diff.png`, the
+differences in pink over the committed image.
+
+Both also fail where:
+
+- a live value of the page **Flight** no longer fits its line, in any unit, a
+  runway or the route on the page **Plan** its own, or one of a few pages its
+  window, from 530 to 1280 px,
+- the page has not the columns its window's size is to have,
+- no state shows a part of the page: add one that does.
+
+CI's `screenshots` job runs `make screenshots-check` when the app's script, the
+renderer, its states or font, the images, Playwright's pins, the workflow or the
+Makefile's lines of them change. When it fails it keeps `build/screenshots` as
+the artifact `screenshots`: if in doubt, commit that artifact's images.
 
 ### The plugin's scripts
 
@@ -625,9 +641,10 @@ all parts and `web-coverage` did or weren't needed.
 
 The pictures in `docs/images/web`, which `docs/web.md` shows, and
 `social.png`, which links to the page show, are taken by
-`web/test/pictures.js`, of the example's files. No check compares them:
-run `make web-pictures` once the page looks otherwise, and commit those it
-changes.
+`web/test/pictures.js`, of the example's files. No check compares them, and a
+change of the page leaves them as they are: `make web-pictures` takes them anew
+once before [a release](#releasing). Only a new section's own picture comes with
+it: `make web-pictures WEB_PICTURE=<part of its name>` takes that one alone.
 
 The drawing of a flight, `web/draw.js` with `web/draw`, stands on its own:
 it takes a flight and what is picked, and tells the page what the pilot
@@ -1219,25 +1236,27 @@ and the GeoNames download it was made with. A tag like `v1.2.0-rc.1`
 makes a pre-release, to try the release first, also when published by
 hand.
 
-1. Check that `ci` passed on the commit of `main` to release.
-2. Do a dry run: **Actions → release → Run workflow** on `main`, or
+1. If the planner's page looks otherwise than in `docs/images/web`, run
+   `make web-pictures` and merge the pictures it changes.
+2. Check that `ci` passed on the commit of `main` to release.
+3. Do a dry run: **Actions → release → Run workflow** on `main`, or
    `gh workflow run release.yml --ref main`, and wait for it to pass. Run
    it on a branch that changes the release workflow too, before merging.
-3. Check the labels and titles of the pull requests merged since the
+4. Check the labels and titles of the pull requests merged since the
    last release: the balloon after the update opens this release's page,
    which is all a pilot hears of it. For release notes users can read,
    save a draft for the tag on GitHub's releases page first, what no
    longer works on top, e.g. an option that is gone. See the release
    notes below.
-4. Push the tag, e.g. `v1.2.0`, at that commit. It must be a version as
+5. Push the tag, e.g. `v1.2.0`, at that commit. It must be a version as
    the app's updates parse it: `v1.2.3`, or with a pre-release of
    dot-separated letters and digits, not `-dirty`.
-5. Watch the run: `sign-sums` signs `SHA256SUMS` with the
+6. Watch the run: `sign-sums` signs `SHA256SUMS` with the
    `update-signing-stable` environment's key, then the `release` job
    checks the files, attests them and publishes the release. If a job
    fails, re-run the failed jobs, within 30 days, as long as the run's
    artifacts are kept.
-6. Check the release: its three assets, the GeoNames line in its notes,
+7. Check the release: its three assets, the GeoNames line in its notes,
    and the zip with the command in
    [Checking the download](install.md#checking-the-download). A copy on
    the Releases channel downloads it at its next check, or at once with

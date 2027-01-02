@@ -1097,7 +1097,7 @@ The legs, alternates nearby and links:
 35. A station of the flight information service is that of openAIP's sector the
     leg is in, at its altitude above the sea. One of less than 3 NM of the
     flight is left out. `No FIS known` stands where the flight leaves those
-    openAIP has.
+    openAIP has for at least 10 NM.
 36. An alternate nearby is none of the military airfields, as far as their names
     tell, nor of the private airstrips in the United States, and for a flight by
     IFR a larger airport. Its runway counts as dry, without a wind and as on a

@@ -108,11 +108,8 @@ the avionics don't have yet. It is no warning, as ATC may clear you for
 another.
 
 <img src="images/efb/procedures-plan-936.png" width="420"
-alt="The EFB app's page Plan: below SimBrief planned the SID TESTA1N via
-TESTU to TESTA, runway 29, and below it Avionics: the same; the STAR TESTO2B
-via TESTO to TESTE, runway 26, and below it Avionics: STAR TESTO3B via
-TESTO, runway 26; below the fuel and payload Takeoff and landing at EDKB,
-EDFE and the alternate EDFZ">
+alt="The EFB app's page Plan: SimBrief's SID TESTA1N, and below it Avionics: the
+same; its STAR TESTO2B, and below it the avionics' other one, TESTO3B">
 
 They are SimBrief's plan, not a clearance: ATC or the ATIS may give you
 others. They stay as you change the route in SkyDemon, as long as it

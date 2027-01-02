@@ -1,7 +1,7 @@
 {
   "name": "SkyDemonConnect: plan and compare",
   "short_name": "Planner",
-  "description": "Compare altitude, power, route and aircraft of your SkyDemon routes.",
+  "description": "Compare altitude, power, route, aircraft and departure of your SkyDemon routes.",
   "lang": "en",
   "start_url": "./",
   "scope": "./",

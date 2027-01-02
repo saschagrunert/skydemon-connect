@@ -24,21 +24,21 @@ To report a security problem, don't describe it in an issue: see
 
 The exe builds from any OS, with `make build`. Run what fits your change:
 
-| You changed                                    | Run                                                               | It needs                  |
-| ---------------------------------------------- | ----------------------------------------------------------------- | ------------------------- |
-| Go code                                        | `make lint test-go`                                               | Go, and a C compiler      |
-| the plugin's fragments, `internal/plugin/src`  | `go generate ./internal/plugin`, then `make verify-js test-js`    | Go, node and podman       |
-| the look or the texts of the EFB app's page    | the same, and `make screenshots`: commit the images it changes    | Go, node and podman       |
-| the planner's page, `web/`                     | `make verify-js test-web`                                         | Go, curl and podman       |
-| the look of the planner's page                 | the same, and `make web-pictures`: commit the pictures it changes | Go, curl and podman       |
-| what the planner works out, `internal/webplan` | `make lint test-go test-wasm test-web`                            | Go, node, curl and podman |
-| the golden files, `go test … -update`          | `make format`                                                     | Go and podman             |
-| Markdown, YAML or JSON                         | `make verify-format typos`, and `go test ./internal/doclinks`     | Go, curl and podman       |
-| the workflows or `tools/ci`                    | `make actionlint zizmor`                                          | Go, curl and podman       |
-| `go.mod` or `tools/go.mod`                     | `make verify-tidy`                                                | Go                        |
+| You changed                                    | Run                                                            | It needs                  |
+| ---------------------------------------------- | -------------------------------------------------------------- | ------------------------- |
+| Go code                                        | `make lint test-go`                                            | Go, and a C compiler      |
+| the plugin's fragments, `internal/plugin/src`  | `go generate ./internal/plugin`, then `make verify-js test-js` | Go, node and podman       |
+| the look or the texts of the EFB app's page    | the same, and `make screenshots`: commit the images it changes | Go, node and podman       |
+| the planner's page, `web/`                     | `make verify-js test-web`                                      | Go, curl and podman       |
+| what the planner works out, `internal/webplan` | `make lint test-go test-wasm test-web`                         | Go, node, curl and podman |
+| the golden files, `go test … -update`          | `make format`                                                  | Go and podman             |
+| Markdown, YAML or JSON                         | `make verify-format typos`, and `go test ./internal/doclinks`  | Go, curl and podman       |
+| the workflows or `tools/ci`                    | `make actionlint zizmor`                                       | Go, curl and podman       |
+| `go.mod` or `tools/go.mod`                     | `make verify-tidy`                                             | Go                        |
 
 `CONTAINER_RUNTIME=docker` uses docker in podman's place. CI fails where an
-image of the EFB app's page differs; the planner's pictures nothing checks.
+image of the EFB app's page differs; the planner's pictures are taken anew
+before a release, not with each change.
 [Build, test and release](docs/development.md#build-test-and-release)
 lists all targets and what each needs, `make help` the main ones, and
 [the plugin's scripts](docs/development.md#the-plugins-scripts) and

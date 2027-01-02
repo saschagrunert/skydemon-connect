@@ -7,8 +7,9 @@ phone and needs neither SkyDemonConnect nor MSFS. Without a file at hand,
 **Try it with an example** shows what it does, and without SkyDemon you type a
 route and pick [a ready-made aircraft](#without-skydemon).
 
-After your first visit it also starts without a connection: only SimBrief, the
-forecast and the weather need one each time. It takes a browser of 2024 or
+After your first visit it also starts without a connection: only what comes
+from elsewhere needs one each time, as SimBrief, the forecast, the weather, the
+chart and the NOTAMs. It takes a browser of 2024 or
 newer; on an iPhone or iPad, iOS 16 or iPadOS 16 is enough. Where something
 doesn't work,
 [report it](https://github.com/saschagrunert/skydemon-connect/issues/new?template=planner.yml).
@@ -22,7 +23,7 @@ the hills, a row for each altitude, and the weight and balance">
 - [Your first comparison](#your-first-comparison)
 - [Open a route](#open-a-route), [names of waypoints](#names-of-waypoints),
   [from the share sheet](#from-the-share-sheet),
-  [type or paste a route](#type-or-paste-a-route),
+  [type or paste a route](#type-or-paste-a-route), [where to?](#where-to),
   [without SkyDemon](#without-skydemon),
   [change the route](#change-the-route)
 - [Compare](#compare): [forecast](#forecast),
@@ -30,23 +31,29 @@ the hills, a row for each altitude, and the weight and balance">
   [across a border](#across-a-border), [clouds, ice and storms](#clouds-ice-and-storms),
   [what changed](#what-changed),
   [trips and the way back](#trips-and-the-way-back),
-  [the highest ground](#the-highest-ground), [the map](#the-map),
+  [the highest ground](#the-highest-ground), [airspace](#airspace),
+  [the map](#the-map),
   [cost](#cost)
-- [Fuel and reserves](#fuel-and-reserves)
+- [Fuel and reserves](#fuel-and-reserves):
+  [alternates nearby](#alternates-nearby)
 - [Weight and balance](#weight-and-balance):
   [change the loading](#change-the-loading)
 - [Takeoff and landing](#takeoff-and-landing):
+  [about the airfield](#about-the-airfield),
   [METAR and TAF](#metar-and-taf),
   [the hours at an airfield](#the-hours-at-an-airfield),
   [where the models disagree](#where-the-models-disagree),
   [weather minima](#weather-minima),
+  [weather on the way](#weather-on-the-way),
   [crosswind limit](#crosswind-limit)
-- [NOTAMs](#notams)
+- [NOTAMs](#notams): [active areas](#active-areas)
 - [Take it along](#take-it-along): [to the sim](#to-the-sim),
   [open in SkyDemon](#open-in-skydemon),
-  [send it as a link](#send-it-as-a-link), [file it](#file-it)
+  [send it as a link](#send-it-as-a-link), [file it](#file-it),
+  [in Navigraph Charts](#in-navigraph-charts)
 - [Aircraft](#aircraft)
-- [What stays on your device](#what-stays-on-your-device)
+- [What stays on your device](#what-stays-on-your-device),
+  [what it sends](#what-it-sends)
 - [How the figures are made](#how-the-figures-are-made)
 
 ## Your first comparison
@@ -54,8 +61,9 @@ the hills, a row for each altitude, and the weight and balance">
 1. In SkyDemon, save a route. On a tablet or phone, choose **Route**,
    **Share**, and save the file.
 2. Open [the planner](https://saschagrunert.de/skydemon-connect/), tap **Open
-   SkyDemon files** and pick the route.
-3. Tap another **Altitude** or **Power** above the drawing: each row says how
+   SkyDemon files** and pick the route. One saved on a PC needs the file of
+   your aircraft, too, from SkyDemon's folder `Aircraft`, once.
+3. Tap another **Altitude** or **Power** beside the drawing: each row says how
    much time, fuel and money it takes more or less.
 4. Tap **Add forecast** to count the wind.
 5. Tap **Save for SkyDemon** and open the file in SkyDemon, to fly it that
@@ -85,7 +93,7 @@ it, with the file as it was that day. **Forget** deletes one from this device,
 not from SkyDemon.
 
 <p align="center">
-<img src="images/web/flights-1440.png" width="800"
+<img src="images/web/flights-1440.png" width="720"
 alt="The start page with the last flights and the ways to open more">
 </p>
 
@@ -259,7 +267,7 @@ airspace** of a changed route in SkyDemon.
 
 ## Compare
 
-Pick **Altitude**, **Power**, **Route** or **Aircraft** above the drawing:
+Pick **Altitude**, **Power**, **Route** or **Aircraft** beside the drawing:
 each row is the flight with that choice, with its time, its fuel, its
 [cost](#cost) and how they differ from the plan. Tap a row to take it: the
 legs, the fuel and the weight follow. **least fuel** and **quickest** mark the
@@ -401,14 +409,11 @@ the chart:
 - **Obstacles** are only those the German air navigation service, DFS, lists:
   few lower than 100 m, hardly any cables, and none outside Germany.
 - **A sharp summit** can be a few hundred feet higher than the data has it.
-- **Flight levels** are taken as altitudes as long as there is no forecast.
-  With one they are where the lowest QNH on the way has them, e.g. FL65 at
-  5,850 ft with 990 hPa, in the drawing and beside the ground and the
-  airspace. The large profile says so at the line.
-- **In cold air** you are lower than the altimeter says, also at an altitude.
-  The page doesn't count that.
-- **1,000 ft** is only where the page draws its line. In the mountains, in
-  wind and by the rules you may need more.
+- **Flight levels** count as altitudes without a forecast. With one they are
+  where the lowest QNH on the way has them, e.g. FL65 at 5,850 ft with 990 hPa.
+- **In cold air** you are lower than the altimeter says: the page doesn't count
+  that.
+- **1,000 ft** may be too little in the mountains, in wind or by the rules.
 
 ### Airspace
 
@@ -444,7 +449,7 @@ Look at the chart and the [NOTAMs](#notams).
 ### The map
 
 <p>
-<img src="images/web/map-1440.png" width="720"
+<img src="images/web/map-1440.png" width="519"
 alt="The map: the route picked in blue, two others in grey, before the chart is there">
 </p>
 
@@ -467,22 +472,19 @@ there for a flight that leaves within 2 hours or is on its way, in Germany and
 just beyond its borders. **It is the real weather**, not the simulator's.
 
 **GAFOR**, on the large map, shows how well one can fly by sight, for two days
-ahead in steps of two hours: the 68 areas of Germany, and the routes of Austria
-and Switzerland. Drag the time below the map; it begins with that of your
-departure. Tap an area or a route for its clouds, visibility and weather, and
-the classes below the map for their limits.
+ahead: the areas of Germany, and the routes of Austria and Switzerland. Drag the
+time below the map, and tap an area or a route for its clouds, visibility and
+weather, or the classes below the map for their limits.
 
-It has the official areas, routes, reference altitudes and limits, but **it isn't
-the official GAFOR**: SkyDemonConnect calculates it from the weather model
-ICON-D2 of the [Deutscher Wetterdienst](https://www.dwd.de), every three hours,
-without a forecaster, see [the exact rules](rules.md#the-web-planner). Get the
-official one from the DWD, [Austro Control](https://www.austrocontrol.at) or
-[skybriefing](https://www.skybriefing.com) before a real flight. It is the real
-weather, too.
+**It isn't the official GAFOR**: SkyDemonConnect calculates it from a weather
+model, without a forecaster, see [the exact rules](rules.md#the-web-planner).
+Get the official one from the [DWD](https://www.dwd.de),
+[Austro Control](https://www.austrocontrol.at) or
+[skybriefing](https://www.skybriefing.com) before a real flight.
 
 Both are on as you open the large map, the GAFOR for a flight by sight that
 leaves within its two days. Tap **Rain** or **GAFOR** there to switch it off:
-it stays off, also for your next flights, until you tap it again.
+it stays off until you tap it again.
 
 ### Cost
 
@@ -583,7 +585,7 @@ much runway the flight needs to or from 50 ft, and how much is **left** or
 **too short**.
 
 <p>
-<img src="images/web/runways-1440.png" width="720"
+<img src="images/web/runways-1440.png" width="519"
 alt="A takeoff with 130 m left and an amber triangle, a landing with more than 500 m
 left, and under each a compass with the wind, the hours by the forecast with a
 made-up storm, the METAR and the TAF">
@@ -769,7 +771,8 @@ again** before you go, and ask the flight information service on the way.
   [flight plan](#file-it) and the
   [route for Navigraph Charts](#in-navigraph-charts).
 
-On a phone the first two are called **To SimBrief** and **Save file**.
+Where a phone has the first two beside each other, they are called **To
+SimBrief** and **Save file**.
 
 ### To the sim
 
@@ -883,95 +886,35 @@ first the five that differ">
 ## What stays on your device
 
 Your files are read in the browser and not uploaded. The page has no account of
-its own, no cookies and no statistics. It keeps in this browser:
+its own, no cookies and no statistics. It keeps in this browser, until you
+delete it:
 
 - your last five flights, each with its files whole, so with the names and
-  weights of the people in them, or, in a SimBrief plan, your name and pilot
-  ID, and with what you picked and the figures you saw last,
-- the aircraft you opened, and the names and positions of waypoints in the
-  files and SimBrief plans you opened,
-- what you entered for your aircraft: distances, limits, minima, runways,
-  rates and prices, and the power you picked last,
+  weights of the people in them,
+- the aircraft and the names of waypoints in the files you opened,
+- what you entered, e.g. distances, limits, minima and rates, what you picked
+  last and what you switched on or off,
 - your SimBrief user, while **Remember it on this device** is ticked, as it is
-  at first; else only until you close the tab,
-- whether each flight gets its forecast by itself,
-- whether you switched off the rain or the GAFOR on the large map,
-- your sign-in with EasyVFR, not its password, until you tap **Sign out of
-  EasyVFR**; the NOTAMs themselves are never kept,
-- which folder [SkyDemon's routes](#to-the-sim) are in, and which files the page
-  wrote there,
-- what is open, and the forecasts, METARs and TAFs you got for it, until you
-  close the tab.
+  at first, and your sign-in with EasyVFR, until you sign out.
 
 **Forget everything**, at the foot of the page **Aircraft**, deletes it all at
-once, and **Forget** on the start page one flight. From the tab of a link the
-page keeps something only once you tap [**Keep**](#from-the-share-sheet).
+once, and **Forget** on the start page one flight. Safari clears all of it after
+a week without a visit. SkyDemon still has your aircraft and routes, but not
+what you entered here: [back it up](#aircraft).
 
-It also keeps itself, some 13 MB, to start without a connection, and the
-ground, the airspace and the places your routes asked for, until you clear the
-browser's data for the site. Safari clears all of this after a week without a
-visit. SkyDemon still has your aircraft and routes, but not what you entered here:
-[back it up](#aircraft). Once you enter something the page asks the browser to keep
-its data, and Firefox passes that question on to you.
+### What it sends
 
-What it sends, and to whom:
+**Only as you tap** do SimBrief, VATSIM, Navigraph Charts, the AIP or whoever
+you send [a link](#send-it-as-a-link) get something of a flight. **By itself**
+the page asks for the chart with each flight you open, for the rain radar as
+you open the large map, until you switch it off there, and for the forecast and
+the NOTAMs once you added one or signed in. The services asked can tell about
+where you fly, and EasyVFR, by your account, who you are. Each sees your IP
+address.
 
-- **Import latest SimBrief plan** sends SimBrief your SimBrief user.
-- **Plan in SimBrief** opens SimBrief's page with the flight in its address:
-  the route, its altitude and departure, the callsign, people, baggage and
-  fuel, and the aircraft with its registration or, for one you saved in
-  SimBrief, by its ID there, which holds your pilot ID.
-- **File on VATSIM** opens VATSIM's form with the flight in its address: the
-  route, its altitude, departure and times, and the aircraft with its
-  registration, equipment and Mode S address, not who is aboard.
-- **Open in Navigraph Charts** opens Charts with the route in its address,
-  with its altitude and first alternate.
-- **AIP** opens the airfield's page of DFS, which then sees which one it is.
-- **Send as a link** and **Copy the link** send nothing themselves: the
-  [link](#send-it-as-a-link) goes where you send it, with who is aboard, that
-  of the route alone without.
-- **The forecast** is [Open-Meteo](https://open-meteo.com)'s. It gets your
-  airfields and alternates, to a tenth of a degree (up to 4 NM off), so **it
-  can tell which airfields they are**, and places near your routes, to half a
-  degree (up to 20 NM off), the altitudes and the hours. Not your file, your
-  other points or your aircraft. It may keep such requests in its logs for 90
-  days.
-- **Find destinations** asks Open-Meteo in the same way: for where you leave
-  from, the airfields in reach and places on the ways there, and the hours.
-- **The METARs and TAFs**, with a forecast, are
-  [metars.eu](https://metars.eu/)'s. It gets the **codes of your airfields and
-  alternates**, of airports near them and near the
-  [alternates nearby](#alternates-nearby) and, within 3 hours of the flight,
-  **of airports near your route**, 20 at most, so it can tell about where the
-  flight goes. It says that it keeps such requests in its logs, with the browser
-  and the time.
-- **The chart** comes from the server of
-  [open flightmaps](https://www.openflightmaps.org/)
-  (`nwy-tiles-api.prod.newaydata.com`), for each flight you open, without a
-  tap. It sees **which part of the chart you look at, so about where the flight
-  goes**.
-- **Rain** loads the radar's pictures from the Deutscher Wetterdienst
-  (`maps.dwd.de`) as you open the large map, until you switch it off there. It
-  sees **which area the map has, so about where the flight goes**.
-- **GAFOR** loads one file from GitHub (`raw.githubusercontent.com`) as you open
-  the large map, until you switch it off there. It is the same for everyone, and
-  tells nothing of your flight.
-- **Get NOTAMs** sends EasyVFR (`dynam.easyvfr.stream`) the points of the route
-  and the alternate, to some 10 m, and the day, not your file, your altitude or
-  your aircraft. Once you are signed in, the page sends them **without a tap**
-  for each flight you open, until you sign out. EasyVFR knows **who you are**,
-  by your account. You sign in on its own page, `auth.easyvfr.app`.
-
-Each of them sees your IP address, as every website does, and so does GitHub,
-which serves the page. Of a flight GitHub can tell the part of the world, 20°
-by 20°, as the page loads the [ground](#the-highest-ground) there. What a link
-brings stands behind its `#`, which a browser sends to nobody.
-
-The forecast is first asked for as you tap **Add forecast**. After that the
-page asks Open-Meteo and metars.eu [by itself, too](rules.md#the-web-planner),
-for the flight you look at and the others of its trip. Turn off **Always add
-the forecast**, or tap **Forget everything**, and it waits for your tap again.
-See also the [privacy policy](../README.md#privacy-policy).
+Who gets what, and since when, stands on the start page under **What is sent**,
+and in full in
+[SECURITY.md](https://github.com/saschagrunert/skydemon-connect/blob/main/SECURITY.md#what-the-planner-sends).
 
 ## How the figures are made
 
