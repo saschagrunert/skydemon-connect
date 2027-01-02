@@ -12,13 +12,14 @@
 
 import { isLittle } from "../draw/scene.js";
 import { h, s } from "./dom.js";
+import { nearFacts } from "./facts.js";
 import { shownOf } from "./lengthform.js";
 import { skyPart } from "./minima.js";
 import { classes, dot, goes, heard, nb, sign, tick } from "./parts.js";
 import { metarsBy, reportText, sentText } from "./reportwords.js";
-import { m } from "./runwaywords.js";
+import { m, sentence } from "./runwaywords.js";
 import { fuelState } from "./state.js";
-import { distance, fuel as fuelText, zulu } from "./text.js";
+import { distance, fuel as fuelText, listed, zulu } from "./text.js";
 
 /** What the sheet with their reports is called. */
 const LABEL = "Weather nearby";
@@ -51,7 +52,7 @@ export function nearbyPart(app, plan, { unit, isWindy, goingOn }) {
       "ul",
       { class: classes("nearby", isAired && "aired-too") },
       nearby.map((one) =>
-        chip(one, unit, isSure, isAired && skyOf(one.weather)),
+        chip(app, one, unit, isSure, isAired && skyOf(one.weather)),
       ),
     ),
     isAired &&
@@ -67,14 +68,15 @@ export function nearbyPart(app, plan, { unit, isWindy, goingOn }) {
 }
 
 /**
+ * @param {App} app
  * @param {Nearby} one
  * @param {FuelUnit} unit
  * @param {boolean} isSure whether the flight itself has enough, and nothing
  *   about its fuel is open
  * @param {Child} sky its weather, in a row of its own
  */
-function chip(one, unit, isSure, sky) {
-  const { airfield, nm, track, leftM, lengthM, tight } = one;
+function chip(app, one, unit, isSure, sky) {
+  const { airfield, facts, nm, track, leftM, lengthM, tight } = one;
   const { value, than } = fuelOf(one);
   const isShort = than !== "" && value < 0;
   const isLow = isShort || isLittle(one);
@@ -108,6 +110,7 @@ function chip(one, unit, isSure, sky) {
           ),
     ),
     sky,
+    facts && nearFacts(app, airfield, facts),
   );
 }
 
@@ -219,13 +222,17 @@ export function nearbyWords(nearby, isWindy) {
     "": "Fuel to get there",
   }[fuelOf(first).than];
   const runway = first.leftM === null ? "length of the runway" : "runway left";
+  const isKnown = nearby.every(({ facts }) => facts?.hours?.words);
   const isStill = isWindy && nearby.some(({ wind }) => !wind);
-  const unchecked = hasWeather(nearby)
-    ? "Airspace and permission"
-    : "Weather, airspace and permission";
+  const all = [
+    !hasWeather(nearby) && "weather",
+    "airspace",
+    !isKnown && "permission",
+  ].filter((one) => one !== false);
+  const unchecked = `${listed(all)} ${all.length > 1 ? "aren't" : "isn't"} checked`;
   return (
     `${fuel}${isStill ? " in still air" : ""} and ${runway}, dry and without ` +
-    `wind. ${unchecked} aren't checked.`
+    `wind. ${sentence(unchecked)}`
   );
 }
 

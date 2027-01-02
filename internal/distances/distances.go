@@ -165,7 +165,11 @@ type End struct {
 	// displaced at this end.
 	LengthM    float64 `json:"lengthM"`
 	ThresholdM float64 `json:"thresholdM"`
-	Surface    Surface `json:"surface"`
+	// TakeoffM and LandingM are how much of it is declared for either, 0 for not
+	// known: the planner's page knows some.
+	TakeoffM float64 `json:"-"`
+	LandingM float64 `json:"-"`
+	Surface  Surface `json:"surface"`
 	// UpPercent is how much it rises in this direction, nil for not known.
 	UpPercent *float64 `json:"upPercent"`
 	// Own is one the pilot typed in.

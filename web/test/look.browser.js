@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { browserTest } from "./browsers.js";
 import { dateIs } from "./date.js";
+import { FACTS, withFacts } from "./fields.js";
 import { faults } from "./measures.js";
 import {
   CESSNA,
@@ -280,6 +281,8 @@ for (const [name, files, isWindy, formats] of [
       const margin = Object.fromEntries(
         ["top", "right", "bottom", "left"].map((side) => [side, "10mm"]),
       );
+      // And of the airfields.
+      await withFacts(page, FACTS);
       await startAnew(page);
       const routes = await Promise.all(files.map((file) => file()));
       for (const width of [390, 768, 820, 1024, 1440, 1920]) {

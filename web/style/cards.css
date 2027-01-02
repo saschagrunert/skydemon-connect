@@ -402,7 +402,7 @@
 /* Each figure is as high as those beside it, also below a name of more lines. */
 .nearby li {
   display: grid;
-  grid-row: span 5;
+  grid-row: span 6;
   grid-template-rows: subgrid;
   row-gap: 0;
   min-width: 0;
@@ -445,7 +445,7 @@
 
 /* A row more, for the weather. */
 .nearby.aired-too li {
-  grid-row: span 6;
+  grid-row: span 7;
 }
 
 .nearby .dot:is(.open, .none) {

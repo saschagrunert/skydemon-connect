@@ -552,6 +552,7 @@ func (p *Planner) airfield(point *flightplan.Point) Airfield {
 		Near:        "",
 		ElevationFt: nil,
 		Runways:     "",
+		Known:       known,
 	}
 	if known != nil {
 		out.ID, out.Coded, out.Name = known.Code, true, known.Name

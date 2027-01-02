@@ -184,15 +184,7 @@ func callOf(all []frequency) string {
 // there, as a local one may be of others elsewhere, too, and returns how many got
 // some.
 func withRadio(fields []place, airports []openaipItem) int {
-	byCode := map[string][]*openaipItem{}
-
-	for i := range airports {
-		one := &airports[i]
-		if code := one.code(); code != "" && len(one.Frequencies) > 0 {
-			byCode[code] = append(byCode[code], one)
-		}
-	}
-
+	byCode := byCodes(airports)
 	n := 0
 
 	for i := range fields {

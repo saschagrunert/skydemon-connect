@@ -698,6 +698,8 @@ type Airfield struct {
 	ElevationFt *int `json:"-"`
 	// Runways are as the file of airports has them, see place.Runways.
 	Runways string `json:"-"`
+	// Known is what that file has there, nil for nothing.
+	Known *place `json:"-"`
 }
 
 // Source is whose a route is.
@@ -1128,6 +1130,8 @@ type PlanField struct {
 	Sky           FieldSky   `json:"sky"`
 	Day           *FieldDay  `json:"day"`
 	Spread        Spread     `json:"spread"`
+	// Facts are nil for none.
+	Facts *FieldFacts `json:"facts"`
 }
 
 // FieldDay is what the models have at an airfield for the hours around the time
@@ -1157,6 +1161,70 @@ type Spread struct {
 	Words  []string `json:"words"`
 }
 
+// FieldFacts are what is known of an airfield but its runways, its weather and
+// its frequencies.
+type FieldFacts struct {
+	// Page is the address of its page of the AIP, "" for none.
+	Page string `json:"page"`
+	// Hours are nil for not known.
+	Hours *FieldHours `json:"hours"`
+	// PPR is whether one has to ask before coming, where Hours don't say so.
+	PPR     bool `json:"ppr"`
+	Skydive bool `json:"skydive"`
+	Winch   bool `json:"winch"`
+	// Fuel is nil for not known, and Burns what the aircraft burns, "" for not
+	// known either.
+	Fuel  *FieldFuel          `json:"fuel"`
+	Burns flightplan.FuelKind `json:"burns"`
+	// Right are the ends of runways whose circuit is on the right, by their
+	// names, e.g. "08": it is on the left, or not known, at the others.
+	Right []string `json:"right"`
+	// Lit is whether a runway has lights, and Unlit whether none is known to have
+	// any as the flight is there in the dark.
+	Lit   bool `json:"lit"`
+	Unlit bool `json:"unlit"`
+}
+
+// FieldHours are the hours of an airfield on a day, which begins at Day, in ms.
+type FieldHours struct {
+	Day   int64       `json:"day"`
+	Spans []HoursSpan `json:"spans"`
+	// At is when the flight is there, in minutes of that day, nil where nobody
+	// knows, and State what is so then, "" likewise, which Words say. Look is
+	// whether that is to look at.
+	At    *int       `json:"at"`
+	State HoursState `json:"state"`
+	Words string     `json:"words"`
+	Look  bool       `json:"look"`
+	// More is whether the AIP says more of them.
+	More bool `json:"more"`
+}
+
+// HoursSpan is a time of a day, in minutes since its start.
+type HoursSpan struct {
+	From  int        `json:"from"`
+	To    int        `json:"to"`
+	State HoursState `json:"state"`
+}
+
+// HoursState is whether an airfield is open.
+type HoursState string
+
+// The states: one may have to ask first, and the last is one nobody here knows.
+const (
+	HoursOpen    HoursState = "open"
+	HoursAsk     HoursState = "ask"
+	HoursShut    HoursState = "shut"
+	HoursUnclear HoursState = "unclear"
+)
+
+// FieldFuel is the fuel an airfield has by its names, and For the one that the
+// aircraft burns, "" for none.
+type FieldFuel struct {
+	For string   `json:"for"`
+	All []string `json:"all"`
+}
+
 // Nearby is an airfield to go on to from the destination of a flight without an
 // alternate.
 type Nearby struct {
@@ -1174,6 +1242,8 @@ type Nearby struct {
 	LeftM   *int `json:"leftM"`
 	LengthM int  `json:"lengthM"`
 	Tight   bool `json:"tight"`
+	// Facts are nil for none.
+	Facts *FieldFacts `json:"facts"`
 	// Weather is nil where there is no report to have.
 	Weather *NearbyWeather `json:"weather"`
 }

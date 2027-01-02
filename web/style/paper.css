@@ -117,8 +117,19 @@
     border: 0;
   }
 
-  .rwy .opens {
+  .rwy .opens,
+  .aip,
+  .marks .on-to {
     display: none;
+  }
+
+  /* One line of marks, on a sheet that has hardly room for more. */
+  .afield {
+    margin-top: 0;
+  }
+
+  .marks {
+    min-height: 0;
   }
 
   /* Decoded only, also of an open one: both have no room on one sheet. */
@@ -173,8 +184,13 @@
    page that is too wide for the paper, with the three cards beside each
    other. */
 @media print and (min-width: 45em) {
+  /* The marks of the airfields take the room of a line. */
+  body:has(.afield) {
+    --marked: 0.012;
+  }
+
   body {
-    zoom: 0.6;
+    zoom: calc(0.6 - var(--marked, 0));
   }
 
   .plan .hero {
@@ -358,16 +374,16 @@
   }
 
   body:has(.lane:nth-child(3) .aired) {
-    zoom: 0.57;
+    zoom: calc(0.57 - var(--marked, 0));
   }
 
   /* And a little smaller again for METARs and TAFs. */
   body:has(.reports) {
-    zoom: 0.55;
+    zoom: calc(0.55 - var(--marked, 0));
   }
 
   body:has(.lane:nth-child(3) .reports) {
-    zoom: 0.53;
+    zoom: calc(0.53 - var(--marked, 0));
   }
 
   /* In a line with whose figures they are. */

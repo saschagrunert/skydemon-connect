@@ -123,7 +123,7 @@ func TestReadPlacesDamaged(t *testing.T) {
 		"airports\t2026-06-20\nX\tEDKB\t\t50.7\t7.1\t\n",
 		"airports\t2026-06-20\nA\tEDKB\t\t95\t7.1\t\n",
 		"airports\t2026-06-20\nA\tEDKB\t\t50.7\t7.1\thigh\n",
-		"airports\t2026-06-20\nA\tEDKB\t\t50.7\t7.1\t\t\t\t\t\n",
+		"airports\t2026-06-20\nA\tEDKB\t\t50.7\t7.1\t\t\t\t\t\t\t\t\n",
 		"airports\t2026-06-20\nS\tProbe\t123.450\t0\t10000\t50 7,51 7\n",
 		"airports\t2026-06-20\nS\tProbe\t123.450\t0\t10000\t50 7,51 7,95 8\n",
 		"airports\t2026-06-20\nS\tProbe\t123.450\tGND\t10000\t50 7,51 7,51 8\n",

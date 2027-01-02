@@ -16,6 +16,7 @@ import { compass, galePart } from "./compass.js";
 import { dayNote, dayPart } from "./day.js";
 import { openOwn } from "./distancesheet.js";
 import { h, s } from "./dom.js";
+import { factsPart } from "./facts.js";
 import { fold } from "./fold.js";
 import { key, percent } from "./gauge.js";
 import { skyPart } from "./minima.js";
@@ -29,13 +30,16 @@ import {
   acrossWords,
   briefHint,
   leftWords,
+  isDeclaredLess,
   isOverCross,
+  limitOf,
   m,
   needed,
   otherCross,
   overWords,
   runwayName,
   sentence,
+  startOf,
   tailDot,
   windAt,
   windWords,
@@ -360,15 +364,6 @@ function wholeOf(fields) {
   return Math.max(most * 1.02, ...drawn);
 }
 
-/**
- * Where on the runway the distance begins: a takeoff has all of it, also
- * what is before a displaced threshold.
- *
- * @param {PlanField["role"]} role
- * @param {EndSums} end
- */
-const startOf = (role, { thresholdM }) => (role === "from" ? 0 : thresholdM);
-
 /** How each verdict looks, and what it is called aloud. */
 const VERDICTS = {
   ok: { class: "", words: "" },
@@ -411,6 +406,7 @@ function lanePart(app, field, whole, { reason, assumed, canKeep, over }) {
     end ? picture(role, end, whole) : lacksRunway(field),
     skyPart(field),
     toldPart(app, field, { own, others, canKeep, over }),
+    factsPart(app, field),
     dayPart(field),
     reportsPart(field),
   );
@@ -501,6 +497,10 @@ const aboutPart = (app, field, end, { own, others, canKeep, over }) =>
       ),
     ),
     aboutWords(end, pickedAt(app, field).state),
+    isDeclaredLess(field.role, end) && [
+      ", ",
+      h("span", { class: "nb" }, `${m(end.availableM)} declared`),
+    ],
     field.tempC !== null && [
       ", ",
       h(
@@ -596,6 +596,7 @@ function picture(role, end, whole) {
   const { name, surface, lengthM, needM, availableM, verdict } = end;
   const from = startOf(role, end);
   const seen = Math.min(lengthM, whole);
+  const limit = limitOf(role, end);
   // A pilot's own length may be without what is before the threshold.
   const threshold = role === "from" && end.own ? 0 : end.thresholdM;
   return h(
@@ -623,6 +624,8 @@ function picture(role, end, whole) {
         "div",
         { class: "strip", style: { width: percent(seen, whole) } },
         from > 0 && h("u", { style: { width: percent(from, seen) } }),
+        limit < seen &&
+          h("u", { class: "off", style: { left: percent(limit, seen) } }),
       ),
       needM > 0 && blocks(role, end, whole, threshold),
       threshold > 0 && arrows(role, percent(threshold, whole)),
@@ -725,8 +728,9 @@ function partsOf(role, end) {
 }
 
 /**
- * The blocks on the runway, each cut where that ends. Each knows where its
- * threshold is, whose paint the hatching leaves out, see style/runways.css.
+ * The blocks on the runway, each cut where it ends, see limitOf. Each knows
+ * where its threshold is, whose paint the hatching leaves out, see
+ * style/runways.css.
  *
  * @param {PlanField["role"]} role
  * @param {EndSums} end
@@ -746,11 +750,11 @@ function blocks(role, end, whole, threshold) {
         ];
   /** @type {[string, number, number][]} */
   const parts = [...flown, ["adv", to, from + end.advisedM]];
-  const { lengthM } = end;
+  const limit = limitOf(role, end);
   return parts
     .flatMap(([name, a, b]) => [
-      { name, a, b: Math.min(b, lengthM) },
-      { name: `${name} past`, a: Math.max(a, lengthM), b },
+      { name, a, b: Math.min(b, limit) },
+      { name: `${name} past`, a: Math.max(a, limit), b },
     ])
     .filter(({ a, b }) => b > a)
     .map(({ name, a, b }) =>
@@ -792,7 +796,8 @@ function way(role, end, whole) {
       ? `M${x(from)} ${FLOOR}L${x(to)} ${TOP}`
       : `M${x(from)} ${TOP}L${x(to)} ${FLOOR}`;
   }
-  const past = end.lengthM < to;
+  const limit = limitOf(role, end);
+  const past = limit < to;
   const drawn = (/** @type {string} */ name, /** @type {object} */ more = {}) =>
     s(
       "svg",
@@ -812,7 +817,7 @@ function way(role, end, whole) {
         d: line,
       }),
     );
-  const at = percent(end.lengthM, whole);
+  const at = percent(limit, whole);
   return [
     h(
       "div",

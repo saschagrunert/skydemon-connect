@@ -1628,8 +1628,8 @@ export interface Plan {
 /**
  * An airfield within 50 NM of the destination that the fuel aboard gets to, with a
  * runway long enough to land on, for a flight without an alternate. It is an
- * idea, and in no figure and no file: nobody has looked at its airspace, its
- * opening hours or who may land there.
+ * idea, and in no figure and no file: nobody has looked at its airspace, nor at
+ * whether it is open but to tell, see facts.
  * Military ones are left out as far as their names tell, as are the private
  * airstrips of the United States, and for a flight by IFR it is a larger airport.
  */
@@ -1664,6 +1664,8 @@ export interface Nearby {
   lengthM: number;
   /** Whether that is less than advised. */
   tight: boolean;
+  /** As PlanField.facts, for a landing there after Nearby.minutes. */
+  facts: FieldFacts | null;
   /**
    * null in still air, more than 30 hours ahead, half an hour after the landing,
    * and without a station whose weather counts there.
@@ -2003,6 +2005,79 @@ export interface TerrainLeg {
   above: number;
 }
 
+/**
+ * What is known of an airfield but its runways, its weather and its
+ * frequencies: by openAIP, its lights by OurAirports, too, and its hours and its
+ * page by DFS, in Germany alone.
+ */
+export interface FieldFacts {
+  /** The address of its page of the AIP VFR, "" for none. */
+  page: string;
+  /** null where nobody knows them. */
+  hours: FieldHours | null;
+  /** Whether one has to ask before coming: false where hours are known. */
+  ppr: boolean;
+  /** Whether there are parachutes, and whether gliders go up on a winch. */
+  skydive: boolean;
+  winch: boolean;
+  /** null where nobody knows what it has. */
+  fuel: FieldFuel | null;
+  /** What the aircraft burns, as FuelPrice.fuel, "" for not known. */
+  burns: string;
+  /**
+   * The runways whose traffic circuit is on the right, as RunwayEnd.name. At the
+   * others it is on the left, as usual, or not known.
+   */
+  right: string[];
+  /** Whether a runway is known to have lights. */
+  lit: boolean;
+  /**
+   * Whether none is known to have any as the flight is there between sunset and
+   * sunrise.
+   */
+  unlit: boolean;
+}
+
+/** The hours of an airfield on the day of the flight, or today. */
+export interface FieldHours {
+  /** When the day begins in UTC, in ms. */
+  day: number;
+  /** All of the day, one after the other. */
+  spans: HoursSpan[];
+  /** When the flight is there, as HoursSpan.from, null where nobody knows. */
+  at: number | null;
+  /**
+   * What is so then, and in words, e.g. "PPR from 17:30Z", each "" without at.
+   */
+  state: HoursState | "";
+  words: string;
+  /** Whether that is outside of its hours. */
+  look: boolean;
+  /** Whether the AIP says more of them. */
+  more: boolean;
+}
+
+/** A time of a day, in minutes from its start, up to 1,440. */
+export interface HoursSpan {
+  from: number;
+  to: number;
+  state: HoursState;
+}
+
+/**
+ * "ask" is where one has to ask before coming, and "unclear" where only the AIP
+ * says what is so.
+ */
+export type HoursState = "open" | "ask" | "shut" | "unclear";
+
+/** The fuel of an airfield. */
+export interface FieldFuel {
+  /** The one that the aircraft burns, as in all, "" for none. */
+  for: string;
+  /** e.g. ["Avgas", "Jet A-1"]. */
+  all: string[];
+}
+
 /** The takeoff or the landing at an airfield. */
 export interface PlanField {
   /** "from" is the takeoff, the others are landings. */
@@ -2101,6 +2176,8 @@ export interface PlanField {
   /** null in still air, and where no model has the airfield's own air. */
   day: FieldDay | null;
   spread: Spread;
+  /** What else is known of the airfield, null for nothing. */
+  facts: FieldFacts | null;
 }
 
 /**

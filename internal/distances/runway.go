@@ -68,14 +68,19 @@ func (e *EndSums) Across(wind *Wind) *int {
 	return new(int(math.Round(cross)))
 }
 
-// usable is how much of e there is for op: past its displaced threshold for
-// a landing.
-func (e *End) usable(task Op) float64 {
-	if task == Landing && e.ThresholdM > 0 {
-		return e.LengthM - e.ThresholdM
+// Usable is how much of e there is for op: past its displaced threshold for
+// a landing, and no more than is declared.
+func (e *End) Usable(task Op) float64 {
+	usable, declared := e.LengthM, e.TakeoffM
+	if task == Landing {
+		usable, declared = e.LengthM-max(e.ThresholdM, 0), e.LandingM
 	}
 
-	return e.LengthM
+	if declared > 0 {
+		return min(usable, declared)
+	}
+
+	return usable
 }
 
 // number is e's, 0 for none.
@@ -140,7 +145,7 @@ func taken(field *Field, ends []End, need func(i int) (int, bool)) (int, Why) {
 
 	longest := 0
 	for i := range ends {
-		if ends[i].usable(field.Op) > ends[longest].usable(field.Op) {
+		if ends[i].Usable(field.Op) > ends[longest].Usable(field.Op) {
 			longest = i
 		}
 	}
@@ -167,7 +172,7 @@ func (e *End) isLongest(task Op, ends []End) bool {
 
 	// A metre is none, as in isOther.
 	return len(others) > 0 && !slices.ContainsFunc(others, func(other End) bool {
-		return e.usable(task)-other.usable(task) < 1
+		return e.Usable(task)-other.Usable(task) < 1
 	})
 }
 
@@ -227,7 +232,7 @@ func betterEnd(field *Field, ends []End, i int, need func(i int) (int, bool)) in
 // runways are f's ends, but for helipads.
 func (f *Field) runways() []End {
 	return slices.DeleteFunc(slices.Clone(f.Ends), func(e End) bool {
-		return !e.Own && !(e.usable(f.Op) >= runwayMinM)
+		return !e.Own && !(e.Usable(f.Op) >= runwayMinM)
 	})
 }
 
@@ -259,7 +264,7 @@ func favoured(field *Field, ends []End) int {
 		}
 
 		if head, _, _ := end.along(field.Wind); end.isAhead(field.Wind) {
-			all = append(all, ahead{at: i, head: head, metres: nearTen(end.usable(field.Op))})
+			all = append(all, ahead{at: i, head: head, metres: nearTen(end.Usable(field.Op))})
 		}
 	}
 

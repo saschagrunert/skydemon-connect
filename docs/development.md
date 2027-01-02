@@ -282,8 +282,8 @@ such as `make version` and `make last-release`.
 | `make bundle`            | builds the release zip, with `SimConnect.dll` and `places.bin.gz`                                  | curl, unzip and `msiextract` from msitools                                       |
 | `make places`            | builds only `places.bin.gz`, the towns, of GeoNames' cities500                                     | curl                                                                             |
 | `make web`               | builds [the planner's page](#the-planners-page) into `build/web`                                   | Go and curl                                                                      |
-| `make web-openaip`       | fetches openAIP's points, radio aids, frequencies and airspace for it, into `build/openaip`        | Go and an openAIP API key as `OPENAIP_API_KEY`                                   |
-| `make web-dfs`           | fetches DFS's waypoints, radio aids and obstacles of Germany for it, into `build/dfs`              | Go                                                                               |
+| `make web-openaip`       | fetches openAIP's points, radio aids, airports and airspace for it, into `build/openaip`           | Go and an openAIP API key as `OPENAIP_API_KEY`                                   |
+| `make web-dfs`           | fetches DFS's points, airfields, runways and obstacles of Germany for it, into `build/dfs`         | Go                                                                               |
 | `make gafor`             | calculates the GAFOR from DWD's newest weather model, into `build/gafor.json`                      | Go                                                                               |
 | `make web-serve`         | builds it and shows it on this PC, `http://127.0.0.1:8080/skydemon-connect/`                       | Go, curl and node 20.11 or newer                                                 |
 | `make test-web`          | builds it and tests it in Chromium, WebKit and Firefox                                             | Go, curl and podman                                                              |
@@ -503,11 +503,11 @@ WebAssembly, `cmd/web`, with all that is worked out in `internal/webplan`.
 `wasm_exec.js` of the same Go (`make web-wasm` alone), the airports of
 OurAirports' newest lists, with their runways of `runways.csv`
 (`make web-airports` alone, which `internal/webplan/genairports` makes
-smaller), openAIP's reporting points, radio aids and frequencies, and DFS's
-waypoints and radio aids of Germany, if `make web-openaip` and `make web-dfs`
-fetched them before, the towns' `places.bin.gz` as the release zip has it
-(`make places` alone), which the page loads only
-for a route with a town, the ground of `web/terrain`, with DFS's obstacles in
+smaller), openAIP's reporting points, radio aids, frequencies and facts of
+airfields, and DFS's waypoints, radio aids, opening hours and declared distances
+of Germany, if `make web-openaip` and `make web-dfs` fetched them before, the
+towns' `places.bin.gz` as the release zip has it (`make places` alone), which
+the page loads only for a route with a town, the ground of `web/terrain`, with DFS's obstacles in
 it if they were fetched, of which it loads the files a flight goes over, mostly
 one or two, and up to six more for its map, openAIP's airspace, if that was
 fetched, too, in tiles of the same size (`make web-airspace` alone),
@@ -650,15 +650,18 @@ publishes only `main`'s newest commit. What it asks of the page's address is in
 
 Before it builds the page, once a day, it runs `make web-openaip`:
 `internal/webplan/fetchopenaip` fetches openAIP's reporting points, its radio
-aids, its airports with their frequencies and its airspace, that of the flight
-information services with theirs, of the whole world, into `build/openaip`, in
-some fifteen minutes: the airspace alone is over half a gigabyte. `make web-dfs`
-fetches [DFS's data sets](https://aip.dfs.de/datasets/) of Germany's waypoints,
-radio aids and obstacles, with `internal/webplan/fetchdfs`, into `build/dfs`.
+aids, its airports with their frequencies and facts and its airspace, that of the
+flight information services with theirs, of the whole world, into
+`build/openaip`, in under twenty minutes: the airspace alone is over half a
+gigabyte. `make web-dfs` fetches [DFS's data sets](https://aip.dfs.de/datasets/) of Germany's waypoints,
+radio aids, airfields, runways and obstacles, with `internal/webplan/fetchdfs`,
+into `build/dfs`, and the list of the pages of DFS's AIP VFR, which the page links.
+That list is no interface of DFS's: without it the run warns, and the page has no
+such links.
 Where it can't get all of one of them, `tools/ci/fetch.sh` takes what it got up to a week
 before, and the run warns. Without that, as after a change of the fetching, the
 run fails, and the page published before stays. So it does where a source has
-less than about half of what it had of airfields, frequencies, airspaces of a
+less than about half of what it had of airfields, frequencies, opening hours, airspaces of a
 kind or the like, as after a change of its form: the tools that read it name what
 is missing, and `least` in each has the numbers. openAIP's API key is the
 repository's secret `OPENAIP_API_KEY`: that step alone gets it, and sends it in a

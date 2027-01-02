@@ -31,7 +31,7 @@ const (
 // runwayColumns are those of runways.csv that runwayOf reads.
 func runwayColumns() []string {
 	return []string{
-		"airport_ident", "length_ft", "surface", "closed",
+		"airport_ident", "length_ft", "surface", "closed", "lighted",
 		"le_ident", "le_elevation_ft", "le_heading_degT", "le_displaced_threshold_ft",
 		"he_ident", "he_elevation_ft", "he_heading_degT", "he_displaced_threshold_ft",
 	}
@@ -41,15 +41,20 @@ func runwayColumns() []string {
 type runway struct {
 	ident   string
 	lengthM int
+	// isLit is whether it has lights, by OurAirports: many that do aren't marked.
+	isLit bool
 	// parts are it as the file has it, see webplan's runwaysOf.
 	parts []string
 }
 
-// The parts of a runway that others need: its number, "" where not known, and
-// by how many degrees its course is more than that says, see courseOff.
+// The parts of a runway that others need: its number, "" where not known, by how
+// many degrees its course is more than that says, see courseOff, and how many
+// metres its threshold is displaced at the lower and at the other end.
 const (
 	nameAt   = 0
 	courseAt = 3
+	lowerAt  = 5
+	higherAt = 6
 )
 
 // text is r as the file has it, without the empty parts at its end.
@@ -95,7 +100,12 @@ func runwayOf(r row) (runway, bool) {
 		parts[4] = higherBy(&lower, &higher)
 	}
 
-	return runway{ident: r("airport_ident"), lengthM: length, parts: parts}, true
+	return runway{
+		ident:   r("airport_ident"),
+		lengthM: length,
+		isLit:   r("lighted") == "1",
+		parts:   parts,
+	}, true
 }
 
 // end is one of a runway's, with a number of 0 where that isn't known, and

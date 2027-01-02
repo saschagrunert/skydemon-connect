@@ -111,6 +111,49 @@ export function aboutWords({ about, own }, state) {
   ];
 }
 
+/** Lengths this near to each other are one, m. */
+const SAME_M = 15;
+
+/**
+ * Whether less of a runway is declared than it has: a takeoff's distance may
+ * begin at the displaced threshold then.
+ *
+ * @param {PlanField["role"]} role
+ * @param {EndSums} end
+ */
+export const isDeclaredLess = (
+  role,
+  { own, lengthM, thresholdM, availableM },
+) => !own && availableM < lengthM - (role === "from" ? 0 : thresholdM) - SAME_M;
+
+/**
+ * Where on the runway the distance begins: a takeoff has all of it, also what is
+ * before a displaced threshold, unless no more is declared than what is behind it.
+ *
+ * @param {PlanField["role"]} role
+ * @param {EndSums} end
+ */
+export const startOf = (role, end) =>
+  role !== "from" ||
+  (isDeclaredLess(role, end) &&
+    Math.abs(end.lengthM - end.thresholdM - end.availableM) < SAME_M)
+    ? end.thresholdM
+    : 0;
+
+/**
+ * Where on the runway ends what there is for it: at its end, or before that where
+ * less of it is declared.
+ *
+ * @param {PlanField["role"]} role
+ * @param {EndSums} end
+ */
+export function limitOf(role, end) {
+  const limit = startOf(role, end) + end.availableM;
+  return isDeclaredLess(role, end) && limit < end.lengthM - SAME_M
+    ? limit
+    : end.lengthM;
+}
+
 /**
  * The wind along a runway and across it, null for not known, e.g. "10 kt
  * headwind, 6 from the right, 10 in gusts": the gusts where they are told,

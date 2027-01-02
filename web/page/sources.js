@@ -99,7 +99,7 @@ function rowsOf({ fields, points, onWay }, isWindy, notams) {
       isPrinted: false,
     },
     {
-      what: "Airspace, frequencies, reporting points",
+      what: "Airspace, frequencies, reporting points, airfield facts",
       whose: [
         "© ",
         away(OPENAIP, "openAIP"),
@@ -108,7 +108,7 @@ function rowsOf({ fields, points, onWay }, isWindy, notams) {
       ],
     },
     {
-      what: "Obstacles, IFR waypoints",
+      what: "Obstacles, IFR waypoints, airfield hours",
       whose: ["© ", away("https://aip.dfs.de/datasets/", "DFS"), byLicence()],
     },
     { what: "Chart", whose: chartOwners(), isPrinted: false },

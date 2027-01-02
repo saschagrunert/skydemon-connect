@@ -486,8 +486,12 @@ or of the nearest station: **an amber triangle** for one below
 nothing below them, **a ring** where nobody knows. Tap **METAR and TAF there**
 for all of them.
 
-They are ideas: airspace, opening hours and whether you may land there aren't
-checked. None counts in the flight's fuel: plan the one you take in SkyDemon.
+Small marks tell of each what [the runway's card](#about-the-airfield) has: tap
+them for all of it, or **AIP** for its page there.
+
+They are ideas: airspace isn't checked, and whether you may land there only where
+its opening hours are known. None counts in the flight's fuel: plan the one you
+take in SkyDemon.
 
 ## Weight and balance
 
@@ -553,6 +557,33 @@ made-up storm, the METAR and the TAF">
 The runways are OurAirports': check them in the AIP. What counts, and by which
 handbooks: [Takeoff and landing distances](distances.md). It is a guide: your
 handbook and the AIP decide.
+
+### About the airfield
+
+Below each runway stands what there is to know of its airfield. A tap on it
+opens all of it.
+
+<p>
+<img src="images/web/airfield-390.png" width="300"
+alt="What is known of an airfield on a phone, made up: open from 6 to 19, PPR at
+other times, no Jet A-1, a circuit on the right of runway 26, and lights">
+</p>
+
+- **Open to 18:30Z** is for when your flight is there. **PPR from 18:30Z** or
+  **Closed from 18:30Z**, with an amber triangle, is outside of its hours. An
+  open ring beside **PPR** says that you have to ask before you come at any time.
+- **Avgas**, or what else your aircraft burns, is struck through where the
+  airfield has only others.
+- A bent arrow is a circuit flown on the right of that runway. A parachute and a
+  winch are there to look out for.
+- **Lights?**, with an amber triangle, is for after sunset where no list has
+  runway lights for the airfield.
+- **AIP** opens its page of the German AIP, with the visual approach chart, in a
+  new tab.
+
+Hours and pages are there for Germany only, the other marks where openAIP has
+them. Where less of a runway is declared than there is, that counts, and the
+picture marks the rest. It all may be out of date: the AIP and the NOTAMs decide.
 
 ### METAR and TAF
 
@@ -804,6 +835,7 @@ What it sends, and to whom:
   registration, equipment and Mode S address, not who is aboard.
 - **Open in Navigraph Charts** opens Charts with the route in its address,
   with its altitude and first alternate.
+- **AIP** opens the airfield's page of DFS, which then sees which one it is.
 - **Send as a link** and **Copy the link** send nothing themselves: the
   [link](#send-it-as-a-link) goes where you send it, with who is aboard.
 - **The forecast** is [Open-Meteo](https://open-meteo.com)'s. It gets your

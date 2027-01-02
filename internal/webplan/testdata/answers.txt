@@ -447,6 +447,7 @@ plan.fields[0].crossForATime null
 plan.fields[0].crossGustKt []
 plan.fields[0].day null
 plan.fields[0].dry false
+plan.fields[0].facts null
 plan.fields[0].forATime null
 plan.fields[0].hint ""
 plan.fields[0].metar null
@@ -498,6 +499,7 @@ plan.fields[1].crossForATime null
 plan.fields[1].crossGustKt []
 plan.fields[1].day null
 plan.fields[1].dry false
+plan.fields[1].facts null
 plan.fields[1].forATime null
 plan.fields[1].hint ""
 plan.fields[1].metar null
@@ -600,6 +602,7 @@ plan.loading.places[4] {"kg":12,"name":"Baggage"}
 plan.loading.tanks 74
 plan.minima {"ceilingFt":1500,"ownCeiling":false,"ownVisibility":false,"visibilityM":5000}
 plan.nearby[0].airfield {"coded":true,"id":"EDDF","name":"Frankfurt Main","near":""}
+plan.nearby[0].facts null
 plan.nearby[0].fuel 1.4
 plan.nearby[0].left 45.5
 plan.nearby[0].leftM 3280
@@ -724,6 +727,7 @@ plan.fields[0].crossForATime null
 plan.fields[0].crossGustKt []
 plan.fields[0].day null
 plan.fields[0].dry false
+plan.fields[0].facts null
 plan.fields[0].forATime null
 plan.fields[0].hint ""
 plan.fields[0].metar null
@@ -755,6 +759,7 @@ plan.fields[1].crossForATime null
 plan.fields[1].crossGustKt []
 plan.fields[1].day null
 plan.fields[1].dry false
+plan.fields[1].facts null
 plan.fields[1].forATime null
 plan.fields[1].hint ""
 plan.fields[1].metar null
@@ -835,6 +840,7 @@ plan.loading.places[4] {"kg":12,"name":"Baggage"}
 plan.loading.tanks 112.5
 plan.minima {"ceilingFt":1500,"ownCeiling":false,"ownVisibility":false,"visibilityM":5000}
 plan.nearby[0].airfield {"coded":true,"id":"EDDF","name":"Frankfurt Main","near":""}
+plan.nearby[0].facts null
 plan.nearby[0].fuel 1.8
 plan.nearby[0].left 81.5
 plan.nearby[0].leftM null
@@ -1032,6 +1038,7 @@ plan.fields[0].crossForATime null
 plan.fields[0].crossGustKt []
 plan.fields[0].day null
 plan.fields[0].dry false
+plan.fields[0].facts null
 plan.fields[0].forATime null
 plan.fields[0].hint ""
 plan.fields[0].metar null
@@ -1083,6 +1090,7 @@ plan.fields[1].crossForATime null
 plan.fields[1].crossGustKt []
 plan.fields[1].day null
 plan.fields[1].dry false
+plan.fields[1].facts null
 plan.fields[1].forATime null
 plan.fields[1].hint ""
 plan.fields[1].metar null
@@ -1138,6 +1146,7 @@ plan.fields[2].crossForATime null
 plan.fields[2].crossGustKt []
 plan.fields[2].day null
 plan.fields[2].dry false
+plan.fields[2].facts null
 plan.fields[2].forATime null
 plan.fields[2].hint ""
 plan.fields[2].metar null
@@ -1464,6 +1473,7 @@ plan.fields[0].crossForATime null
 plan.fields[0].crossGustKt []
 plan.fields[0].day null
 plan.fields[0].dry false
+plan.fields[0].facts null
 plan.fields[0].forATime null
 plan.fields[0].hint ""
 plan.fields[0].metar null
@@ -1489,6 +1499,7 @@ plan.fields[1].crossForATime null
 plan.fields[1].crossGustKt []
 plan.fields[1].day null
 plan.fields[1].dry false
+plan.fields[1].facts null
 plan.fields[1].forATime null
 plan.fields[1].hint ""
 plan.fields[1].metar null
@@ -1514,6 +1525,7 @@ plan.fields[2].crossForATime null
 plan.fields[2].crossGustKt []
 plan.fields[2].day null
 plan.fields[2].dry false
+plan.fields[2].facts null
 plan.fields[2].forATime null
 plan.fields[2].hint ""
 plan.fields[2].metar null

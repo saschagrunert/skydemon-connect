@@ -108,13 +108,15 @@ func run(from *lists, out string, day time.Time, least map[string]int) (string, 
 		return "", err
 	}
 
-	withCourses(fields.kept, runways.kept)
-	withRunways(fields.kept, runways.kept)
-	slices.SortStableFunc(fields.kept, func(a, b place) int { return cmp.Compare(a.lat, b.lat) })
+	german, err := dfsFields(from.DFS)
+	if err != nil {
+		return "", err
+	}
 
-	single := withoutTwins(fields.kept)
+	single := airfieldsWith(fields.kept, runways.kept)
+	heard := withRadio(single, theirs.Airports)
+	known := withFacts(single, runways.kept, theirs.Airports, german)
 	kept := slices.Concat(single, radio, theirs.Points, fixes)
-	heard := withRadio(kept[:len(single)], theirs.Airports)
 
 	err = enough.Check(countsOf(single, radio, fixes, theirs, heard), least)
 	if err != nil {
@@ -129,7 +131,7 @@ func run(from *lists, out string, day time.Time, least map[string]int) (string, 
 	return fmt.Sprintf(
 		"genairports: %d airfields, %d of them likely to have METARs, and "+
 			"%d radio aids, %d of them in service, of %s, %d lines left out; "+
-			"%d runways, %d left out; %s; %d IFR waypoints; "+
+			"%d runways, %d left out; %s; %d IFR waypoints; %s; "+
 			"airports.csv SHA-256 %x, navaids.csv SHA-256 %x, runways.csv SHA-256 %x",
 		len(single),
 		ofKind(kept, "M"),
@@ -141,9 +143,8 @@ func run(from *lists, out string, day time.Time, least map[string]int) (string, 
 		runways.skipped,
 		theirs.told(heard),
 		len(fixes),
-		fields.sum,
-		aids.sum,
-		runways.sum,
+		known.told(),
+		fields.sum, aids.sum, runways.sum,
 	), nil
 }
 
@@ -164,6 +165,16 @@ func (l *lists) ours() (*list[place], *list[place], *list[runway], error) {
 	runways, err := read(l.Runways, runwayColumns(), runwayOf)
 
 	return fields, aids, runways, err
+}
+
+// airfieldsWith are the airfields with their runways, by their latitude, without
+// twins.
+func airfieldsWith(fields []place, runways []runway) []place {
+	withCourses(fields, runways)
+	withRunways(fields, runways)
+	slices.SortStableFunc(fields, func(a, b place) int { return cmp.Compare(a.lat, b.lat) })
+
+	return withoutTwins(fields)
 }
 
 // ofKind is how many of the places are of the kind.
@@ -219,6 +230,9 @@ type place struct {
 	country string
 	// radio are its frequencies, see radioOf, "" for none.
 	radio string
+	// facts, hours and page are what else is known of it, see factsText, hoursOf
+	// and withPages, each "" for none.
+	facts, hours, page string
 	// rank is how much of an airfield it is, see withoutTwins.
 	rank int
 	// isVOR is whether OurAirports has it as a VOR.
@@ -228,7 +242,7 @@ type place struct {
 // line is p as the file has it.
 func (p *place) line() string {
 	// Without those at the end that it has none of.
-	more := []string{p.runways, p.country, p.radio}
+	more := []string{p.runways, p.country, p.radio, p.facts, p.hours, p.page}
 	for len(more) > 0 && more[len(more)-1] == "" {
 		more = more[:len(more)-1]
 	}
@@ -405,7 +419,8 @@ func placeOf(r row, kind, code, name string) (place, bool) {
 
 	return place{
 		kind: kind, code: code, name: name, lat: lat, lon: lon, elevation: "", ident: "",
-		runways: "", country: "", radio: "", rank: 0, isVOR: false,
+		runways: "", country: "", radio: "", facts: "", hours: "", page: "", rank: 0,
+		isVOR: false,
 	}, latErr == nil && lonErr == nil && position.ValidLatLon(lat, lon) && codeRE.MatchString(code)
 }
 

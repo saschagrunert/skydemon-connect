@@ -115,7 +115,7 @@ func (p *Planner) nearby(
 		}
 	}
 
-	out := nearest(fine, tight)
+	out := s.withFacts(nearest(fine, tight), r.now)
 	r.tellNear(out, places, s.fieldTimes().To, minima)
 
 	return out, nil
@@ -171,6 +171,22 @@ func (r *reporter) near(
 		TAF:   reports.TAF.shown(when, &CountedWind{}),
 		Sky:   reports.sky(field, minima),
 	}
+}
+
+// withFacts gives airfields near the destination their facts as s gets there.
+func (s *sums) withFacts(all []Nearby, now time.Time) []Nearby {
+	lands := s.atFields().To
+
+	for i := range all {
+		var at *time.Time
+		if lands != nil {
+			at = new(lands.Add(time.Duration(all[i].Minutes) * time.Minute))
+		}
+
+		all[i].Facts = all[i].Airfield.factsAt(s.Pick.Craft, at, now)
+	}
+
+	return all
 }
 
 // nearest are mostNearby airfields at most, the nearest first, of tight ones only
@@ -251,7 +267,7 @@ func (p *Planner) leastRunway(s *sums) strip {
 		longest, paved := 0, false
 
 		for _, end := range p.endsOf(field) {
-			if m := int(end.LengthM - end.ThresholdM); m > longest {
+			if m := int(end.Usable(distances.Landing)); m > longest {
 				longest, paved = m, isPaved(end.Surface)
 			}
 		}
@@ -327,7 +343,7 @@ func runwaysIn(ends []distances.End) [][]distances.End {
 
 		out[i] = append(out[i], end)
 		slices.SortStableFunc(out[i], func(a, b distances.End) int {
-			return cmp.Compare(a.LengthM-a.ThresholdM, b.LengthM-b.ThresholdM)
+			return cmp.Compare(a.Usable(distances.Landing), b.Usable(distances.Landing))
 		})
 	}
 
@@ -364,7 +380,7 @@ func (s *sums) nearbyAt(
 		Airfield: *field, NM: tenth(onto.NM), Track: trackOf(onto.Track),
 		Minutes: minutes(onto.Flown.end()), Fuel: s.burned(onto.Flown.end()), Wind: onto.InWind,
 		Spare: nil, Left: nil, LeftMin: nil, LeftM: nil, LengthM: runway.AvailableM,
-		Tight: runway.Verdict == distances.Tight, Weather: nil,
+		Tight: runway.Verdict == distances.Tight, Facts: nil, Weather: nil,
 	}
 
 	if runway.NeedM > 0 {
