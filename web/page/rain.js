@@ -1,16 +1,16 @@
 /**
  * The rain radar on the large map: its switch, and below the map the time it is
- * of, from an hour ago on to what is reckoned for the next two. Nothing is asked
- * for before the switch is on. Only for a flight that leaves soon or is on its
- * way, and where the radar sees some of it.
+ * of, from an hour ago on to what is reckoned for the next two. Only for a
+ * flight that leaves soon or is on its way, and where the radar sees some of it:
+ * there it is on, until the pilot switches it off, see layers.js.
  */
 
 /** @import { Flight, Plan, RouteMap } from "../planner.d.ts" */
 /** @import { RainState, RainTimes } from "../draw/rain.js" */
 /** @import { App } from "./types.d.ts" */
 
-import { positionAt } from "../draw/view.js";
 import { h, refill } from "./dom.js";
+import { isIn, isLayerOn, setLayer } from "./layers.js";
 import { mapButton, sign } from "./mapwords.js";
 import { away } from "./parts.js";
 import { departureOf } from "./picks.js";
@@ -54,28 +54,16 @@ export function hasRain(app, flight, plan, map) {
     return false;
   }
   const lands = leaves + (plan.flown.minutes ?? 0) * MINUTE;
-  return (
-    lands + AFTER >= now &&
-    map.routes.some(({ points }) =>
-      points.some((point) => {
-        const { lat, lon } = positionAt(map.world, point);
-        return (
-          lat > SEEN.south &&
-          lat < SEEN.north &&
-          lon > SEEN.west &&
-          lon < SEEN.east
-        );
-      }),
-    )
-  );
+  return lands + AFTER >= now && isIn(map, SEEN);
 }
+
+const byLicence = () => [", ", away(CC_BY, "CC\u00a0BY\u00a04.0")];
 
 /** Whose it is. */
 export const rainCredit = () => [
   "© ",
   away("https://www.dwd.de", "Deutscher Wetterdienst"),
-  ", ",
-  away(CC_BY, "CC\u00a0BY\u00a04.0"),
+  byLicence(),
 ];
 
 export class RainBar {
@@ -130,8 +118,9 @@ export class RainBar {
         { class: "fine whose-areas" },
         "0.1 ",
         h("i", { class: "rain-scale" }),
-        " 150 mm/h. Rain radar ",
-        rainCredit(),
+        " 150 mm/h © ",
+        away("https://www.dwd.de", "DWD"),
+        byLicence(),
       ),
     );
     this.#tell();
@@ -156,15 +145,16 @@ export class RainBar {
   }
 
   /**
-   * Has the switch there for a flight that has the radar: what isn't there is
-   * off. To be called with each draw.
+   * Has the switch there for a flight that has the radar, and on, if the pilot
+   * left it so: what isn't there is off. To be called with each draw.
    *
    * @param {boolean} isThere
    */
   offer(isThere) {
     this.button.hidden = !isThere;
-    if (!isThere && this.isOn) {
-      this.#set(false);
+    const isOn = isThere && isLayerOn("rain");
+    if (isOn !== this.isOn) {
+      this.#set(isOn);
     }
     // Not as they pass.
     if (!this.#timer) {
@@ -200,9 +190,9 @@ export class RainBar {
   }
 
   #turn() {
-    this.#newest = newestAt(Date.now());
-    this.#step = 0;
-    this.#set(!this.isOn);
+    const isOn = !this.isOn;
+    setLayer("rain", isOn);
+    this.#set(isOn);
     this.turned();
   }
 
@@ -210,6 +200,8 @@ export class RainBar {
   #set(isOn) {
     this.close();
     if (isOn) {
+      this.#newest = newestAt(Date.now());
+      this.#step = 0;
       this.#looks = window.setInterval(() => this.turned(), LOOKS);
     }
     this.isOn = isOn;

@@ -19,6 +19,7 @@ import {
   keepCurrency,
   keepFilesInTab,
   keepInTab,
+  keepLayersOff,
   keepMine,
   keepNames,
   keepReportsInTab,
@@ -30,6 +31,7 @@ import {
   keptAlways,
   keptCurrency,
   keptInTab,
+  keptLayersOff,
   keptMine,
   keptNames,
   keptUser,
@@ -366,6 +368,16 @@ test("whether each flight gets its forecast is kept, and a no at least gone", ()
   assert.equal(keepAlways(true), true);
   assert.equal(keepAlways(false), false);
   assert.equal(keptAlways(), null);
+});
+
+test("which layers the map is without is kept", () => {
+  assert.deepEqual(keptLayersOff(), []);
+  assert.equal(keepLayersOff(["rain"]), true);
+  assert.deepEqual(keptLayersOff(), ["rain"]);
+  assert.equal(keepLayersOff([]), true);
+  assert.equal(`${PREFIX}layers` in browser, false);
+  browser[`${PREFIX}layers`] = '"rain"';
+  assert.deepEqual(keptLayersOff(), []);
 });
 
 test("that the maps' chart was off is forgotten, nothing else", () => {

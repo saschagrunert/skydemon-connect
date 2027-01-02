@@ -1101,7 +1101,7 @@ The legs, alternates nearby and links:
     Of a trip too long for one link, over 8,192 characters, only the flight
     shown is sent, and the page says so.
 38. **Rain** is there from 2 hours before the flight leaves until half an
-    hour after it would land, where one of its points is between 46° and 55.9° north and 3.6° and 16.5°
+    hour after it would land, where some of its way is between 46° and 55.9° north and 3.6° and 16.5°
     east. It has the newest radar, 6 to 11 minutes old, those of the hour before
     and the DWD's forecast for 2 hours, 5 minutes apart. What the radars don't
     see is grey.
@@ -1124,6 +1124,10 @@ The GAFOR, which is calculated, not the official one:
     than half, occasional up to three quarters, widespread more.
 43. Against the DWD's own GAFOR of one day in January, 204 periods of areas,
     two thirds had the same class, and 95 % one no further than the next.
+44. It has a switch where some of the flight's way is between 45.7° and 55.2°
+    north and 5.5° and 17.3° east. It is on by itself, until it is switched off,
+    for a flight that isn't all IFR, leaves within 42 hours and would land no more
+    than half an hour ago. For another it can be switched on, for that map alone.
 
 Which areas are active:
 

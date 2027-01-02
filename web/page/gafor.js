@@ -4,14 +4,16 @@
  * It is this project's own, made of DWD's weather model every 3 hours, see
  * internal/gafor, and no official one: the page says so below the map.
  *
- * Nothing of it is asked for before the pilot turns it on, and then the same
- * file by everyone, which says nothing of a flight.
+ * It is on as the map opens, until the pilot switches it off, see layers.js, for
+ * a flight by sight that it is for. Others have the switch, where it has some of
+ * their route. All ask for the same file, which says nothing of a flight.
  */
 
-/** @import { RouteMap } from "../planner.d.ts" */
+/** @import { Flight, Plan, RouteMap } from "../planner.d.ts" */
 /** @import { WayGafor } from "../draw/types.d.ts" */
 /** @import { Gafor, GaforPlace, Outlook } from "./gaforwords.js" */
 /** @import { Child } from "./dom.js" */
+/** @import { App } from "./types.d.ts" */
 
 import { classOf, isWithin } from "../draw/gafor.js";
 import { h, refill } from "./dom.js";
@@ -29,10 +31,12 @@ import {
   visibilityWords,
   weatherWords,
 } from "./gaforwords.js";
+import { isIn, isLayerOn, setLayer } from "./layers.js";
 import { LoadError, loaded } from "./load.js";
 import { mapButton } from "./mapwords.js";
 import { ringsOn } from "./notamareas.js";
 import { dot, link } from "./parts.js";
+import { departureOf, routeOf } from "./picks.js";
 import { feet } from "./text.js";
 
 /** Where .github/workflows/gafor.yml puts it: GitHub, as the page itself. */
@@ -42,6 +46,10 @@ const FORECAST =
 const FRESH = 30 * 60_000;
 /** How often it is looked whether that is over, and what time it is, ms. */
 const LOOKS = 60_000;
+/** Where its areas and routes are, in degrees. */
+const AREA = { south: 45.7, north: 55.2, west: 5.5, east: 17.3 };
+/** How far ahead it goes at least, and how long after a flight it is for it. */
+const [AHEAD_MS, AFTER] = [42 * 60 * 60_000, 30 * 60_000];
 /** How near a tap is to a route that it is for, px. */
 const NEAR = 16;
 /** How many periods are told of a place tapped. */
@@ -52,20 +60,44 @@ const LEGEND = "legend";
 
 // For this visit, whichever flight's map is open.
 
-let isOn = false;
 let places = /** @type {GaforPlace[]} */ ([]);
 let gafor = /** @type {Gafor | null} */ (null);
 /** When that was asked for, in ms. */
 let asked = -Infinity;
 
+/**
+ * Whether a flight has the GAFOR, and whether it is for it: one by sight, which
+ * isn't over, and doesn't leave after the GAFOR's end.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
+ * @param {RouteMap} map
+ */
+export function gaforFor(app, flight, plan, map) {
+  const [leaves, now] = [departureOf(app, flight, plan), Date.now()];
+  const lands = (leaves ?? now) + (plan.flown.minutes ?? 0) * 60_000;
+  return {
+    isThere: isIn(map, AREA),
+    isFor:
+      routeOf(flight, plan).rules !== "IFR" &&
+      lands + AFTER >= now &&
+      (leaves ?? now) < now + AHEAD_MS,
+  };
+}
+
 /** @param {GaforPlace} place */
 const idOf = ({ country, nr }) => country + nr;
 
 export class GaforLayer {
+  isOn = false;
+  /** Whether it is for the flight, and what the pilot picked on this map. */
+  #isFor = false;
+  #turned = /** @type {boolean | null} */ (null);
   /** Of one that isn't there: gone is for a page that is out of date. */
   #state = /** @type {"coming" | "lost" | "gone"} */ ("coming");
-  /** What the bar has, "" for the time of one that is there. */
-  #told = /** @type {string | null} */ (null);
+  /** What the bar says is missing, "" for the time of one there or coming. */
+  #told = /** @type {"" | "lost" | "gone" | null} */ (null);
   #asking = /** @type {AbortController | null} */ (null);
   #looks = 0;
   /** When the period picked begins, null for that of the departure. */
@@ -85,10 +117,10 @@ export class GaforLayer {
     this.read = read;
     this.button = mapButton(
       "gafor",
-      { "aria-pressed": String(isOn), onclick: () => this.#turn() },
+      { "aria-pressed": "false", hidden: true, onclick: () => this.#turn() },
       "GAFOR",
     );
-    this.time = h("b", { class: "time-shown" });
+    this.time = h("b");
     this.beyond = h(
       "p",
       { class: "fine", hidden: true },
@@ -107,13 +139,27 @@ export class GaforLayer {
         changed();
       },
     });
-    this.bar = h("div", { class: "layer gafor-bar", hidden: !isOn });
-    this.#begin();
+    this.bar = h("div", { class: "layer gafor-bar", hidden: true });
+  }
+
+  /**
+   * Has the switch there for a flight that has it, and on, as the pilot left it,
+   * for one that it is for. To be called with each draw.
+   *
+   * @param {{ isThere: boolean, isFor: boolean }} what
+   */
+  offer({ isThere, isFor }) {
+    this.button.hidden = !isThere;
+    this.#isFor = isFor;
+    const isOn = isThere && (this.#turned ?? (isFor && isLayerOn("gafor")));
+    if (isOn !== this.isOn) {
+      this.#set(isOn);
+    }
   }
 
   /** Asks for it once more, where it is on and didn't come. */
   again() {
-    if (isOn && !this.#gafor) {
+    if (this.isOn && !this.#gafor) {
       void this.#get();
       this.#tell();
     }
@@ -125,7 +171,15 @@ export class GaforLayer {
     this.#asking?.abort(STOPPED);
   }
 
-  #begin() {
+  /** @param {boolean} isOn */
+  #set(isOn) {
+    this.isOn = isOn;
+    this.button.setAttribute("aria-pressed", String(isOn));
+    this.bar.hidden = !isOn;
+    if (this.#read) {
+      this.#read = "";
+      this.read();
+    }
     window.clearInterval(this.#looks);
     if (isOn) {
       if (!this.#gafor) {
@@ -138,20 +192,18 @@ export class GaforLayer {
   }
 
   #turn() {
-    isOn = !isOn;
-    this.button.setAttribute("aria-pressed", String(isOn));
-    this.bar.hidden = !isOn;
-    if (this.#read) {
-      this.#read = "";
-      this.read();
+    this.#turned = !this.isOn;
+    // That of a flight it isn't for is for this map alone.
+    if (this.#isFor) {
+      setLayer("gafor", this.#turned);
     }
-    this.#begin();
+    this.#set(this.#turned);
     this.changed();
   }
 
   /** Asks for a newer one, once in a while. */
   #renew() {
-    if (isOn && Date.now() - asked > FRESH) {
+    if (this.isOn && Date.now() - asked > FRESH) {
       void this.#get();
     }
   }
@@ -194,7 +246,7 @@ export class GaforLayer {
   /** The forecast, null for none, or for one that is over. */
   get #gafor() {
     const now = Date.now();
-    return isOn && gafor && now < gafor.from + gafor.length * gafor.count
+    return this.isOn && gafor && now < gafor.from + gafor.length * gafor.count
       ? gafor
       : null;
   }
@@ -213,13 +265,16 @@ export class GaforLayer {
   /** Says in the bar what the map shows. */
   #tell() {
     const of = this.#gafor;
-    const told = of ? "" : this.#state;
+    const told = of || this.#state === "coming" ? "" : this.#state;
     // What is there stays the same element, or a finger on it would lose it.
     if (told !== this.#told) {
       this.#told = told;
-      refill(this.bar, of ? this.#barParts() : this.#missing());
+      refill(this.bar, told ? this.#missing(told) : this.#barParts());
     }
+    this.slider.disabled = !of;
     if (!of) {
+      // As high as the one to come: the map stays as large, and its rain.
+      this.time.textContent = "Loading";
       return;
     }
     const period = this.#period(of);
@@ -236,7 +291,17 @@ export class GaforLayer {
   /** @returns {Child} */
   #barParts() {
     return [
-      h("div", { class: "time-bar" }, this.slider, this.time),
+      h(
+        "div",
+        { class: "time-bar" },
+        this.slider,
+        h(
+          "span",
+          { class: "time-shown" },
+          this.time,
+          h("small", null, "GAFOR"),
+        ),
+      ),
       h(
         "button",
         {
@@ -255,10 +320,12 @@ export class GaforLayer {
     ];
   }
 
-  /** @returns {Child} */
-  #missing() {
+  /**
+   * @param {"lost" | "gone"} why
+   * @returns {Child}
+   */
+  #missing(why) {
     const words = {
-      coming: "Getting the GAFOR",
       lost: [
         dot("amber"),
         "No GAFOR came. ",
@@ -270,7 +337,7 @@ export class GaforLayer {
         link("gafor-reload", "Reload the page", () => location.reload()),
       ],
     };
-    return h("p", { role: "status" }, words[this.#state]);
+    return h("p", { role: "status" }, words[why]);
   }
 
   /** @param {string} read */
@@ -345,12 +412,12 @@ export class GaforLayer {
    * @returns {Child}
    */
   part() {
+    if (this.#read === LEGEND) {
+      return legendPart();
+    }
     const of = this.#gafor;
     if (!of || !this.#read) {
       return null;
-    }
-    if (this.#read === LEGEND) {
-      return legendPart();
     }
     const place = places.find((one) => idOf(one) === this.#read);
     const all = of.places.get(this.#read);

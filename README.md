@@ -338,8 +338,8 @@ page suggests and near your route, for their METARs and TAFs. Both see your IP
 address. The aeronautical chart on the map of your routes comes
 from the server of [open flightmaps](https://www.openflightmaps.org/), for each
 flight you open and without a tap: it sees your IP address and about where your
-flights go, as does the [Deutscher Wetterdienst](https://www.dwd.de) once you
-tap **Rain** there. Once you sign in for NOTAMs,
+flights go, as does the [Deutscher Wetterdienst](https://www.dwd.de) as you open
+that map large, until you switch off **Rain** there. Once you sign in for NOTAMs,
 [EasyVFR](https://notambriefing.com) gets the route, its alternate and the day of each flight you open on that
 device, without a tap, until you sign out: it sees your IP address and knows you
 by your account. What the page keeps stays in your browser, and **Forget

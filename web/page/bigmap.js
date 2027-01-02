@@ -24,7 +24,7 @@ import {
   namesOf,
   unlessGone,
 } from "./mapwords.js";
-import { GaforLayer } from "./gafor.js";
+import { GaforLayer, gaforFor } from "./gafor.js";
 import { areasAt, areasOn } from "./notamareas.js";
 import { notamsCredit, notamsOnMap, notamsRead } from "./notams.js";
 import { stationPart } from "./onway.js";
@@ -185,16 +185,23 @@ export class BigMap {
     app.fetchTerrain(map.files);
     this.hands.hold(leastShare(map.world, width));
     this.rain.offer(hasRain(app, flight, plan, map));
+    this.gafor.offer(gaforFor(app, flight, plan, map));
+    const notams = notamsOnMap(app, flight, plan);
+    this.#areas = areasOn(map, notams);
+    refill(this.whose, this.#areas.length > 0 && notamsCredit());
+    if (element.clientWidth !== width || element.clientHeight !== height) {
+      // By what came below it: one of this size would be asked for in vain.
+      this.#drawSoon();
+      return;
+    }
     this.#drawRain();
+    element.classList.toggle("fd-rainy", this.rain.isOn);
     const picked = routeOf(flight, plan).id;
     const names = namesOf(app, flight, plan);
     element.setAttribute("aria-label", labelOf(flight, names.get(picked)));
     this.change.hidden = !canChange(app, flight, plan);
     const marks = marksOn(map, plan);
-    const notams = notamsOnMap(app, flight, plan);
-    this.#areas = areasOn(map, notams);
     this.#tellRead(marks, notams);
-    refill(this.whose, this.#areas.length > 0 && notamsCredit());
     this.view.show(
       map,
       this.hands.look,

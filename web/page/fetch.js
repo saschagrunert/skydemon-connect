@@ -1,8 +1,8 @@
 /**
  * The page's requests to others: SimBrief, each for a tap, Open-Meteo, for a
  * tap or as always.js has it, and with that metars.eu, see reports.js, for
- * NOTAMs EasyVFR, each for a tap, see easyvfr.js, and for the GAFOR, for a tap,
- * GitHub, see gafor.js.
+ * NOTAMs EasyVFR, each for a tap, see easyvfr.js, and for the GAFOR, as the
+ * large map has it, GitHub, see gafor.js.
  */
 
 /** Both may take a while to put an answer together, but not longer, ms. */

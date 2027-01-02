@@ -694,10 +694,14 @@ path.fd-was {
 }
 .fd-gafor-area {
   fill: var(--gafor);
-  fill-opacity: 0.32;
+  fill-opacity: 0.26;
   stroke: #fff;
   stroke-width: 1.2;
   stroke-linejoin: round;
+}
+/* Its colours are others than the rain's, which are seen through it. */
+.fd-rainy .fd-gafor-area {
+  fill-opacity: 0.16;
 }
 .fd-gafor-route,
 .fd-gafor-edge {
