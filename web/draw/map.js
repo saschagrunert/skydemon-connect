@@ -4,8 +4,9 @@
 // has only the areas of NOTAMs.
 
 /** @import { MapField, MapGround, MapPoint, RouteMap } from "../planner.d.ts" */
-/** @import { Box, Line, WayArea, WayMark } from "./types.d.ts" */
+/** @import { Box, Line, WayArea, WayGafor, WayMark } from "./types.d.ts" */
 
+import { gaforOn } from "./gafor.js";
 import { clamp, crosses, grown, lerp, meets } from "./geometry.js";
 import { symbolParts } from "./sky.js";
 import { cut, html, round, svg, text, through, widthOf } from "./svg.js";
@@ -97,16 +98,17 @@ export function shades(ft) {
  *   held?: number,
  *   marks?: WayMark[],
  *   areas?: WayArea[],
+ *   gafor?: WayGafor[],
  *   read?: (station: string) => void,
  *   taken?: Box[],
  * }} how its size, the route picked, what a tap on another one does, the
- *   weather, the areas of NOTAMs, what a tap on an airport with weather does,
+ *   weather, the areas of NOTAMs, the GAFOR, what a tap on an airport with weather does,
  *   and where something else is on it, so that no name is. With held its route
  *   can be changed, and that is which point of it is held, -1 for none
  */
 export function mapElement(map, how) {
   const { width, height, picked, nameOf, pick, taken = [] } = how;
-  const { marks = [], areas = [], read, held } = how;
+  const { marks = [], areas = [], gafor = [], read, held } = how;
   /** @type {(place: { x: number, y: number }) => [number, number]} */
   const at = ({ x, y }) => [x * width, y * height];
   const own = map.routes.find(({ id }) => id === picked) ?? map.routes[0];
@@ -171,14 +173,15 @@ export function mapElement(map, how) {
       names.set(at(point), point.id, SMALL, "fd-pale");
     }
   }
-  const shown = rings.filter(({ coded }) => coded);
-  for (const field of shown) {
+  const sight = gaforOn(gafor, at, names);
+  for (const field of rings.filter(({ coded }) => coded)) {
     names.set(at(field), field.id, SMALL, "fd-d");
   }
 
   return svg(
     "svg",
     { width, height, viewBox: `0 0 ${round(width)} ${round(height)}` },
+    ...sight,
     ...areas.map((area) => areaElement(area, at)),
     ...rings.map((field) => fieldElement(field, at(field), OTHER)),
     ...others.map(({ points }) =>

@@ -129,6 +129,9 @@ wiring of the packages below into the tray's run and the console's.
 - `internal/forms`: makes the ICAO flight plan and the route for Navigraph
   Charts, and fills in VATSIM's flight plan form and SimBrief's
   dispatch page.
+- `internal/gafor`: works out the classes of the planner's GAFOR of DWD's
+  weather model. `internal/gafor/fetchgafor` fetches that and writes the
+  forecast, see [The planner's page](#the-planners-page).
 - `internal/gdl90`: the GDL90 messages of the own aircraft, the traffic
   and the weather.
 - `internal/geoid`: how far mean sea level is from the WGS-84 ellipsoid,
@@ -277,6 +280,7 @@ such as `make version` and `make last-release`.
 | `make web`               | builds [the planner's page](#the-planners-page) into `build/web`                                   | Go and curl                                                                      |
 | `make web-openaip`       | fetches openAIP's points, radio aids, frequencies and airspace for it, into `build/openaip`        | Go and an openAIP API key as `OPENAIP_API_KEY`                                   |
 | `make web-dfs`           | fetches DFS's waypoints, radio aids and obstacles of Germany for it, into `build/dfs`              | Go                                                                               |
+| `make gafor`             | calculates the GAFOR from DWD's newest weather model, into `build/gafor.json`                      | Go                                                                               |
 | `make web-serve`         | builds it and shows it on this PC, `http://127.0.0.1:8080/skydemon-connect/`                       | Go, curl and node 20.11 or newer                                                 |
 | `make test-web`          | builds it and tests it in Chromium, WebKit and Firefox                                             | Go, curl and podman                                                              |
 | `make web-pictures`      | builds it and takes its pictures, `docs/images/web` and `web/social.png`                           | Go, curl and podman                                                              |
@@ -658,6 +662,15 @@ change of the fetching with the repository's key, run
 `gh workflow run pages --ref <branch>`, which builds and tries that branch's
 page and publishes nothing.
 
+The GAFOR isn't in the page, as it is new every three hours. `gafor.yml` runs
+`make gafor` then, which fetches some 130 MB of the fields of ICON-D2 from
+[DWD's open data](https://opendata.dwd.de/), and puts the forecast, some 200 KB,
+on the branch `gafor`, which has nothing else and one commit without a parent,
+made anew each time. The page asks `raw.githubusercontent.com` for it. Where a
+run fails, the page has the forecast before. The areas and routes are in
+`web/gafor/places.json`, by hand: change a number or a reference altitude there
+when a country does. `gh workflow run gafor` runs it at once.
+
 `TestKeep` and `TestCheck` of `gensite` run it against a server of their
 own, on Linux. The repository's Settings → Pages → Source has to be
 **GitHub Actions**, once. To take a version back, revert its commit on
@@ -831,7 +844,7 @@ format some files anew: run `make format` and push that to Dependabot's
 pull request. An ESLint bump that recommends a new rule fails `make lint-js`
 until `eslint.config.mjs` has it. GitHub turns off scheduled workflows after 60 days without
 activity in the repository; re-enable the weekly `ci`, `pins` and `pages`
-runs in the Actions tab if they were.
+runs, and `gafor`, in the Actions tab if they were.
 
 ### Simulated flights
 

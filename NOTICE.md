@@ -172,6 +172,18 @@ On the large one it shows, at a tap, the rain radar of the
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), see-through, else
 unchanged. Neither the page nor the source contains any of it.
 
+Its GAFOR there is calculated by SkyDemonConnect, and no official one, from data
+of the weather model ICON-D2 of the
+[Deutscher Wetterdienst](https://opendata.dwd.de/) (DWD), under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): modified, reduced to
+a class, a ceiling, a visibility and a word of weather for each place and two
+hours. The branch `gafor` of the source has it. The areas of Germany in
+`web/gafor/places.json` are those of the DWD's brochure on the GAFOR, under the
+same licence, with fewer corners; the routes of Austria and Switzerland are
+drawn by SkyDemonConnect along the places that name them, with positions of
+[GeoNames](https://www.geonames.org), under the same licence, and OurAirports,
+in the public domain.
+
 With a forecast it shows METARs and TAFs of the Aviation Weather Center of
 NOAA, which are in the public domain, as [metars.eu](https://metars.eu/)
 gives them. Neither the page nor the source contains any: those of the tests
@@ -185,5 +197,5 @@ contains any, and the page keeps none: those of the tests are made up.
 SkyDemonConnect is not affiliated with or endorsed by Microsoft, SkyDemon
 (Divelements Ltd), ForeFlight, Garmin, Working Title, TDS, Navigraph
 (SimBrief), VATSIM, openAIP, GeoNames, OurAirports, Open-Meteo, NOAA,
-DWD, metars.eu, EasyVFR, open flightmaps, OpenStreetMap or the Copernicus
-programme.
+DWD, Austro Control, skybriefing, metars.eu, EasyVFR, open flightmaps, OpenStreetMap
+or the Copernicus programme.

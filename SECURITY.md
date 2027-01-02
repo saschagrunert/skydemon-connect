@@ -723,7 +723,9 @@ ask it for anything.
   where the flight goes. It gets nothing else. Once you tap **Rain** on the
   large map, and only then, the page loads the pictures of the rain radar from
   the Deutscher Wetterdienst (`maps.dwd.de`): each of all of that map, so it can
-  tell about where the flight goes, and nothing else. To the requests to
+  tell about where the flight goes, and nothing else. Once you tap **GAFOR**
+  there, it loads one file from GitHub (`raw.githubusercontent.com`), the same
+  for everyone, which tells nothing of the flight. To the requests to
   SimBrief, to Open-Meteo, to metars.eu, to EasyVFR and to open flightmaps the
   browser adds the site it is on, `https://saschagrunert.de`. GitHub sees the requests for
   the page's files, as for any site: of the flight shown that tells the part of
@@ -764,14 +766,16 @@ ask it for anything.
   run only script files of its own site, its service worker among them, none
   written into the page, and load from nowhere but that site,
   `www.simbrief.com`, `api.open-meteo.com`, `metars.eu`,
-  `dynam.easyvfr.stream` and `auth.easyvfr.app`, and pictures, for the chart,
+  `dynam.easyvfr.stream`, `auth.easyvfr.app` and, for the GAFOR,
+  `raw.githubusercontent.com`, and pictures, for the chart,
   from `nwy-tiles-api.prod.newaydata.com`, and for the rain radar from
   `maps.dwd.de`. Of a forecast only
   numbers are read, up to a size; why Open-Meteo refused one is shown as plain
   text, 200 letters of it at most; of a METAR or TAF only its text, printable
   ASCII up to 400 and 1,600 characters, is read, group by group, and shown as
   plain text; a NOTAM is shown as plain text, with links to
-  `notambriefing.com` alone; and no redirect is followed. So text in a file,
+  `notambriefing.com` alone; of the GAFOR only numbers, classes and a word or two
+  of weather are read, and shown as plain text; and no redirect is followed. So text in a file,
   e.g. a route's name, that got into the page as markup could neither run a
   script nor load anything from elsewhere. A browser that knows Trusted Types is
   told more: to take no text for markup at all, and none for the address of a

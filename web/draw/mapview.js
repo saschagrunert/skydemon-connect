@@ -3,7 +3,7 @@
 // the lines and the names above all.
 
 /** @import { RouteMap } from "../planner.d.ts" */
-/** @import { Box, WayArea, WayMark } from "./types.d.ts" */
+/** @import { Box, WayArea, WayGafor, WayMark } from "./types.d.ts" */
 /** @import { View } from "./view.js" */
 
 import { Chart } from "./chart.js";
@@ -26,6 +26,7 @@ import { seen, seenAt } from "./view.js";
  *   held?: number,
  *   marks: WayMark[],
  *   areas: WayArea[],
+ *   gafor?: WayGafor[],
  *   read?: (station: string) => void,
  *   taken: () => Box[],
  * }} How
@@ -90,6 +91,10 @@ export class MapView {
           polygons: area.polygons.map((rings) =>
             rings.map((ring) => ring.map((corner) => seenAt(corner, view))),
           ),
+        })),
+        gafor: how.gafor?.map((place) => ({
+          ...place,
+          corners: place.corners.map((corner) => seenAt(corner, view)),
         })),
         taken: how.taken().map(({ left, top, right, bottom }) => ({
           left: left / scale,

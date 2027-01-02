@@ -410,6 +410,12 @@ web-openaip: ## Fetch openAIP's data for the planner's page into build/openaip (
 web-dfs: ## Fetch DFS's data for the planner's page into build/dfs
 	$(HOST_GO) run ./internal/webplan/fetchdfs $(DFS_DIR)
 
+# For the branch gafor, which the page asks for it, see gafor.yml: a build of the
+# page has none.
+.PHONY: gafor
+gafor: ## Work out the GAFOR of DWD's newest weather model, build/gafor.json
+	$(HOST_GO) run ./internal/gafor/fetchgafor web/gafor/places.json $(BUILD_DIR)/gafor.json
+
 .PHONY: web-airports
 web-airports: $(WEB_AIRPORTS) ## Make the airports of the planner's page, build/airports.txt (needs curl)
 

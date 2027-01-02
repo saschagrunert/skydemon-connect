@@ -419,6 +419,18 @@ export interface WayArea {
   isAbout: boolean;
 }
 
+/** An area or a route of the GAFOR on a map. */
+export interface WayGafor {
+  /** Its country and number. */
+  id: string;
+  nr: string;
+  /** How one can fly there by sight, e.g. "D1". */
+  class: string;
+  isArea: boolean;
+  /** Its outline, or its way, as shares of the map. */
+  corners: { x: number; y: number }[];
+}
+
 export interface Line {
   x1: number;
   y1: number;

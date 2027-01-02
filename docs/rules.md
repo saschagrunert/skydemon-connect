@@ -1082,6 +1082,25 @@ The legs, alternates nearby and links:
     and the DWD's forecast for 2 hours, 5 minutes apart. What the radars don't
     see is grey.
 
+The GAFOR, which is calculated, not the official one:
+
+39. It is made of the newest run of the DWD's model ICON-D2, every 3 hours, whose
+    cells are some 2 km wide, in periods of 2 hours that begin at even hours UTC.
+    Of a period count its start, its middle and its end.
+40. The ceiling is the lowest height where clouds cover more than half of the
+    sky, above the reference altitude of the area or route, rounded down to
+    100 ft. The model has no visibility: it is worked out from the humidity, the
+    fog, the rain and the snow near the ground, as far as 10 km.
+41. Of an area count the ceiling and the visibility that three quarters of its
+    cells reach, each by itself. Of a route count those that half of the cells
+    within 2.2 NM reach, where it is worst along the way. Ground above the
+    reference altitude is left out, as its summits are in clouds more often.
+42. The classes are those of each country, as the legend has them. Of the
+    weather the worst counts that a tenth of the cells have: isolated is less
+    than half, occasional up to three quarters, widespread more.
+43. Against the DWD's own GAFOR of one day in January, 204 periods of areas,
+    two thirds had the same class, and 95 % one no further than the next.
+
 ## When the cockpit is set up
 
 <!-- shared/cockpit.js, power.js, set-again.js, setup-routes.js;
